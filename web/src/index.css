@@ -207,3 +207,16 @@ tr.picked td { background: var(--brand-soft) !important }
 .blocks li { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; padding: 8px 10px; border-radius: 10px; background: var(--crit-soft); color: var(--crit); font-weight: 600 }
 .blocks li.ov { background: var(--warn-soft); color: var(--warn) }
 .blocks li .chip { background: var(--surface); color: inherit }
+/* dashboard: scope of each number («الآن» / «للفترة المختارة»), definitions, links under charts */
+a.stat, a.alert { text-decoration: none } .alerts a.stat { padding: 12px 16px } .alerts a.stat .stat-v { font-size: 22px }
+.stat.warn .stat-v { color: var(--warn) } .stat.crit .stat-v { color: var(--crit) }
+.scope { display: inline-block; width: fit-content; font-size: 11px; font-weight: 700; padding: 1px 8px; border-radius: 99px; background: var(--surface-2); color: var(--ink-3); font-family: inherit }
+.scope-now { background: var(--brand-soft); color: var(--brand) } .scope-period { background: var(--warn-soft); color: var(--ink-2) }
+.dash-sec { font-size: 16px; margin: 20px 0 10px } .dash-sec:first-of-type { margin-top: 4px }
+.hint { display: inline-grid; place-items: center; width: 17px; height: 17px; border-radius: 50%; background: var(--surface-2); color: var(--ink-3); font-size: 11px; font-weight: 800; cursor: help; vertical-align: middle }
+.legend-box { margin-top: 16px; background: var(--surface); border-radius: 14px; box-shadow: var(--shadow); padding: 12px 16px } .legend-box summary { cursor: pointer; font-weight: 700 }
+.legend-box dt { font-weight: 800; margin-top: 10px } .legend-box dd { margin: 4px 0 0; color: var(--ink-2); line-height: 1.7 }
+.chart-links { list-style: none; display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 8px 0 0; padding: 0; font-size: 12px } .chart-links a { color: var(--ink-2) }
+.toplist a.tl-row { color: inherit; text-decoration: none } .toplist a.tl-row:hover .tl-name { text-decoration: underline }
+.legend a { display: flex; align-items: center; gap: 10px; color: inherit; text-decoration: none }
+.filter-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0 }

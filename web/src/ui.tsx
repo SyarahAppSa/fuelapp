@@ -2,6 +2,7 @@
 import { useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from './api'
+import { DEF } from './glossary'
 
 export interface Station { id: string; name: string; type: 'Station' | 'MaysanYard' | 'Aramco'; city?: string }
 export interface Vehicle { id: string; plate: string; internalNo?: string; make?: string; model?: string; year?: number; capacity: number; meterId?: string; status?: 'Active' | 'Suspended' | 'OutOfService'; statusReason?: string }
@@ -53,4 +54,23 @@ export function formData(form: HTMLFormElement, numeric: string[] = []) {
     out[k] = numeric.includes(k) ? Number(s) : s
   })
   return out
+}
+
+/** A small «؟» with the definition as tooltip (and as accessible name, so screen readers and tests can read it). */
+export function Hint({ text }: { text: string }) {
+  return <span className="hint" title={text} aria-label={text} role="img">؟</span>
+}
+
+/** The two definitions as a short legend under a report or the dashboard. */
+export function Legend() {
+  return (
+    <details className="legend-box" data-glossary>
+      <summary>ما معنى الأرقام؟ «{DEF.loadedVsDeliveredTitle}» و«{DEF.meterVsReceiptTitle}»</summary>
+      <dl>
+        <dt>{DEF.loadedVsDeliveredTitle}</dt><dd>{DEF.loadedVsDelivered}</dd>
+        <dt>{DEF.meterVsReceiptTitle}</dt><dd>{DEF.meterVsReceipt}</dd>
+        <dt>التوقيت</dt><dd>جميع التواريخ بتوقيت السعودية، والفترة تشمل اليوم الأول والأخير كاملين.</dd>
+      </dl>
+    </details>
+  )
 }

@@ -25,8 +25,9 @@ public class OrdersController(FuelUpDb db, ActorAccessor actor, OrderService svc
         if (status is { } s) query = query.Where(o => o.Status == s);
         if (type is { } t) query = query.Where(o => o.Type == t);
         if (priority is { } p) query = query.Where(o => o.Priority == p);
-        if (from is { } f) { var fs = new DateTimeOffset(f.ToDateTime(TimeOnly.MinValue), TimeSpan.FromHours(3)); query = query.Where(o => o.CreatedAt >= fs); }
-        if (to is { } t2) { var te = new DateTimeOffset(t2.ToDateTime(TimeOnly.MinValue), TimeSpan.FromHours(3)).AddDays(1); query = query.Where(o => o.CreatedAt < te); }
+        var (fs, te) = KsaPeriod.Bounds(from, to);   // UTC bounds of the KSA days (a +03:00 value made PostgreSQL refuse the query: 500)
+        if (fs != null) query = query.Where(o => o.CreatedAt >= fs);
+        if (te != null) query = query.Where(o => o.CreatedAt < te);
         if (late) { var now = DateTimeOffset.UtcNow; query = query.Where(o => OpenSet.Contains(o.Status) && o.RequestedTo != null && o.RequestedTo < now); }
         if (!string.IsNullOrWhiteSpace(q))
         {

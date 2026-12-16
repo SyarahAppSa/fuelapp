@@ -32,10 +32,14 @@ public class TripsController(FuelUpDb db, ActorAccessor actor, TripService svc, 
     /// <summary>
     /// Trips, newest first. <paramref name="phase"/> filters by the readiness classification (running / upcoming / awaiting / stale / closed);
     /// <c>phases</c> counts the open trips of the same filter (without the phase) by phase, for the filter chips.
+    /// The dashboard opens this list with the same filters as its numbers: <c>scope=open</c> (open now),
+    /// <c>status</c>, and a period of KSA days <c>from</c>/<c>to</c> on the loading date (default, cancelled excluded, as in the fill-operations report)
+    /// or on the creation date with <c>dateBy=created</c> (as in the status donut).
     /// </summary>
     [HttpGet]
     public async Task<IActionResult> List([FromQuery] TripStatus? status, [FromQuery] Guid? driverId, [FromQuery] Guid? vehicleId, [FromQuery, StringLength(20)] string? phase,
-        [FromQuery] int page = 1, [FromQuery] int size = 20)
+        [FromQuery] int page = 1, [FromQuery] int size = 20,
+        [FromQuery] DateOnly? from = null, [FromQuery] DateOnly? to = null, [FromQuery, StringLength(10)] string? dateBy = null, [FromQuery, StringLength(10)] string? scope = null)
     {
         var a = await actor.GetAsync();
         if (phase is not null && !TripPhases.All.Contains(phase)) throw new DomainException("تصنيف الرحلة غير معروف.");
@@ -44,6 +48,23 @@ public class TripsController(FuelUpDb db, ActorAccessor actor, TripService svc, 
         if (status is { } s) q = q.Where(t => t.Status == s);
         if (driverId is { } d) q = q.Where(t => t.DriverId == d);
         if (vehicleId is { } v) q = q.Where(t => t.VehicleId == v);
+        if (scope == "open") q = q.Where(t => t.Status != TripStatus.Approved && t.Status != TripStatus.Cancelled);
+        if (from != null || to != null)
+        {
+            var (fs, te) = KsaPeriod.Bounds(from, to);
+            if (dateBy == "created")
+            {
+                if (fs != null) q = q.Where(t => t.CreatedAt >= fs);
+                if (te != null) q = q.Where(t => t.CreatedAt < te);
+            }
+            else
+            {
+                q = q.Where(t => t.Loading != null);
+                if (status is null) q = q.Where(t => t.Status != TripStatus.Cancelled);
+                if (fs != null) q = q.Where(t => t.Loading!.At >= fs);
+                if (te != null) q = q.Where(t => t.Loading!.At < te);
+            }
+        }
         size = Math.Clamp(size, 1, 100); page = Math.Max(page, 1);
         var now = DateTimeOffset.UtcNow;
         var limits = await readiness.LimitsAsync();
@@ -170,12 +191,16 @@ public class TripsController(FuelUpDb db, ActorAccessor actor, TripService svc, 
 /// <param name="LoadDifference">Delivered − loaded («فرق المسلّم عن المحمّل»), the same value as the order hub and the fill report.</param>
 public record FillRow(Guid Id, string No, string At, string Status, string Driver, string Plate, string Place, string Source, string LoadRef, string Customer, string? Project,
     string? Meter, decimal? MeterBefore, decimal? MeterAfter, decimal? Computed, decimal? Receipt, decimal? Difference, bool DifferenceFlag, string? ApprovedBy, string ApprovedAt, string Notes,
-    decimal? Loaded = null, decimal? LoadDifference = null, string? OrderNo = null);
+    decimal? Loaded = null, decimal? LoadDifference = null, string? OrderNo = null,
+    decimal? Unsettled = null, Guid? DriverId = null, Guid? VehicleId = null, Guid? CustomerId = null, Guid? StationId = null);
 
 [ApiController, Route("api/reports"), Authorize]
 public class ReportsController(FuelUpDb db, ActorAccessor actor, TripService svc) : ControllerBase
 {
-    /// <summary>Fill operations report. format=xlsx returns an RTL Excel workbook.</summary>
+    /// <summary>
+    /// Fill operations report: every trip loaded in the period (KSA day of the loading), cancelled trips excluded, all rows (no paging), so the
+    /// screen, the dashboard and the Excel file (format=xlsx, RTL, with the sheet «تعريفات») always show the same records and totals.
+    /// </summary>
     [HttpGet("fill-operations")]
     public async Task<IActionResult> FillOperations([FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] Guid? driverId, [FromQuery] Guid? vehicleId,
         [FromQuery] Guid? customerId, [FromQuery] Guid? stationId, [FromQuery] Guid? meterId, [FromQuery] TripStatus? status, [FromQuery] string? format)
@@ -187,9 +212,11 @@ public class ReportsController(FuelUpDb db, ActorAccessor actor, TripService svc
         if (customerId != null) q = q.Where(t => t.CustomerId == customerId);
         if (stationId != null) q = q.Where(t => t.StationId == stationId);
         if (meterId != null) q = q.Where(t => t.MeterId == meterId);
-        if (status != null) q = q.Where(t => t.Status == status);
-        var trips = (await q.OrderByDescending(t => t.Loading!.At).ToListAsync())
-            .Where(t => (from is null || Ksa.Day(t.Loading!.At) >= from) && (to is null || Ksa.Day(t.Loading!.At) <= to)).ToList();
+        q = status != null ? q.Where(t => t.Status == status) : q.Where(t => t.Status != TripStatus.Cancelled);
+        var (fs, te) = KsaPeriod.Bounds(from, to);
+        if (fs != null) q = q.Where(t => t.Loading!.At >= fs);
+        if (te != null) q = q.Where(t => t.Loading!.At < te);
+        var trips = await q.OrderByDescending(t => t.Loading!.At).ToListAsync();
         var approvers = await db.Users.Where(u => trips.Select(t => t.ApprovedBy).Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.DisplayName);
         var oids = trips.Where(t => t.OrderId != null).Select(t => t.OrderId!.Value).Distinct().ToList();
         var orders = await db.Orders.Where(o => oids.Contains(o.Id)).ToDictionaryAsync(o => o.Id, o => o.No);
@@ -203,10 +230,12 @@ public class ReportsController(FuelUpDb db, ActorAccessor actor, TripService svc
             return new FillRow(t.Id, t.No, Ksa.Text(t.Loading!.At), TripWorkflow.Label(t.Status), s?.DriverName ?? "", s?.Plate ?? "", s?.StationName ?? "", s?.StationType.ToString() ?? "", t.SourceRef,
                 s?.CustomerName ?? "", s?.Project, s?.MeterSerial, ds.FirstOrDefault()?.MeterBefore, ds.LastOrDefault()?.MeterAfter, c.Delivered, c.Receipt, c.MeterVsReceipt,
                 c.DifferenceFlag, t.ApprovedBy is { } ab ? approvers.GetValueOrDefault(ab) : null, Ksa.Text(t.ApprovedAt), notes,
-                c.Loaded, c.Difference, t.OrderId is { } oid ? orders.GetValueOrDefault(oid) : null);
+                c.Loaded, c.Difference, t.OrderId is { } oid ? orders.GetValueOrDefault(oid) : null,
+                c.Unsettled, t.DriverId, t.VehicleId, t.CustomerId, t.StationId);
         }).ToList();
+        // loadDifference (delivered − loaded) is the one difference shown everywhere; unsettled is kept in the payload for compatibility
         var summary = new { count = rows.Count, loaded = rows.Sum(r => r.Loaded ?? 0), computed = rows.Sum(r => r.Computed ?? 0), receipt = rows.Sum(r => r.Receipt ?? 0),
-            difference = rows.Sum(r => r.Difference ?? 0), loadDifference = rows.Sum(r => r.LoadDifference ?? 0),
+            difference = rows.Sum(r => r.Difference ?? 0), loadDifference = rows.Sum(r => r.LoadDifference ?? 0), unsettled = rows.Sum(r => r.Unsettled ?? 0),
             pending = trips.Count(t => t.Status is not (TripStatus.Approved or TripStatus.Cancelled)), flagged = rows.Count(r => r.DifferenceFlag) };
         if (format != "xlsx") return Ok(new { summary, rows });
 
@@ -214,20 +243,36 @@ public class ReportsController(FuelUpDb db, ActorAccessor actor, TripService svc
         using var wb = new XLWorkbook();
         var ws = wb.AddWorksheet("العمليات");
         ws.RightToLeft = true;
-        string[] head = ["رقم العملية", "رقم الطلب", "التاريخ والوقت (السعودية)", "الحالة", "السائق", "اللوحة", "مكان التعبئة", "رقم طلب التحميل", "العميل", "المشروع", "رقم العداد", "قراءة قبل", "قراءة بعد",
-            "الكمية المحمّلة", "الكمية المحتسبة (المسلّمة)", "المعتمدة من العميل", "فرق المسلّم عن المحمّل", "فرق العداد عن السند", "المعتمد", "وقت الاعتماد", "الملاحظات"];
+        string[] head = ["رقم العملية", "رقم الطلب", "التاريخ والوقت (السعودية)", "الحالة", "السائق", "اللوحة", "مكان التعبئة", "رقم طلب التحميل", "العميل", "المشروع", "رقم العداد",
+            "قراءة العداد قبل التفريغ", "قراءة العداد بعد التفريغ", "المحمّل عند موقع التعبئة (لتر)", "المسلّم حسب العداد (لتر)", "السند: المعتمد من العميل (لتر)",
+            "فرق المسلّم عن المحمّل (لتر)", "فرق قراءة العداد عن السند (لتر)", "يحتاج مراجعة", "المعتمد", "وقت الاعتماد", "الملاحظات"];
         for (var i = 0; i < head.Length; i++) ws.Cell(1, i + 1).Value = head[i];
         var r = 2;
         foreach (var x in rows)
         {
-            object?[] v = [x.No, x.OrderNo, x.At, x.Status, x.Driver, x.Plate, x.Place, x.LoadRef, x.Customer, x.Project, x.Meter, x.MeterBefore, x.MeterAfter,
-                x.Loaded, x.Computed, x.Receipt, x.LoadDifference, x.Difference, x.ApprovedBy, x.ApprovedAt, x.Notes];
+            object?[] v = [x.No, x.OrderNo, x.At, x.Status, x.Driver, x.Plate, x.Place, x.LoadRef, x.Customer, x.Project, x.Meter, x.MeterBefore, x.MeterAfter, x.Loaded, x.Computed, x.Receipt,
+                x.LoadDifference, x.Difference, x.DifferenceFlag ? "نعم" : "", x.ApprovedBy, x.ApprovedAt, x.Notes];
             for (var i = 0; i < v.Length; i++) ws.Cell(r, i + 1).Value = v[i] is decimal d ? d : XLCellValue.FromObject(v[i]?.ToString() ?? "");
             if (x.DifferenceFlag) ws.Row(r).Style.Fill.BackgroundColor = XLColor.FromHtml("#FDE5E5");
             r++;
         }
         ws.Row(1).Style.Font.Bold = true; ws.Row(1).Style.Fill.BackgroundColor = XLColor.FromHtml("#EBECFC");
         ws.Columns().AdjustToContents(); ws.SheetView.FreezeRows(1);
+
+        async Task<string> Name<T>(IQueryable<T> set, Guid? id, Func<T, string> label) where T : Entity =>
+            id is null ? "" : await set.FirstOrDefaultAsync(x => x.Id == id) is { } e ? label(e) : id.ToString()!;
+        ReportGlossary.AddNotesSheet(wb, "تقرير عمليات التعبئة",
+        [
+            ("من تاريخ", from?.ToString("yyyy-MM-dd") ?? ""), ("إلى تاريخ", to?.ToString("yyyy-MM-dd") ?? ""),
+            ("السائق", await Name(db.Drivers, driverId, d => d.Name)), ("الشاحنة", await Name(db.Vehicles, vehicleId, v => v.Plate)),
+            ("العميل", await Name(db.Customers, customerId, c => c.Name)), ("موقع التعبئة", await Name(db.Stations, stationId, x => x.Name)),
+            ("العداد", await Name(db.Meters, meterId, m => m.Serial)), ("الحالة", status is { } st ? TripWorkflow.Label(st) : "كل الحالات عدا الملغاة"),
+        ], rows.Count,
+        [
+            ("المحمّل عند موقع التعبئة (لتر)", summary.loaded), ("المسلّم حسب العداد (لتر)", summary.computed), ("السند: المعتمد من العميل (لتر)", summary.receipt),
+            ("فرق المحمّل عن المسلّم (لتر)", summary.unsettled), ("فرق قراءة العداد عن السند (لتر)", summary.difference),
+            ("عمليات لم تُعتمد بعد", summary.pending), ("عمليات تحتاج مراجعة", summary.flagged),
+        ], "تاريخ التحميل عند موقع التعبئة");
         using var ms = new MemoryStream(); wb.SaveAs(ms);
         return File(ms.ToArray(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"fill-operations-{DateTime.UtcNow:yyyyMMdd}.xlsx");
     }
@@ -254,6 +299,13 @@ public class DashboardController(FuelUpDb db, ActorAccessor actor, TripService s
         return Ok(new
         {
             from = f, to = e,
+            // which numbers describe the chosen period (loading date; the donut: creation date) and which the current state
+            scopes = new
+            {
+                loaded = "period", delivered = "period", netDifference = "period", operations = "period", trucks = "period", drivers = "period",
+                byStation = "period", byCustomer = "period", byDriver = "period", byStatus = "period-created",
+                open = "now", awaitingApproval = "now", underReview = "now", counts = "now", monthly = "last-12-months",
+            },
             loaded = period.Sum(t => t.Loading!.Qty),
             delivered = recon.Sum(x => x.c.Delivered ?? 0),
             netDifference = recon.Sum(x => x.c.Unsettled ?? 0),
@@ -263,9 +315,10 @@ public class DashboardController(FuelUpDb db, ActorAccessor actor, TripService s
             open = all.Count(t => TripWorkflow.IsOpen(t.Status)),
             awaitingApproval = all.Count(t => t.Status == TripStatus.AwaitingApproval),
             underReview = all.Count(t => t.Status == TripStatus.UnderReview),
-            byStation = period.GroupBy(t => t.Snapshot?.StationName ?? "").Select(g => new { label = g.Key, value = g.Sum(t => t.Loading!.Qty) }).OrderByDescending(x => x.value),
-            byCustomer = recon.GroupBy(x => x.t.Snapshot?.CustomerName ?? "").Select(g => new { label = g.Key, value = g.Sum(x => x.c.Delivered ?? 0) }).OrderByDescending(x => x.value),
-            byDriver = period.GroupBy(t => t.Snapshot?.DriverName ?? "").Select(g => new { label = g.Key, value = g.Sum(t => t.Loading!.Qty) }).OrderByDescending(x => x.value).Take(6),
+            // grouped by id (not by name) so each bar / row opens exactly its records in the fill-operations report
+            byStation = period.GroupBy(t => t.StationId).Select(g => new { id = g.Key, label = g.First().Snapshot?.StationName ?? "", value = g.Sum(t => t.Loading!.Qty) }).OrderByDescending(x => x.value),
+            byCustomer = recon.GroupBy(x => x.t.CustomerId).Select(g => new { id = g.Key, label = g.First().t.Snapshot?.CustomerName ?? "", value = g.Sum(x => x.c.Delivered ?? 0) }).OrderByDescending(x => x.value),
+            byDriver = period.GroupBy(t => t.DriverId).Select(g => new { id = g.Key, label = g.First().Snapshot?.DriverName ?? "", value = g.Sum(t => t.Loading!.Qty) }).OrderByDescending(x => x.value).Take(6),
             monthly = months,
             counts = new
             {

@@ -1,24 +1,48 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, can, fmt, ksa, post, signed, type Paged, type Trip, type TripPhase, type TripView } from '../api'
+import { api, can, fmt, ksa, post, signed, type Paged, type Trip, type TripPhase, type TripStatus, type TripView } from '../api'
 import { useMe } from '../App'
-import { Field, formData, useAction, useCustomers, useDrivers, useStations, useVehicles } from '../ui'
+import { Field, formData, Hint, useAction, useCustomers, useDrivers, useStations, useVehicles } from '../ui'
 import { fromLocalInput } from '../orders'
 import { CheckNotice, PhaseChip, RefusalView } from '../readiness'
 import { PHASES, useReadinessCheck } from '../readinessData'
+import { DEF, TERMS } from '../glossary'
 
-// Filters by the readiness classification: «رحلة جارية» / «حجز قادم» / «بانتظار الاعتماد» / «رحلة قديمة تحتاج إغلاقًا» / «مغلقة» (counts from the server).
+const STATUS_LABEL: Record<TripStatus, string> = {
+  WaitingLoad: 'بانتظار التحميل', Loaded: 'محمّلة', EnRoute: 'في الطريق', Arrived: 'وصلت', Unloading: 'قيد التفريغ',
+  AwaitingApproval: 'بانتظار الاعتماد', Approved: 'المعتمدة', UnderReview: 'تحت المراجعة', Cancelled: 'ملغاة',
+}
+
+/**
+ * The trips list. Its filters live in the address so a dashboard number opens exactly its records:
+ * ?phase=… (readiness classification: «رحلة جارية» / «حجز قادم» / «بانتظار الاعتماد» / «رحلة قديمة تحتاج إغلاقًا» / «مغلقة», counts from the server),
+ * ?vehicle=…, ?scope=open (open now), ?status=…, ?from=…&to=… (KSA days of the loading; with dateBy=created, of the creation).
+ */
 export default function Trips() {
   const [params, setParams] = useSearchParams()
   const phase = (params.get('phase') ?? '') as TripPhase | ''
+  const status = (params.get('status') ?? '') as TripStatus | ''
   const vehicleId = params.get('vehicle')
   const [page, setPage] = useState(1)
   const open = params.get('open')
-  const setOpen = (id: string | null) => { const p = new URLSearchParams(params); if (id) p.set('open', id); else p.delete('open'); setParams(p) }
-  const setPhase = (k: TripPhase | '') => { const p = new URLSearchParams(params); if (k) p.set('phase', k); else p.delete('phase'); p.delete('open'); setParams(p); setPage(1) }
-  const qs = `page=${page}&size=20${phase ? '&phase=' + phase : ''}${vehicleId ? '&vehicleId=' + vehicleId : ''}`
-  const { data, isLoading } = useQuery({ queryKey: ['trips', qs], queryFn: () => api<Paged<TripView>>(`/api/trips?${qs}`) })
+  const edit = (change: Record<string, string | null>) => {
+    const next = new URLSearchParams(params)
+    for (const [k, v] of Object.entries(change)) { if (v) next.set(k, v); else next.delete(k) }
+    setParams(next)
+  }
+  const setOpen = (id: string | null) => edit({ open: id })
+  const setPhase = (k: TripPhase | '') => { edit({ phase: k || null, open: null }); setPage(1) }
+  const filter = new URLSearchParams()
+  for (const k of ['phase', 'status', 'from', 'to', 'dateBy', 'scope']) { const v = params.get(k); if (v) filter.set(k, v) }
+  if (vehicleId) filter.set('vehicleId', vehicleId)
+  const fq = filter.toString()
+  const { data, isLoading } = useQuery({ queryKey: ['trips', fq, page], queryFn: () => api<Paged<TripView>>(`/api/trips?page=${page}&size=20${fq ? '&' + fq : ''}`) })
+  const chips = [
+    params.get('scope') === 'open' && 'المفتوحة الآن (لم تُعتمد ولم تُلغَ)',
+    (params.get('from') || params.get('to')) && `${params.get('dateBy') === 'created' ? 'أُنشئت' : 'حُمّلت'} من ${params.get('from') ?? '…'} إلى ${params.get('to') ?? '…'} (توقيت السعودية)`,
+    status && `الحالة: ${STATUS_LABEL[status] ?? status}`,
+  ].filter(Boolean) as string[]
   const pages = data ? Math.max(1, Math.ceil(data.total / data.size)) : 1
   const { data: me } = useMe()
   const [creating, setCreating] = useState(false)
@@ -27,14 +51,17 @@ export default function Trips() {
       <div className="spread"><h1>الرحلات</h1>
         {can(me, 'Ops', 'Edit') && <button className="btn pri" onClick={() => setCreating(!creating)}>{creating ? 'إغلاق' : 'طلب نقل جديد'}</button>}</div>
       {creating && <NewTrip onDone={() => setCreating(false)} />}
-      <div className="spread" style={{ marginTop: 10 }}>{vehicleId ? <span className="sub">رحلات مركبة واحدة · <button className="btn" onClick={() => { const p = new URLSearchParams(params); p.delete('vehicle'); setParams(p) }}>كل المركبات</button></span> : <span />}
+      {chips.length > 0 && <div className="filter-chips" data-filters>{chips.map(c => <span key={c} className="chip st-EnRoute">{c}</span>)}
+        <span className="sub num" data-total={data?.total}>({data?.total ?? '…'} رحلة)</span>
+        <button className="btn ghost" onClick={() => { setParams({}); setPage(1) }}>إزالة الفلاتر</button></div>}
+      <div className="spread" style={{ marginTop: 10 }}>{vehicleId ? <span className="sub">رحلات مركبة واحدة · <button className="btn" onClick={() => edit({ vehicle: null })}>كل المركبات</button></span> : <span />}
         <div className="row" role="group" aria-label="تصنيف الرحلات">
           <button className={`btn ${phase === '' ? 'pri' : ''}`} onClick={() => setPhase('')}>الكل</button>
           {PHASES.map(([k, l]) => <button key={k} className={`btn ${phase === k ? 'pri' : ''}`} onClick={() => setPhase(k)}>{l}{k !== 'closed' && data?.phases ? ` (${data.phases[k] ?? 0})` : ''}</button>)}</div></div>
       <section className="panel" style={{ marginTop: 14 }}>
         {isLoading ? <div className="sub" style={{ padding: 16 }}>جارٍ التحميل…</div> : (
           <div className="tblw"><table>
-            <thead><tr><th>رقم الرحلة</th><th>طلب العميل</th><th>الحالة</th><th>التصنيف</th><th>العميل</th><th>السائق / المركبة</th><th>المحمّلة</th><th>المسلّمة (عداد)</th><th>حسب السند</th><th>فرق المسلّم عن المحمّل</th></tr></thead>
+            <thead><tr><th>رقم الرحلة</th><th>طلب العميل</th><th>الحالة</th><th>التصنيف</th><th>العميل</th><th>السائق / المركبة</th><th>{TERMS.loaded}</th><th>{TERMS.delivered}</th><th>{TERMS.receipt}</th><th title={DEF.loadedVsDelivered}>{TERMS.loadedVsDelivered} <Hint text={DEF.loadedVsDelivered} /></th></tr></thead>
             <tbody>{data?.items.map(({ trip: t, reconciliation: c, statusLabel, orderNo, phase: ph, phaseLabel: pl, staleReason }) => {
               const bad = c.differenceFlag
               return (
@@ -112,11 +139,11 @@ function TripDrawer({ id, onClose }: { id: string; onClose: () => void }) {
         <div className="spread"><div className="row"><h2 className="num">{t.no}</h2><span className={`chip st-${t.status}`}>{statusLabel}</span><PhaseChip phase={phase} label={pLabel} /></div><button className="btn" onClick={onClose}>إغلاق</button></div>
         {orderNo && t.orderId && <div className="card" style={{ padding: 12 }}>ضمن طلب العميل <Link className="num" to={`/orders/${t.orderId}`}><b>{orderNo}</b></Link>{customerRef && <span className="sub"> · أمر الشراء {customerRef}</span>} · {t.snapshot?.customerName}</div>}
         <div className="q3">
-          <div className="q"><div className="sub">المحمّلة</div><div className="v">{fmt(c.loaded)}</div><div className="sub">سند {t.loading?.docNo ?? '—'}</div></div>
-          <div className="q"><div className="sub">المسلّمة (عداد التفريغ)</div><div className="v">{fmt(c.delivered)}</div></div>
-          <div className="q"><div className="sub">حسب سند الاستلام</div><div className="v">{fmt(c.receipt)}</div></div>
+          <div className="q"><div className="sub">المحمّل</div><div className="v">{fmt(c.loaded)}</div><div className="sub">سند {t.loading?.docNo ?? '—'}</div></div>
+          <div className="q"><div className="sub">المسلّم (عداد التفريغ)</div><div className="v">{fmt(c.delivered)}</div></div>
+          <div className="q"><div className="sub">السند (المعتمد من العميل)</div><div className="v">{fmt(c.receipt)}</div></div>
         </div>
-        <div className="card" style={{ padding: 12 }}>الفرق غير المسوّى: <b className="num">{signed(c.unsettled)}</b> لتر · حد التنبيه <span className="num">{fmt(c.tolerance)}</span></div>
+        <div className="card" style={{ padding: 12 }}>{TERMS.loadedVsDelivered} <Hint text={DEF.loadedVsDelivered} />: <b className="num">{signed(c.difference)}</b> لتر · {TERMS.meterVsReceipt} <Hint text={DEF.meterVsReceipt} />: <b className="num">{signed(c.meterVsReceipt)}</b> لتر · حد التنبيه <span className="num">{fmt(c.tolerance)}</span></div>
         {staleReason && <div className="card" style={{ padding: 12, color: 'var(--crit)' }}>رحلة قديمة تحتاج إغلاقًا: {staleReason}
           {(t.status === 'AwaitingApproval' || t.status === 'UnderReview') && <div className="sub">تُغلق بالاعتماد{t.status === 'UnderReview' ? ' مع قرار المراجعة' : ''} أدناه.</div>}</div>}
         {t.reviewReason && <div className="card" style={{ padding: 12, color: 'var(--crit)' }}>سبب المراجعة: {t.reviewReason}</div>}

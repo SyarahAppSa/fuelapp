@@ -26,7 +26,7 @@ const okBanner = async (what, expect = 'تمت الإضافة') => {
 await page.goto(B + '/login');
 await page.fill('#u', 'admin'); await page.fill('#p', PASS); await page.click('button.pri');
 await page.waitForSelector('#code'); await page.fill('#code', await nextCode('admin')); await page.click('button.pri');
-await page.waitForSelector('nav a[href="/trips"]', { timeout: 15000 });   // signed in (the dashboard redesign removed .hero)
+await page.waitForSelector('.hero, .dash-head', { timeout: 15000 });   // the dashboard redesign replaced .hero with .dash-head
 for (const l of ['الرحلات', 'الإسناد', 'العدادات', 'البيانات الأساسية', 'المستخدمون والصلاحيات', 'الأمان والجلسات'])
   ok(await page.locator('nav a', { hasText: l }).count() === 1, `admin menu has «${l}»`);
 

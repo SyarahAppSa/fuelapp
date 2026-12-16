@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api, can, download, ksa, post } from '../api'
 import { useMe } from '../App'
+import { ksaMonthStart, ksaToday } from '../glossary'
 import { Field, Panel, useAction } from '../ui'
 
 interface Rec { id: string; userId: string; name?: string; day: string; checkInAt: string; checkOutAt?: string; minutes: number; status: string; forgotten: boolean; corrected: boolean; note?: string }
@@ -9,8 +10,8 @@ interface Mine { open: Rec | null; todayMinutes: number; records: Rec[] }
 interface Team { from: string; to: string; summary: { userId: string; name: string; username?: string; days: number; minutes: number; open: number; forgotten: number }[]; records: Rec[] }
 
 const hm = (m: number) => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`
-const monthStart = () => { const d = new Date(); return new Date(Date.UTC(d.getFullYear(), d.getMonth(), 1)).toISOString().slice(0, 10) }
-const today = () => new Date().toISOString().slice(0, 10)
+const monthStart = ksaMonthStart   // KSA calendar days, whatever the browser's time zone
+const today = ksaToday
 const statusChip = (r: Rec) => r.checkOutAt ? 'st-Approved' : r.forgotten ? 'st-UnderReview' : 'st-EnRoute'
 // datetime-local input value in Saudi time (UTC+3, no daylight saving)
 const toLocal = (iso?: string) => iso ? new Date(new Date(iso).getTime() + 3 * 3600_000).toISOString().slice(0, 16) : ''
