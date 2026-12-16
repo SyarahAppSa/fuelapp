@@ -5,7 +5,8 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { api, blobUrl, can, fmt, ksa, post, signed } from '../api'
 import { useMe } from '../App'
-import { Field, Panel, useAction } from '../ui'
+import { Field, Hint, Panel, useAction } from '../ui'
+import { DEF } from '../glossary'
 import { dateOnly, fillChip, fillLabel, orderChip, sar, type Hub } from '../orders'
 import { OrderForm } from './Orders'
 
@@ -91,9 +92,9 @@ export default function OrderHub() {
         </div>
         <div className="tiles">
           <div className="tile"><div>المطلوب / المخطط</div><div className="v">{fmt(t.requested)} / {fmt(t.planned)}</div><div>{t.trips} رحلة · مفتوحة {t.openTrips} · للإسناد {fmt(t.toDispatch)}</div></div>
-          <div className="tile"><div>المحمّل / المسلّم</div><div className="v">{fmt(t.loaded)} / {fmt(t.delivered)}</div><div className="num">حسب سندات الاستلام {fmt(t.receipt)}</div></div>
+          <div className="tile"><div>المحمّل / المسلّم (عداد) <Hint text={DEF.loadedVsDelivered} /></div><div className="v">{fmt(t.loaded)} / {fmt(t.delivered)}</div><div className="num">السند (المعتمد من العميل) {fmt(t.receipt)} <Hint text={DEF.meterVsReceipt} /></div></div>
           <div className="tile"><div>المتبقي للتسليم</div><div className="v">{fmt(t.remaining)}</div><div>{t.late ? 'متأخر عن موعد التسليم' : 'ضمن الموعد'}</div></div>
-          <div className="tile"><div>فرق المحمّل عن المسلّم</div><div className="v">{signed(t.difference)}</div><div>{t.differenceFlag ? 'يتجاوز المسموح' : 'ضمن المسموح'} (±{fmt(t.tolerance)})</div></div>
+          <div className="tile"><div>الفرق (المسلّم − المحمّل) <Hint text={DEF.deliveredMinusLoaded} /></div><div className="v">{signed(t.difference)}</div><div>{t.differenceFlag ? 'يتجاوز المسموح' : 'ضمن المسموح'} (±{fmt(t.tolerance)})</div></div>
           {h.money && <div className="tile"><div>الأجرة / سعر الوقود (ريال/لتر)</div><div className="v">{sar(h.money.transportRatePerLiter)}{o.type === 'TransportAndSupply' ? ` / ${sar(h.money.fuelPricePerLiter)}` : ''}</div><div>قيمة الطلب {sar(h.money.orderValue)}</div></div>}
           {h.money && <div className="tile"><div>الإيراد التقديري (المسلّم)</div><div className="v">{sar(h.money.revenueEstimate)}</div><div>ريال · {sar(h.money.ratePerLiter)} للتر</div></div>}
         </div>
@@ -102,7 +103,7 @@ export default function OrderHub() {
 
       <Panel title={`الشاحنات والرحلات (${h.trips.length})`}>
         <div className="tblw"><table>
-          <thead><tr><th>الرحلة</th><th>الحالة</th><th>السائق</th><th>الشاحنة / المقطورة</th><th>موقع التعبئة</th><th>طلب التحميل / سند التعبئة</th><th>المخطط</th><th>المحمّل</th><th>المسلّم (عداد)</th><th>سند الاستلام</th><th>الفرق</th><th>تقرير التعبئة</th><th>التواريخ</th></tr></thead>
+          <thead><tr><th>الرحلة</th><th>الحالة</th><th>السائق</th><th>الشاحنة / المقطورة</th><th>موقع التعبئة</th><th>طلب التحميل / سند التعبئة</th><th>المخطط</th><th>المحمّل</th><th>المسلّم (عداد)</th><th>السند</th><th title={DEF.deliveredMinusLoaded}>الفرق (المسلّم − المحمّل)</th><th>تقرير التعبئة</th><th>التواريخ</th></tr></thead>
           <tbody>{h.trips.map(x => {
             const bad = x.difference != null && Math.abs(x.difference) > x.tolerance
             return (
