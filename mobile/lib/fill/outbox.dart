@@ -298,6 +298,9 @@ class FillOutbox extends ChangeNotifier {
     fill('meterAfter', pu['meterAfter']);
     fill('tankState', pu['tankState']);
     fill('loadingDocNo', s['loadingDocNo']);
+    final trip = (s['trip'] as Map?)?.cast<String, dynamic>();
+    fill('receiptNo', trip?['receiptNo']);
+    fill('received', trip?['receipt']);
     if (r.status == 'Returned') r.submitted = jobs.any((j) => j.tripId == r.tripId && j.type == 'submit');
   }
 

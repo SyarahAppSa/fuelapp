@@ -144,6 +144,8 @@ void main() {
     await settle(find.text('افتح الكاميرا')); await tapText('افتح الكاميرا');
     await settle(find.text('استخدم الصورة')); await tapText('استخدم الصورة'); await idle(800);
     await type('قراءة العداد بعد التفريغ', '219800');
+    await type('رقم سند الاستلام', 'RC-LIVE-2');
+    await type('الكمية حسب سند الاستلام (لتر)', '19800');
     await tester.ensureVisible(find.text('حالة الصهريج بعد التفريغ'));
     await tester.tap(find.text('حالة الصهريج بعد التفريغ')); await idle(400);
     await tester.tap(find.text('فارغ').last); await idle(400);

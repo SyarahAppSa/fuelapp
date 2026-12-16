@@ -17,6 +17,8 @@ class TripScreen extends StatefulWidget {
 
 class _TripScreenState extends State<TripScreen> {
   TripView? _t;
+  /// The trip's «تقرير التعبئة» (from /api/fill-reports/mine), when the driver documents it there: its stages move the trip on the server.
+  Map<String, dynamic>? _report;
   String? _error;
   bool _busy = false;
   final _photos = <String, XFile>{};
@@ -36,7 +38,14 @@ class _TripScreenState extends State<TripScreen> {
 
   Future<void> _reload() async {
     final r = await Api.instance.get('/api/trips/${widget.tripId}') as Map<String, dynamic>;
+    Map<String, dynamic>? report;
+    try {
+      final mine = (await Api.instance.get('/api/fill-reports/mine') as List).cast<Map>();
+      report = (mine.where((x) => x['tripId'] == widget.tripId).firstOrNull?['report'] as Map?)?.cast<String, dynamic>();
+    } catch (_) {/* offline or older server: the trip steps stay available */}
+    if (!mounted) return;
     setState(() {
+      _report = report;
       _t = TripView(r['view'] as Map<String, dynamic>);
       _vehicleId ??= _t!.vehicleId ?? (widget.me.vehicles.isNotEmpty ? widget.me.vehicles.first.id : null);
     });
@@ -92,6 +101,11 @@ class _TripScreenState extends State<TripScreen> {
                 _header(t),
                 const SizedBox(height: 12),
                 if (_error != null) _errorBox(_error!),
+                if (_report == null && t.isOpen)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Text('الطريقة المعتمدة: وثّق هذا الطلب من تبويب «تقرير التعبئة»؛ مراحله تسجّل التحميل والوصول والتسليم هنا تلقائيًا.', style: Theme.of(context).textTheme.bodySmall),
+                  ),
                 ..._step(t),
               ]),
             ),
@@ -165,9 +179,27 @@ class _TripScreenState extends State<TripScreen> {
         ),
       ];
 
+  /// «التقرير يحرّك الرحلة»: a trip documented in «تقرير التعبئة» is moved by the report's stages (loading, arrival, delivery with the receipt);
+  /// this screen only shows where the server has it, without asking for the same data again.
+  List<Widget> _reportDriven(TripView t) => [
+        _title(t.label),
+        Text(switch (t.status) {
+          'WaitingLoad' => 'هذا الطلب يُوثَّق في «تقرير التعبئة». أكمل مرحلة «بعد التعبئة» هناك (الصورة والكمية) فيُسجَّل التحميل تلقائيًا.',
+          'Loaded' || 'EnRoute' => 'تم تسجيل التحميل من تقرير التعبئة. عند الوصول أكمل مرحلة «الوصول» في التقرير.',
+          'Arrived' || 'Unloading' => 'تم تسجيل الوصول. أكمل مرحلة «بعد التفريغ» في التقرير بقراءة العداد وسند الاستلام فيُسجَّل التسليم.',
+          'AwaitingApproval' => 'سُجّل التسليم من تقرير التعبئة، والعملية بانتظار اعتماد المشرف.',
+          'UnderReview' => 'العملية تحت المراجعة. سيتواصل معك المشرف عند الحاجة.',
+          'Approved' => 'تم اعتماد العملية (الرحلة وتقرير التعبئة).',
+          _ => 'لا توجد إجراءات متاحة.',
+        }),
+        const SizedBox(height: 8),
+        Text('تقرير التعبئة ${_report?['no'] ?? ''} · ${_report?['stagesDone'] ?? 0} من 4 مراحل', style: Theme.of(context).textTheme.bodySmall),
+      ];
+
   List<Widget> _step(TripView t) {
     final pending = _pendingHandover(t);
     if (pending != null) return _ackStep(pending);
+    if (_report != null) return _reportDriven(t);
     switch (t.status) {
       case 'WaitingLoad':
         final hasMeter = t.meterSerial != null;

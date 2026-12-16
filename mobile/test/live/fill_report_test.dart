@@ -155,6 +155,9 @@ void main() {
     await settle(find.text('استخدم الصورة')); await tapText('استخدم الصورة');
     await idle(1500);
     await type('قراءة العداد بعد التفريغ', '112000');
+    // the customer's receipt: with the readings it records the delivery in the trip («التقرير يحرّك الرحلة»)
+    await type('رقم سند الاستلام', 'RC-LIVE-1');
+    await type('الكمية حسب سند الاستلام (لتر)', '12000');
     await tester.ensureVisible(find.text('حالة الصهريج بعد التفريغ'));
     await tester.tap(find.text('حالة الصهريج بعد التفريغ')); await idle(400);
     await tester.tap(find.text('متبقٍ فيه وقود').last); await idle(400);
