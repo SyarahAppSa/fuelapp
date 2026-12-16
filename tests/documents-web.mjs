@@ -27,6 +27,7 @@ await page.goto(B + '/login');
 await page.fill('#u', 'supervisor'); await page.fill('#p', PASS); await page.click('button.pri');
 await page.waitForSelector('#code'); await page.fill('#code', await nextCode('supervisor')); await page.click('button.pri');
 await page.waitForSelector('button.bell', { timeout: 15000 });
+await page.waitForSelector('button.bell .badge', { timeout: 10000 }).catch(() => {});   // the bell renders before its first fetch returns
 ok(await page.locator('button.bell .badge').count() === 1, 'bell shows unread notifications');
 await page.click('button.bell');
 const item = page.locator('.bell-item', { hasText: 'TGA' }).or(page.locator('.bell-item', { hasText: 'كرت التشغيل' })).first();
