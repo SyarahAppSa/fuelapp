@@ -236,6 +236,8 @@ public class ReportsController(FuelUpDb db, ActorAccessor actor, TripService svc
         // loadDifference (delivered − loaded) is the one difference shown everywhere; unsettled is kept in the payload for compatibility
         var summary = new { count = rows.Count, loaded = rows.Sum(r => r.Loaded ?? 0), computed = rows.Sum(r => r.Computed ?? 0), receipt = rows.Sum(r => r.Receipt ?? 0),
             difference = rows.Sum(r => r.Difference ?? 0), loadDifference = rows.Sum(r => r.LoadDifference ?? 0), unsettled = rows.Sum(r => r.Unsettled ?? 0),
+            // loaded on operations with nothing delivered yet: loadDifference covers unloaded operations only, so loaded − delivered − this = −loadDifference
+            loadedNotDelivered = rows.Where(r => r.Computed is null).Sum(r => r.Loaded ?? 0),
             pending = trips.Count(t => t.Status is not (TripStatus.Approved or TripStatus.Cancelled)), flagged = rows.Count(r => r.DifferenceFlag) };
         if (format != "xlsx") return Ok(new { summary, rows });
 
@@ -270,7 +272,7 @@ public class ReportsController(FuelUpDb db, ActorAccessor actor, TripService svc
         ], rows.Count,
         [
             ("المحمّل عند موقع التعبئة (لتر)", summary.loaded), ("المسلّم حسب العداد (لتر)", summary.computed), ("السند: المعتمد من العميل (لتر)", summary.receipt),
-            ("فرق المسلّم عن المحمّل (لتر)", summary.loadDifference), ("فرق قراءة العداد عن السند (لتر)", summary.difference),
+            ("محمّل لم يُفرَّغ بعد (لتر)", summary.loadedNotDelivered), ("فرق المسلّم عن المحمّل (لتر)", summary.loadDifference), ("فرق قراءة العداد عن السند (لتر)", summary.difference),
             ("عمليات لم تُعتمد بعد", summary.pending), ("عمليات تحتاج مراجعة", summary.flagged),
         ], "تاريخ التحميل عند موقع التعبئة");
         using var ms = new MemoryStream(); wb.SaveAs(ms);
@@ -302,7 +304,7 @@ public class DashboardController(FuelUpDb db, ActorAccessor actor, TripService s
             // which numbers describe the chosen period (loading date; the donut: creation date) and which the current state
             scopes = new
             {
-                loaded = "period", delivered = "period", netDifference = "period", operations = "period", trucks = "period", drivers = "period",
+                loaded = "period", delivered = "period", netDifference = "period", loadedNotDelivered = "period", operations = "period", trucks = "period", drivers = "period",
                 byStation = "period", byCustomer = "period", byDriver = "period", byStatus = "period-created",
                 open = "now", awaitingApproval = "now", underReview = "now", counts = "now", monthly = "last-12-months",
             },
@@ -310,6 +312,7 @@ public class DashboardController(FuelUpDb db, ActorAccessor actor, TripService s
             delivered = recon.Sum(x => x.c.Delivered ?? 0),
             // the same value and sign as the fill-operations summary «فرق المسلّم عن المحمّل» (delivered − loaded) of the period
             netDifference = recon.Sum(x => x.c.Difference ?? 0),
+            loadedNotDelivered = recon.Where(x => x.c.Delivered is null).Sum(x => x.c.Loaded ?? 0),
             operations = period.Count,
             trucks = period.Select(t => t.VehicleId).Distinct().Count(),
             drivers = period.Select(t => t.DriverId).Distinct().Count(),

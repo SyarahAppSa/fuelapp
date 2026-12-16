@@ -13,7 +13,7 @@ interface Row {
   /** loaded − delivered − returned − left in the tank; kept in the payload for compatibility, not shown (one difference: loadDifference) */
   unsettled?: number
 }
-interface Report { summary: { count: number; loaded: number; computed: number; receipt: number; loadDifference: number; unsettled: number; difference: number; pending: number; flagged: number }; rows: Row[] }
+interface Report { summary: { count: number; loaded: number; computed: number; receipt: number; loadDifference: number; loadedNotDelivered: number; unsettled: number; difference: number; pending: number; flagged: number }; rows: Row[] }
 
 const KEYS = ['from', 'to', 'driverId', 'vehicleId', 'customerId', 'stationId', 'status'] as const
 const STATUSES: [string, string][] = [['', 'كل الحالات (عدا الملغاة)'], ['Approved', 'معتمدة'], ['AwaitingApproval', 'بانتظار الاعتماد'], ['UnderReview', 'تحت المراجعة'], ['EnRoute', 'في الطريق'], ['Loaded', 'محمّلة']]
@@ -49,6 +49,7 @@ export default function FillReport() {
           <span>{TERMS.loaded} <b data-k="loaded">{fmt(s.loaded)}</b> لتر</span>
           <span>{TERMS.delivered} <b data-k="computed">{fmt(s.computed)}</b> لتر</span>
           <span>{TERMS.receipt} <b data-k="receipt">{fmt(s.receipt)}</b> لتر</span>
+          <span>{TERMS.loadedNotDelivered} <Hint text={DEF.loadedVsDelivered} /> <b data-k="loadedNotDelivered">{fmt(s.loadedNotDelivered)}</b> لتر</span>
           <span>{TERMS.loadedVsDelivered} <Hint text={DEF.loadedVsDelivered} /> <b data-k="loadDifference">{signed(s.loadDifference)}</b></span>
           <span>{TERMS.meterVsReceipt} <Hint text={DEF.meterVsReceipt} /> <b data-k="difference">{signed(s.difference)}</b></span>
           <span>غير معتمدة بعد <b>{s.pending}</b></span><span>تحتاج مراجعة <b>{s.flagged}</b></span></div>}

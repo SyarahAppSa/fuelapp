@@ -39,6 +39,9 @@ await part('fill operations', async () => {
     `differences = sum of rows: delivered − loaded ${S.loadDifference}, meter − receipt ${S.difference}`);
   ok(rows.every(r => r.loadDifference == null || (r.loaded != null && r.computed != null && Math.abs(r.loadDifference - (r.computed - r.loaded)) < 0.001)),
     'every row: «فرق المسلّم عن المحمّل» = المسلّم − المحمّل (one sign)');
+  const inTransit = sum(rows.filter(r => r.computed == null), r => r.loaded);
+  ok(S.loadedNotDelivered === inTransit && Math.abs((S.loaded - S.computed - S.loadedNotDelivered) + S.loadDifference) < 0.001,
+    `«محمّل لم يُفرَّغ بعد» ${S.loadedNotDelivered} = loaded of rows with nothing delivered (${inTransit}); loaded ${S.loaded} − delivered ${S.computed} − not unloaded ${S.loadedNotDelivered} = −(${S.loadDifference})`);
 
   const X = await xlsx(`/api/reports/fill-operations?${qs}&format=xlsx`);
   const T = X.wb && table(X.wb, 'العمليات');
@@ -56,6 +59,9 @@ await part('fill operations', async () => {
   const notes = X.wb && notesText(X.wb);
   ok(notes && notes.includes(DEF_LOADED) && notes.includes(DEF_METER), 'Excel sheet «تعريفات» defines «المحمّل مقابل المسلّم» and «قراءة العداد مقابل السند»');
   ok(notes && notes.includes(from) && notes.includes(to) && notes.includes(String(rows.length)), 'Excel notes state the period filter and the row count');
+  const nrow = (X.wb.rows('تعريفات') ?? []).find(r => String(r[0] ?? '').startsWith('محمّل لم يُفرَّغ بعد'));
+  ok(nrow && Math.abs(Number(nrow[1]) - S.loadedNotDelivered) < 0.001 && notes.includes('يشمل العمليات التي فُرّغت فقط'),
+    `Excel «تعريفات»: «محمّل لم يُفرَّغ بعد» ${nrow?.[1]} = screen ${S.loadedNotDelivered}, and the definition says the difference covers unloaded operations only`);
 
   // same filter (one driver) on screen and in Excel
   const drv = rows[0]?.driverId;
@@ -68,8 +74,8 @@ await part('fill operations', async () => {
 // ── 2. dashboard: every number = the records behind its link ────────────────────────────────────────────────────
 await part('dashboard', async () => {
   const D = (await call(admin, 'GET', `/api/dashboard/summary?${qs}`)).j;
-  ok(D.operations === S.count && D.loaded === S.loaded && D.delivered === S.computed && D.netDifference === S.loadDifference,
-    `dashboard period cards = fill-operations report: ops ${D.operations}/${S.count}, loaded ${D.loaded}/${S.loaded}, delivered ${D.delivered}/${S.computed}, net (delivered − loaded) ${D.netDifference}/${S.loadDifference}`);
+  ok(D.operations === S.count && D.loaded === S.loaded && D.delivered === S.computed && D.netDifference === S.loadDifference && D.loadedNotDelivered === S.loadedNotDelivered,
+    `dashboard period cards = fill-operations report: ops ${D.operations}/${S.count}, loaded ${D.loaded}/${S.loaded}, delivered ${D.delivered}/${S.computed}, net (delivered − loaded) ${D.netDifference}/${S.loadDifference}, not unloaded ${D.loadedNotDelivered}/${S.loadedNotDelivered}`);
   const trips = async (q) => (await call(admin, 'GET', `/api/trips?size=1&${q}`)).j.total;
   ok(await trips(qs) === D.operations, `trips list for the period (loading date) = ${D.operations} operations`);
   ok(await trips('scope=open') === D.open, `«مفتوحة الآن» ${D.open} = trips?scope=open`);

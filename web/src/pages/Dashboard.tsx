@@ -9,7 +9,7 @@ import { Hint, Legend } from '../ui'
 type Point = { id?: string; label: string; value: number }
 interface Summary {
   from: string; to: string
-  loaded: number; delivered: number; netDifference: number; operations: number; trucks: number; drivers: number
+  loaded: number; delivered: number; netDifference: number; loadedNotDelivered: number; operations: number; trucks: number; drivers: number
   open: number; awaitingApproval: number; underReview: number
   byStation: Point[]; byCustomer: Point[]; byDriver: Point[]; monthly: { month: string; liters: number }[]
   counts: { customers: number; stations: number; vehicles: number; drivers: number }
@@ -111,6 +111,7 @@ export default function Dashboard() {
           <Stat id="loaded" scope="period" icon={icons.liters} label="المحمّل" value={fmt(s.loaded)} unit="لتر" to={report()} hint={DEF.loadedVsDelivered} />
           <Stat id="delivered" scope="period" icon={icons.liters} label="المسلّم (عداد)" value={fmt(s.delivered)} unit="لتر" to={report()} hint={DEF.loadedVsDelivered} />
           <Stat id="netDifference" scope="period" icon={icons.ops} tone={s.netDifference ? 'warn' : ''} label={`صافي ${TERMS.loadedVsDelivered}`} value={signed(s.netDifference)} unit="لتر" to={report()} hint={DEF.loadedVsDelivered} />
+          <Stat id="loadedNotDelivered" scope="period" icon={icons.liters} label={TERMS.loadedNotDelivered} value={fmt(s.loadedNotDelivered)} unit="لتر" to={report()} hint={DEF.loadedVsDelivered} />
           <Stat id="trucks" scope="period" icon={icons.trucks} label="شاحنات عملت" value={fmt(s.trucks)} to={report()} />
           <Stat id="activeDrivers" scope="period" icon={icons.drivers} label="سائقون نفّذوا عمليات" value={fmt(s.drivers)} to={report()} />
         </div>
