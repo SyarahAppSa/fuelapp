@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { api, can, ksa, post } from '../api'
 import { useMe } from '../App'
 import { Panel, useAction, useCustomers, useDrivers, useVehicles } from '../ui'
+import { LeavesPanel, VehicleStatusForm } from './Readiness'
 
 interface VA { id: string; vehicleId: string; driverId: string; from: string; to?: string }
 interface CA { id: string; customerId: string; driverId: string; from: string; to?: string }
@@ -24,7 +25,7 @@ export default function Assignments() {
       <h1>الإسناد</h1>
       {act.banner}
       <Panel title="المركبات والسائقون">
-        <div className="tblw"><table><thead><tr><th>المركبة</th><th>السائق الحالي</th><th>منذ</th>{edit && <th>تغيير</th>}</tr></thead>
+        <div className="tblw"><table><thead><tr><th>المركبة</th><th>السائق الحالي</th><th>منذ</th>{edit && <th>تغيير</th>}<th>حالة التشغيل</th></tr></thead>
           <tbody>{vehicles.data?.map(v => {
             const cur = openV(v.id)
             return (
@@ -32,9 +33,13 @@ export default function Assignments() {
                 {edit && <td><select aria-label={`سائق المركبة ${v.plate}`} value={cur?.driverId ?? ''} disabled={act.busy}
                   onChange={e => { const driverId = e.target.value || null; act.run(() => post(`/api/assignments/vehicles/${v.id}`, { driverId }), `تم تحديث إسناد ${v.plate}.`) }}>
                   <option value="">— بدون سائق —</option>{drivers.data?.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select></td>}
+                <td><span className={`chip ${!v.status || v.status === 'Active' ? 'st-Approved' : 'st-UnderReview'}`}>{v.status === 'Suspended' ? 'موقوفة' : v.status === 'OutOfService' ? 'خارج الخدمة' : 'في الخدمة'}</span>
+                  {v.statusReason && <div className="sub">{v.statusReason}</div>}
+                  {edit && <details><summary className="sub">تغيير الحالة</summary><VehicleStatusForm vehicleId={v.id} current={v.status ?? 'Active'} /></details>}</td>
               </tr>)
           })}</tbody></table></div>
       </Panel>
+      <LeavesPanel />
       <Panel title="السائق الافتراضي لكل عميل">
         <div className="tblw"><table><thead><tr><th>العميل</th><th>الموقع</th><th>السائق الافتراضي</th>{edit && <th>تغيير</th>}</tr></thead>
           <tbody>{customers.data?.map(c => {

@@ -107,6 +107,10 @@ public class Vehicle : Entity
     public Guid? MeterId { get; set; }
     public string? TrailerPlate { get; set; }
     public List<string> PlateHistory { get; set; } = new();
+    /// <summary>«حالة التشغيل»: Active, Suspended or OutOfService. Not Active refuses dispatch and assignment (see ReadinessRules).</summary>
+    public VehicleStatus Status { get; set; } = VehicleStatus.Active;
+    public string? StatusReason { get; set; }
+    public DateTimeOffset? StatusSince { get; set; }
 }
 
 public class Driver : Entity
@@ -116,6 +120,22 @@ public class Driver : Entity
     public string? Phone { get; set; }
     public string? NationalId { get; set; }     // shown only to users allowed to see driver details
     public DriverType Type { get; set; }
+}
+
+/// <summary>«إجازة سائق»: the driver is not available from <see cref="From"/> to <see cref="To"/> (Saudi dates, inclusive). Trips and handovers
+/// to him on those days are refused. Cancelled leaves are kept (CancelledAt) so the history stays complete.</summary>
+public class DriverLeave : Entity
+{
+    public Guid DriverId { get; set; }
+    public DateOnly From { get; set; }
+    public DateOnly To { get; set; }
+    public string Kind { get; set; } = "إجازة";
+    public string? Note { get; set; }
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+    public Guid CreatedBy { get; set; }
+    public DateTimeOffset? CancelledAt { get; set; }
+    public Guid? CancelledBy { get; set; }
+    public string? CancelReason { get; set; }
 }
 
 public class Customer : Entity

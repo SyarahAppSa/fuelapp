@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from './api'
 
 export interface Station { id: string; name: string; type: 'Station' | 'MaysanYard' | 'Aramco'; city?: string }
-export interface Vehicle { id: string; plate: string; internalNo?: string; make?: string; model?: string; year?: number; capacity: number; meterId?: string }
+export interface Vehicle { id: string; plate: string; internalNo?: string; make?: string; model?: string; year?: number; capacity: number; meterId?: string; status?: 'Active' | 'Suspended' | 'OutOfService'; statusReason?: string }
 export interface Driver { id: string; name: string; empNo?: string; phone?: string; type: 'Aramco' | 'SmallTruck' }
 export interface Customer { id: string; name: string; project?: string; site: string; recipient?: string }
 export interface Meter { id: string; serial: string; kind?: string; vehicleId?: string }

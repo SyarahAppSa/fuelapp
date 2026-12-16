@@ -96,7 +96,7 @@ public record VehicleInput([Required, StringLength(20)] string Plate, [StringLen
 public record AssignRequest(Guid? DriverId, [StringLength(500)] string? Note);
 
 [ApiController, Route("api/assignments"), Authorize]
-public class AssignmentsController(FuelUpDb db, ActorAccessor actor, AssignmentService svc) : ControllerBase
+public class AssignmentsController(FuelUpDb db, ActorAccessor actor, AssignmentService svc, ReadinessService readiness) : ControllerBase
 {
     [HttpGet("vehicles")]
     public async Task<IActionResult> Vehicles() { (await actor.GetAsync()).Require(Section.Assign, PermissionLevel.View); return Ok(await db.VehicleAssignments.OrderByDescending(x => x.From).ToListAsync()); }
@@ -105,7 +105,16 @@ public class AssignmentsController(FuelUpDb db, ActorAccessor actor, AssignmentS
     public async Task<IActionResult> Customers() { (await actor.GetAsync()).Require(Section.Assign, PermissionLevel.View); return Ok(await db.CustomerAssignments.OrderByDescending(x => x.From).ToListAsync()); }
 
     [HttpPost("vehicles/{vehicleId:guid}")]
-    public async Task<IActionResult> AssignVehicle(Guid vehicleId, AssignRequest r) { await svc.AssignVehicleAsync(await actor.GetAsync(), vehicleId, r.DriverId, r.Note); await db.SaveChangesAsync(); return NoContent(); }
+    public async Task<IActionResult> AssignVehicle(Guid vehicleId, AssignRequest r)
+    {
+        var a = await actor.GetAsync();
+        a.Require(Section.Assign, PermissionLevel.Edit);
+        // giving the truck to a driver: not to a truck «موقوفة / خارج الخدمة», a driver on leave, or away from another driver mid-trip (no override)
+        if (r.DriverId is { } d && await db.Vehicles.AnyAsync(v => v.Id == vehicleId) && await db.Drivers.AnyAsync(x => x.Id == d)
+            && !await db.VehicleAssignments.AnyAsync(x => x.VehicleId == vehicleId && x.To == null && x.DriverId == d))
+            ReadinessService.Enforce(a, await readiness.CheckAssignmentAsync(vehicleId, d), null, "لا يمكن إسناد المركبة");
+        await svc.AssignVehicleAsync(a, vehicleId, r.DriverId, r.Note); await db.SaveChangesAsync(); return NoContent();
+    }
 
     [HttpPost("customers/{customerId:guid}")]
     public async Task<IActionResult> AssignCustomer(Guid customerId, AssignRequest r) { await svc.AssignCustomerAsync(await actor.GetAsync(), customerId, r.DriverId); await db.SaveChangesAsync(); return NoContent(); }

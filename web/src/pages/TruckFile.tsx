@@ -8,6 +8,7 @@ import { Field, Panel } from '../ui'
 import { day, money, useMeta, type Movement, type Part } from '../custody'
 import { MovesTable, PartsTable, StatusChip } from './Custody'
 import { DocsPanel } from './Documents'
+import { TruckReadiness } from './Readiness'
 
 interface File {
   vehicle: { id: string; plate: string; internalNo?: string; make?: string; model?: string; year?: number; vin?: string; trailerPlate?: string }
@@ -22,7 +23,7 @@ export default function TruckFile() {
   const nav = useNavigate()
   const meta = useMeta()
   const [range, setRange] = useState({ from: '', to: '' })
-  const [tab, setTab] = useState<'file' | 'docs'>('file')
+  const [tab, setTab] = useState<'file' | 'docs' | 'ready'>('file')
   const qs = new URLSearchParams(Object.entries(range).filter(([, v]) => v)).toString()
   const q = useQuery({ queryKey: ['custody', 'truck', id, qs], queryFn: () => api<File>(`/api/custody/vehicles/${id}?${qs}`) })
   const f = q.data
@@ -44,8 +45,9 @@ export default function TruckFile() {
           <div className="tile"><div>أوامر الصيانة</div><div className="v">{f.workOrders.length}</div><div>مفتوحة {f.workOrders.filter(w => !w.closed).length}</div></div>
         </div>
       </section>
-      <div className="tabs noprint"><button className={tab === 'file' ? 'on' : ''} onClick={() => setTab('file')}>القطع والصيانة</button><button className={tab === 'docs' ? 'on' : ''} onClick={() => setTab('docs')}>الوثائق</button></div>
-      {tab === 'docs' ? <DocsPanel ownerKind="vehicle" ownerId={v.id} /> : <>
+      <div className="tabs noprint"><button className={tab === 'file' ? 'on' : ''} onClick={() => setTab('file')}>القطع والصيانة</button><button className={tab === 'docs' ? 'on' : ''} onClick={() => setTab('docs')}>الوثائق</button>
+        <button className={tab === 'ready' ? 'on' : ''} onClick={() => setTab('ready')}>الجاهزية والرحلات</button></div>
+      {tab === 'docs' ? <DocsPanel ownerKind="vehicle" ownerId={v.id} /> : tab === 'ready' ? <TruckReadiness vehicleId={v.id} /> : <>
       <Panel title="القطع المركّبة حاليًا">
         {[...byCat.entries()].map(([cat, rows]) => (
           <div key={cat}><div className="hd sub" style={{ padding: '8px 14px', fontWeight: 800 }}>{cat} ({rows.length})</div>

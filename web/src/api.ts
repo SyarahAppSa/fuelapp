@@ -16,11 +16,16 @@ export interface Trip {
   deliveries: Delivery[]; handovers: { toDriverId: string; ack: string; note: string }[]
 }
 export interface Reconciliation { loaded?: number; loadMeterQty?: number; delivered?: number; receipt?: number; unsettled?: number; meterVsReceipt?: number; tolerance: number }
-export interface TripView { trip: Trip; reconciliation: Reconciliation; statusLabel: string; orderNo?: string; customerRef?: string }
-export interface Paged<T> { items: T[]; total: number; page: number; size: number }
+export type TripPhase = 'running' | 'upcoming' | 'awaiting' | 'stale' | 'closed'
+export interface TripView { trip: Trip; reconciliation: Reconciliation; statusLabel: string; orderNo?: string; customerRef?: string; phase?: TripPhase; phaseLabel?: string; staleReason?: string }
+export interface Paged<T> { items: T[]; total: number; page: number; size: number; phases?: Partial<Record<TripPhase, number>> }
+/** One cause of a readiness refusal (truck status, leave, time conflict, workshop, expired document), as returned by the server. */
+export interface ReadinessBlock { code: string; text: string; overridable: boolean; ref?: string; refId?: string }
 export interface Me { id: string; username: string; displayName: string; role: string; driverId?: string; permissions: Record<string, 'None' | 'View' | 'Edit'> }
 
-export class ApiError extends Error { constructor(public status: number, message: string) { super(message) } }
+export class ApiError extends Error {
+  constructor(public status: number, message: string, public blocks?: ReadinessBlock[], public overridable?: boolean) { super(message) }
+}
 
 let accessToken: string | null = null
 let refreshing: Promise<boolean> | null = null
@@ -54,7 +59,7 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await raw(path, init)
   if (!res.ok) {
     const body = await res.json().catch(() => ({}))
-    throw new ApiError(res.status, body.error || 'تعذر تنفيذ الطلب.')
+    throw new ApiError(res.status, body.error || 'تعذر تنفيذ الطلب.', body.blocks, body.overridable)
   }
   return res.status === 204 ? (undefined as T) : res.json()
 }

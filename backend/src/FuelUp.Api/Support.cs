@@ -67,6 +67,12 @@ public class ErrorFilter(SecurityEvents events) : IAsyncExceptionFilter
 {
     public async Task OnExceptionAsync(ExceptionContext ctx)
     {
+        if (ctx.Exception is ReadinessBlockedException rb)   // refusal with each cause, for the web forms
+        {
+            ctx.Result = new ObjectResult(new { error = rb.Message, blocks = rb.Blocks, overridable = rb.Overridable }) { StatusCode = 400 };
+            ctx.ExceptionHandled = true;
+            return;
+        }
         var tenant = ctx.HttpContext.RequestServices.GetRequiredService<TenantContext>();
         Guid? uid = Guid.TryParse(ctx.HttpContext.User.FindFirstValue(JwtRegisteredClaimNames.Sub), out var u) ? u : null;
         (int code, string msg) = ctx.Exception switch

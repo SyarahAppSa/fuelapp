@@ -46,3 +46,6 @@ public enum OrderType { Transport, TransportAndSupply }
 public enum OrderPriority { Scheduled, Urgent }
 /// <summary>New → Planned → InProgress → Delivered are derived from the order's trips; Closed and Cancelled are set by a person with a reason.</summary>
 public enum OrderStatus { New, Planned, InProgress, Delivered, Closed, Cancelled }
+
+/// <summary>Operating state of a truck. Suspended (موقوفة) and OutOfService (خارج الخدمة) refuse any dispatch or assignment; set with a reason (audited).</summary>
+public enum VehicleStatus { Active, Suspended, OutOfService }

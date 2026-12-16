@@ -54,6 +54,7 @@ builder.Services.AddScoped<TripService>();
 builder.Services.AddScoped<CustodyService>();
 builder.Services.AddScoped<DocumentService>();
 builder.Services.AddScoped<OrderService>();
+builder.Services.AddScoped<ReadinessService>();
 builder.Services.AddSingleton(new OwnerDb(new DbContextOptionsBuilder<FuelUpDb>().UseNpgsql(Cs("Migrations") ?? runtimeCs).UseSnakeCaseNamingConvention().AddInterceptors(interceptor).Options));
 builder.Services.AddSingleton<DocumentAlertWorker>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<DocumentAlertWorker>());
