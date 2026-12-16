@@ -161,7 +161,9 @@ public record HandoverInput(Guid ToDriverId, Guid? VehicleId, [Range(typeof(deci
 
 public class TripService(FuelUpDb db, MeterLedger meters, AssignmentService assign, AuditWriter audit)
 {
-    public async Task<Tolerance> ToleranceAsync(CancellationToken ct = default)
+    public Task<Tolerance> ToleranceAsync(CancellationToken ct = default) => ToleranceOf(db, ct);
+
+    public static async Task<Tolerance> ToleranceOf(FuelUpDb db, CancellationToken ct = default)
     {
         var s = await db.Settings.Where(x => x.Key == "tolAbs" || x.Key == "tolPct").ToDictionaryAsync(x => x.Key, x => x.Value, ct);
         decimal P(string k, decimal d) => s.TryGetValue(k, out var v) && decimal.TryParse(v, NumberStyles.Number, CultureInfo.InvariantCulture, out var x) ? x : d;

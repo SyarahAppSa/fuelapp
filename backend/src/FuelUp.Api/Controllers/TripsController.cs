@@ -69,8 +69,11 @@ public class TripsController(FuelUpDb db, ActorAccessor actor, TripService svc) 
     [HttpPost("{id:guid}/corrections/{cid:guid}/decide")] public async Task<IActionResult> Decide(Guid id, Guid cid, DecideRequest r) { await svc.DecideCorrectionAsync(await actor.GetAsync(), id, cid, r.Approve); return NoContent(); }
 }
 
+/// <param name="Difference">Meter − receipt («فرق العداد عن السند»).</param>
+/// <param name="LoadDifference">Delivered − loaded («فرق المسلّم عن المحمّل»), the same value as the order hub and the fill report.</param>
 public record FillRow(Guid Id, string No, string At, string Status, string Driver, string Plate, string Place, string Source, string LoadRef, string Customer, string? Project,
-    string? Meter, decimal? MeterBefore, decimal? MeterAfter, decimal? Computed, decimal? Receipt, decimal? Difference, bool DifferenceFlag, string? ApprovedBy, string ApprovedAt, string Notes);
+    string? Meter, decimal? MeterBefore, decimal? MeterAfter, decimal? Computed, decimal? Receipt, decimal? Difference, bool DifferenceFlag, string? ApprovedBy, string ApprovedAt, string Notes,
+    decimal? Loaded = null, decimal? LoadDifference = null, string? OrderNo = null);
 
 [ApiController, Route("api/reports"), Authorize]
 public class ReportsController(FuelUpDb db, ActorAccessor actor, TripService svc) : ControllerBase
@@ -91,6 +94,8 @@ public class ReportsController(FuelUpDb db, ActorAccessor actor, TripService svc
         var trips = (await q.OrderByDescending(t => t.Loading!.At).ToListAsync())
             .Where(t => (from is null || Ksa.Day(t.Loading!.At) >= from) && (to is null || Ksa.Day(t.Loading!.At) <= to)).ToList();
         var approvers = await db.Users.Where(u => trips.Select(t => t.ApprovedBy).Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.DisplayName);
+        var oids = trips.Where(t => t.OrderId != null).Select(t => t.OrderId!.Value).Distinct().ToList();
+        var orders = await db.Orders.Where(o => oids.Contains(o.Id)).ToDictionaryAsync(o => o.Id, o => o.No);
         var tol = await svc.ToleranceAsync();
         var rows = trips.Select(t =>
         {
@@ -100,9 +105,11 @@ public class ReportsController(FuelUpDb db, ActorAccessor actor, TripService svc
             var notes = string.Join(" | ", new[] { t.ReviewReason, t.Resolution is null ? null : "القرار: " + t.Resolution, t.ApprovalNote }.Concat(t.Corrections.Select(x => $"تصحيح {x.Field}: {x.Reason}")).Where(x => !string.IsNullOrEmpty(x)));
             return new FillRow(t.Id, t.No, Ksa.Text(t.Loading!.At), TripWorkflow.Label(t.Status), s?.DriverName ?? "", s?.Plate ?? "", s?.StationName ?? "", s?.StationType.ToString() ?? "", t.SourceRef,
                 s?.CustomerName ?? "", s?.Project, s?.MeterSerial, ds.FirstOrDefault()?.MeterBefore, ds.LastOrDefault()?.MeterAfter, c.Delivered, c.Receipt, c.MeterVsReceipt,
-                c.Exceeds(c.Unsettled) || c.Exceeds(c.MeterVsReceipt), t.ApprovedBy is { } ab ? approvers.GetValueOrDefault(ab) : null, Ksa.Text(t.ApprovedAt), notes);
+                c.DifferenceFlag, t.ApprovedBy is { } ab ? approvers.GetValueOrDefault(ab) : null, Ksa.Text(t.ApprovedAt), notes,
+                c.Loaded, c.Difference, t.OrderId is { } oid ? orders.GetValueOrDefault(oid) : null);
         }).ToList();
-        var summary = new { count = rows.Count, computed = rows.Sum(r => r.Computed ?? 0), receipt = rows.Sum(r => r.Receipt ?? 0), difference = rows.Sum(r => r.Difference ?? 0),
+        var summary = new { count = rows.Count, loaded = rows.Sum(r => r.Loaded ?? 0), computed = rows.Sum(r => r.Computed ?? 0), receipt = rows.Sum(r => r.Receipt ?? 0),
+            difference = rows.Sum(r => r.Difference ?? 0), loadDifference = rows.Sum(r => r.LoadDifference ?? 0),
             pending = trips.Count(t => t.Status is not (TripStatus.Approved or TripStatus.Cancelled)), flagged = rows.Count(r => r.DifferenceFlag) };
         if (format != "xlsx") return Ok(new { summary, rows });
 
@@ -110,12 +117,14 @@ public class ReportsController(FuelUpDb db, ActorAccessor actor, TripService svc
         using var wb = new XLWorkbook();
         var ws = wb.AddWorksheet("العمليات");
         ws.RightToLeft = true;
-        string[] head = ["رقم العملية", "التاريخ والوقت (السعودية)", "الحالة", "السائق", "اللوحة", "مكان التعبئة", "رقم طلب التحميل", "العميل", "المشروع", "رقم العداد", "قراءة قبل", "قراءة بعد", "الكمية المحتسبة", "المعتمدة من العميل", "فرق الكمية", "المعتمد", "وقت الاعتماد", "الملاحظات"];
+        string[] head = ["رقم العملية", "رقم الطلب", "التاريخ والوقت (السعودية)", "الحالة", "السائق", "اللوحة", "مكان التعبئة", "رقم طلب التحميل", "العميل", "المشروع", "رقم العداد", "قراءة قبل", "قراءة بعد",
+            "الكمية المحمّلة", "الكمية المحتسبة (المسلّمة)", "المعتمدة من العميل", "فرق المسلّم عن المحمّل", "فرق العداد عن السند", "المعتمد", "وقت الاعتماد", "الملاحظات"];
         for (var i = 0; i < head.Length; i++) ws.Cell(1, i + 1).Value = head[i];
         var r = 2;
         foreach (var x in rows)
         {
-            object?[] v = [x.No, x.At, x.Status, x.Driver, x.Plate, x.Place, x.LoadRef, x.Customer, x.Project, x.Meter, x.MeterBefore, x.MeterAfter, x.Computed, x.Receipt, x.Difference, x.ApprovedBy, x.ApprovedAt, x.Notes];
+            object?[] v = [x.No, x.OrderNo, x.At, x.Status, x.Driver, x.Plate, x.Place, x.LoadRef, x.Customer, x.Project, x.Meter, x.MeterBefore, x.MeterAfter,
+                x.Loaded, x.Computed, x.Receipt, x.LoadDifference, x.Difference, x.ApprovedBy, x.ApprovedAt, x.Notes];
             for (var i = 0; i < v.Length; i++) ws.Cell(r, i + 1).Value = v[i] is decimal d ? d : XLCellValue.FromObject(v[i]?.ToString() ?? "");
             if (x.DifferenceFlag) ws.Row(r).Style.Fill.BackgroundColor = XLColor.FromHtml("#FDE5E5");
             r++;

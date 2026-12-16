@@ -102,9 +102,9 @@ export default function OrderHub() {
 
       <Panel title={`الشاحنات والرحلات (${h.trips.length})`}>
         <div className="tblw"><table>
-          <thead><tr><th>الرحلة</th><th>الحالة</th><th>السائق</th><th>الشاحنة / المقطورة</th><th>موقع التعبئة</th><th>طلب التحميل / سند التعبئة</th><th>المخطط</th><th>المحمّل</th><th>المسلّم (عداد)</th><th>سند الاستلام</th><th>الفرق</th><th>تقرير التعبئة</th><th>التواريخ</th></tr></thead>
+          <thead><tr><th>الرحلة</th><th>الحالة</th><th>السائق</th><th>الشاحنة / المقطورة</th><th>موقع التعبئة</th><th>طلب التحميل / سند التعبئة</th><th>المخطط</th><th>المحمّل</th><th>المسلّم (عداد)</th><th>سند الاستلام</th><th>فرق المسلّم عن المحمّل</th><th>تقرير التعبئة</th><th>التواريخ</th></tr></thead>
           <tbody>{h.trips.map(x => {
-            const bad = x.difference != null && Math.abs(x.difference) > x.tolerance
+            const bad = x.differenceFlag
             return (
               <tr key={x.id}>
                 <td className="num"><Link to={`/trips?open=${x.id}`}><b>{x.no}</b></Link></td>
