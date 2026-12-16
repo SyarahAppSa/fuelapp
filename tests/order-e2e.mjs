@@ -308,7 +308,7 @@ else {
   await page.goto(`${B}/trips`);
   const trRow = page.locator('tr', { hasText: t3 }).first(); await trRow.waitFor();
   const tc = await cellsOf(trRow);
-  web.push({ screen: 'الرحلات (المتصفح)', trip: t3, loaded: tc[5], delivered: tc[6], difference: tc[8], flagged: await trRow.locator('td.diff').count() > 0 });
+  web.push({ screen: 'الرحلات (المتصفح)', trip: t3, loaded: tc[6], delivered: tc[7], difference: tc[9], flagged: await trRow.locator('td.diff').count() > 0 });
   // fill-operations report
   await page.goto(`${B}/fill-report`);
   const foRow = page.locator('tr', { hasText: t3 }).first(); await foRow.waitFor();

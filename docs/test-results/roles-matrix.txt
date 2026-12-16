@@ -1,16 +1,16 @@
-PASS admin creates rev.44i98 (Custom)
-PASS admin creates store.44i98 (Storekeeper)
-PASS admin creates view.44i98 (Viewer)
+PASS admin creates rev.6b6x4 (Custom)
+PASS admin creates store.6b6x4 (Storekeeper)
+PASS admin creates view.6b6x4 (Viewer)
 PASS admin signed in as admin (Admin)
 PASS ops signed in as supervisor (OpsSupervisor)
-PASS reviewer signed in as rev.44i98 (Custom)
+PASS reviewer signed in as rev.6b6x4 (Custom)
 PASS driver signed in as driver1 (Driver)
-PASS storekeeper signed in as store.44i98 (Storekeeper)
-PASS viewer signed in as view.44i98 (Viewer)
+PASS storekeeper signed in as store.6b6x4 (Storekeeper)
+PASS viewer signed in as view.6b6x4 (Viewer)
 INFO customer portal: none (no customer role, no customer login, no customer endpoints) → gap
 PASS sample data of company A found (trips, orders, fill reports, parts, work orders, transfers, documents, attendance, photos)
 PASS driver1's truck meter and another truck's meter found
-PASS all 162 endpoints of the controllers are in the matrix
+PASS all 171 endpoints of the controllers are in the matrix
 
 PERMISSION MATRIX (expected/actual: ✓ allowed, · refused, ✗ mismatch; status code in brackets when it differs)
 kind   endpoint                                                        admin        ops          reviewer     driver       storekeeper  viewer       
@@ -58,6 +58,15 @@ edit   POST /api/trips/{id}/handover                                   ✓      
 edit   POST /api/trips/{id}/handover/ack                               ·            ·            ·            ·            ·            ·            
 edit   POST /api/trips/{id}/corrections                                ✓            ✓            ·            ·            ·            ·            
 edit   POST /api/trips/{id}/corrections/{id}/decide                    ✓            ✓            ·            ·            ·            ·            
+edit   POST /api/trips/{id}/close-stale                                ✓            ✓            ·            ·            ·            ·            
+view   GET /api/readiness/check                                        ✓            ✓            ·            ·            ·            ✓            
+view   GET /api/readiness/limits                                       ✓            ✓            ·            ·            ✓            ✓            
+edit   PUT /api/readiness/limits                                       ✓            ·            ·            ·            ·            ·            
+view   GET /api/readiness/vehicles/{id}                                ✓            ✓            ·            ·            ✓            ✓            
+edit   POST /api/readiness/vehicles/{id}/status                        ✓            ✓            ·            ·            ·            ·            
+view   GET /api/readiness/leaves                                       ✓            ✓            ·            ·            ✓            ✓            
+edit   POST /api/readiness/leaves                                      ✓            ✓            ·            ·            ·            ·            
+edit   POST /api/readiness/leaves/{id}/cancel                          ✓            ✓            ·            ·            ·            ·            
 view   GET /api/reports/fill-operations                                ✓            ✓            ·            ·            ·            ✓            
 export GET /api/reports/fill-operations (xlsx)                         ✓            ✓            ·            ·            ·            ✓            
 view   GET /api/dashboard/summary                                      ✓            ✓            ·            ·            ·            ✓            
@@ -174,7 +183,7 @@ edit   POST /api/users/{id}/reset-mfa                                  ✓      
 edit   POST /api/users/{id}/password                                   ✓            ·            ·            ·            ·            ·            
 edit   PUT /api/users/{id}/permissions                                 ✓            ·            ·            ·            ·            ·            
 
-PASS server permission matrix: 159 endpoints × 6 roles match the section levels
+PASS server permission matrix: 168 endpoints × 6 roles match the section levels
 PASS resetting an unknown meter → 404 (no orphan ledger rows)
 PASS ledger of an unknown meter → 404
 PASS viewer («اطلاع فقط») does not see drivers' national IDs in master data
@@ -271,12 +280,12 @@ ok    GET   /api/security/events (list)                                         
 ok    GET   /api/dashboard/summary (list)                                          200 · A ids/names in answer: 0
 ok    GET   /api/custody/reports/custody (list)                                    200 · A ids/names in answer: 0
 ok    GET   /api/custody/reports/issues (list)                                     200 · A ids/names in answer: 0
-ok    GET   /api/documents?ownerId=43b507b3-229d-4d80-a3b2-4283a663b827 (list)     200 · A ids/names in answer: 0
-ok    GET   /api/custody/workorders?vehicleId=43b507b3-229d-4d80-a3b2-4283a663b827 200 · A ids/names in answer: 0
-ok    GET   /api/custody/parts?vehicleId=43b507b3-229d-4d80-a3b2-4283a663b827 (lis 200 · A ids/names in answer: 0
-ok    GET   /api/attendance?userId=8448ccea-c7eb-4274-a2d1-1cc5ff55396f (list)     200 · A ids/names in answer: 0
-ok    GET   /api/reports/fill-operations?driverId=5bdd608a-ddeb-468e-99c8-d5ab54f2 200 · A ids/names in answer: 0
-ok    GET   /api/trips?driverId=5bdd608a-ddeb-468e-99c8-d5ab54f24cb5 (list)        200 · A ids/names in answer: 0
+ok    GET   /api/documents?ownerId=6d4940dc-1690-49b0-80f8-d81bd40f370f (list)     200 · A ids/names in answer: 0
+ok    GET   /api/custody/workorders?vehicleId=6d4940dc-1690-49b0-80f8-d81bd40f370f 200 · A ids/names in answer: 0
+ok    GET   /api/custody/parts?vehicleId=6d4940dc-1690-49b0-80f8-d81bd40f370f (lis 200 · A ids/names in answer: 0
+ok    GET   /api/attendance?userId=1ff1823e-fc65-457b-8341-05c23d1e56ab (list)     200 · A ids/names in answer: 0
+ok    GET   /api/reports/fill-operations?driverId=ca7553fb-3531-4cb7-998f-d944eb26 200 · A ids/names in answer: 0
+ok    GET   /api/trips?driverId=ca7553fb-3531-4cb7-998f-d944eb263378 (list)        200 · A ids/names in answer: 0
 ok    GET   /api/reports/fill-operations?format=xlsx (export)                      200 · A ids/names in answer: 0
 ok    GET   /api/documents?format=xlsx (export)                                    200 · A ids/names in answer: 0
 ok    GET   /api/attendance?format=xlsx (export)                                   200 · A ids/names in answer: 0

@@ -112,6 +112,7 @@ const Dh = (await call(admin, 'GET', `/api/dashboard/summary?from=${from}&to=${h
 await page.waitForLoadState('networkidle');
 ok(n(await page.locator('[data-card="operations"] [data-value]').innerText()) === Dh.operations, `dashboard /?from=${from}&to=${half}: ${Dh.operations} operations of the half month`);
 await spa('/?from=2026-13&to=garbage');
+await page.waitForSelector('.err[role=alert]', { timeout: 5000 }).catch(() => {});
 ok(await page.locator('.err[role=alert]').count() === 1, 'an invalid period in the address is reported, not silently replaced');
 
 // report default period: KSA month (not the UTC date of the browser's local midnight)

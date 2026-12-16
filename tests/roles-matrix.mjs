@@ -87,6 +87,7 @@ const attWo = woDet.attachments?.[0]?.id;
 const attDoc = docs.map(() => null) && (await (async () => { for (const d of docs.filter(x => x.hasCopy).slice(0, 5)) { const v = (await G(admin, `/api/documents/${d.id}`)).j.versions.find(v => v.files?.length); if (v) return v.files[0].id; } })());
 ok(tripOwn && tripOther && order && frApproved && partScrapped && woClosed && trDone && doc && attRec && attFill, 'sample data of company A found (trips, orders, fill reports, parts, work orders, transfers, documents, attendance, photos)');
 const X = randomUUID();   // an id that exists nowhere
+const limits = (await G(admin, '/api/readiness/limits')).j;   // PUT back unchanged: the probe changes nothing
 const ownMeter = me.driver.vehicles.find(v => v.meterId)?.meterId;
 const otherMeter = meters.find(m => m.id !== ownMeter && m.vehicleId)?.id;
 ok(ownMeter && otherMeter, "driver1's truck meter and another truck's meter found");
@@ -97,6 +98,7 @@ const V = (p, s) => p[s] === 'View' || p[s] === 'Edit', E = (p, s) => p[s] === '
 const any = () => true;
 const isDriverRole = (m) => m.role === 'Driver';
 const officeVehicleFile = (p, m) => V(p, 'Custody') || (V(p, 'VehicleFile') && !isDriverRole(m));   // the truck file is an office tool; drivers see their own custody only
+const readinessRead = (p, m) => V(p, 'Ops') || V(p, 'Assign') || (V(p, 'VehicleFile') && !isDriverRole(m));   // ReadinessController.CanRead
 const docsView = (p, m) => V(p, 'Documents') || V(p, 'Ops') || V(p, 'Master') || (V(p, 'VehicleFile') && !isDriverRole(m));
 const ownDriver = (driverId) => (p, m) => E(p, 'Driver') && m.driverId === driverId;
 const driverStep = (p, m) => E(p, 'Driver') && (m.driverId === tripOther.driverId || E(p, 'Ops'));
@@ -149,6 +151,16 @@ const M = [
   ['edit', 'POST', `/api/trips/${tripOther.id}/handover/ack`, (p, m) => false, { confirmed: true }, 'only the receiving driver of a pending hand-over (no hand-over on this trip → 400 for everyone)', { refused400: true }],
   ['edit', 'POST', `/api/trips/${tripOther.id}/corrections`, (p, m) => E(p, 'Ops') || (E(p, 'Driver') && m.driverId === tripOther.driverId), { field: 'qty', newValue: '1', reason: 'اختبار المصفوفة' }],
   ['edit', 'POST', `/api/trips/${tripOther.id}/corrections/${X}/decide`, (p) => E(p, 'Approve'), { approve: false }],
+  ['edit', 'POST', `/api/trips/${tripOther.id}/close-stale`, (p) => E(p, 'Ops'), { reason: 'اختبار المصفوفة' }, 'not a stale trip → 400 for Ops:Edit'],
+  // fleet readiness: read by dispatch, assignment and the office truck file; changes by assignment (statuses, leaves) and master data (limits)
+  ['view', 'GET', `/api/readiness/check?vehicleId=${vehicles[0].id}`, (p) => V(p, 'Ops')],
+  ['view', 'GET', '/api/readiness/limits', readinessRead],
+  ['edit', 'PUT', '/api/readiness/limits', (p) => E(p, 'Master'), limits, 'the current limits sent back unchanged'],
+  ['view', 'GET', `/api/readiness/vehicles/${vehicles[0].id}`, readinessRead],
+  ['edit', 'POST', `/api/readiness/vehicles/${X}/status`, (p) => E(p, 'Assign'), { status: 'Active', reason: 'اختبار المصفوفة' }],
+  ['view', 'GET', '/api/readiness/leaves', readinessRead],
+  ['edit', 'POST', '/api/readiness/leaves', (p) => E(p, 'Assign'), { driverId: X, from: '2027-01-01', to: '2027-01-02', kind: 'إجازة' }],
+  ['edit', 'POST', `/api/readiness/leaves/${X}/cancel`, (p) => E(p, 'Assign'), { reason: 'اختبار المصفوفة' }],
   // reports and dashboard
   ['view', 'GET', '/api/reports/fill-operations', (p) => V(p, 'Moves')],
   ['export', 'GET', '/api/reports/fill-operations?format=xlsx', (p) => V(p, 'Moves') && E(p, 'Export')],
