@@ -25,7 +25,8 @@ public class MeController(FuelUpDb db, ActorAccessor actor) : ControllerBase
 [ApiController, Route("api/master"), Authorize]
 public class MasterDataController(FuelUpDb db, ActorAccessor actor, AuditWriter audit) : ControllerBase
 {
-    private async Task<Actor> Need(PermissionLevel l) { var a = await actor.GetAsync(); if (!a.Can(Section.Master, l) && !(l == PermissionLevel.View && (a.Can(Section.Ops) || a.Can(Section.Driver)))) throw new ForbiddenException(); return a; }
+    // Office sections only: the driver app never reads the company's master data (other drivers' phones, customers' contacts).
+    private async Task<Actor> Need(PermissionLevel l) { var a = await actor.GetAsync(); if (!a.Can(Section.Master, l) && !(l == PermissionLevel.View && a.Can(Section.Ops))) throw new ForbiddenException(); return a; }
 
     [HttpGet("stations")] public async Task<IActionResult> Stations() { await Need(PermissionLevel.View); return Ok(await db.Stations.OrderBy(x => x.Name).ToListAsync()); }
     [HttpGet("vehicles")] public async Task<IActionResult> Vehicles() { await Need(PermissionLevel.View); return Ok(await db.Vehicles.OrderBy(x => x.Plate).ToListAsync()); }
@@ -33,7 +34,7 @@ public class MasterDataController(FuelUpDb db, ActorAccessor actor, AuditWriter 
     public async Task<IActionResult> Drivers()
     {
         var a = await Need(PermissionLevel.View);
-        var full = a.Can(Section.Master, PermissionLevel.Edit) || a.Can(Section.Users);   // national ID is personal data
+        var full = a.Can(Section.Master, PermissionLevel.Edit) || a.Can(Section.Users, PermissionLevel.Edit);   // national ID is personal data: not for view-only accounts
         return Ok(await db.Drivers.OrderBy(x => x.Name).Select(x => new { x.Id, x.Name, x.EmpNo, x.Phone, x.Type, NationalId = full ? x.NationalId : null }).ToListAsync());
     }
     [HttpGet("customers")] public async Task<IActionResult> Customers() { await Need(PermissionLevel.View); return Ok(await db.Customers.OrderBy(x => x.Name).ToListAsync()); }
@@ -134,7 +135,8 @@ public class MetersController(FuelUpDb db, ActorAccessor actor, MeterLedger ledg
     public async Task<IActionResult> Ledger(Guid id)
     {
         var a = await actor.GetAsync();
-        if (!a.Can(Section.Meters) && !a.Can(Section.Driver)) throw new ForbiddenException();
+        if (!await db.Meters.AnyAsync(m => m.Id == id)) throw new NotFoundException("العداد");
+        if (!a.Can(Section.Meters) && !(a.Can(Section.Driver, PermissionLevel.Edit) && await ledger.IsDriversMeterAsync(a, id))) throw new ForbiddenException();   // a driver: his own truck's meter only
         return Ok(new
         {
             last = await ledger.LastAsync(id),
@@ -249,7 +251,7 @@ public class AttachmentsController(FuelUpDb db, ActorAccessor actor, FileStore s
             };
             if (!exists) throw new NotFoundException("السجل");
             var ok = a.Can(Section.Custody, write ? PermissionLevel.Edit : PermissionLevel.View)
-                     || (ownerType == "workorder" && (write ? a.Can(Section.VehicleFile, PermissionLevel.Edit) && a.Can(Section.Custody) : a.Can(Section.VehicleFile)));
+                     || (ownerType == "workorder" && (write ? a.Can(Section.VehicleFile, PermissionLevel.Edit) && a.Can(Section.Custody) : CustodyController.SeesTruckFile(a)));
             if (!ok) throw new ForbiddenException();
             return;
         }

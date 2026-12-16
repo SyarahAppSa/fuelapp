@@ -81,6 +81,11 @@ public class CustodyController(FuelUpDb db, ActorAccessor actor, AuditWriter aud
     private async Task<Actor> ViewAsync() { var a = await actor.GetAsync(); a.Require(Section.Custody, PermissionLevel.View); return a; }
     private async Task<Actor> EditAsync() { var a = await actor.GetAsync(); a.Require(Section.Custody, PermissionLevel.Edit); return a; }
     private static bool SeesCost(Actor a) => a.Can(Section.Costs) || a.Can(Section.Custody, PermissionLevel.Edit);
+    /// <summary>Work orders, truck files and the custody search are office tools: Custody, or «ملف المركبة» for office accounts.
+    /// The driver preset carries VehicleFile too, but a driver sees only his own custody («عهدتي»), never the company's work orders.</summary>
+    public static bool SeesTruckFile(Actor a) => a.Can(Section.Custody) || (a.Can(Section.VehicleFile) && a.Role != Role.Driver);
+    /// <summary>Open, edit and close work orders (and attach their papers): Custody:Edit, or VehicleFile:Edit with Custody:View (operations).</summary>
+    public static bool EditsWorkOrders(Actor a) => a.Can(Section.Custody, PermissionLevel.Edit) || (a.Can(Section.VehicleFile, PermissionLevel.Edit) && a.Can(Section.Custody));
 
     private async Task<IActionResult> Tx(Func<Task<IActionResult>> work)
     {
@@ -172,7 +177,7 @@ public class CustodyController(FuelUpDb db, ActorAccessor actor, AuditWriter aud
         {
             statuses = CustodyText.Status.Select(kv => new { value = kv.Key, label = kv.Value }), moves = CustodyText.Moves, fates = CustodyText.Fates,
             issueReasons = CustodyText.IssueReasons, categories = CustodyText.Categories, tyrePositions = CustodyText.TyrePositions, workOrderTypes = CustodyText.WorkOrderTypes,
-            canEdit = a.Can(Section.Custody, PermissionLevel.Edit), canSeeCost = SeesCost(a), canExport = a.Can(Section.Export, PermissionLevel.Edit),
+            canEdit = a.Can(Section.Custody, PermissionLevel.Edit), canEditWorkOrders = EditsWorkOrders(a), canSeeCost = SeesCost(a), canExport = a.Can(Section.Export, PermissionLevel.Edit),
         });
     }
 
@@ -1289,7 +1294,7 @@ public class CustodyController(FuelUpDb db, ActorAccessor actor, AuditWriter aud
     private async Task<Actor> WoEditAsync()
     {
         var a = await actor.GetAsync();
-        if (!a.Can(Section.Custody, PermissionLevel.Edit) && !(a.Can(Section.VehicleFile, PermissionLevel.Edit) && a.Can(Section.Custody))) throw new ForbiddenException();
+        if (!EditsWorkOrders(a)) throw new ForbiddenException();
         return a;
     }
 
@@ -1297,7 +1302,7 @@ public class CustodyController(FuelUpDb db, ActorAccessor actor, AuditWriter aud
     public async Task<IActionResult> WorkOrders([FromQuery] Guid? vehicleId, [FromQuery] bool? open)
     {
         var a = await actor.GetAsync();
-        if (!a.Can(Section.Custody) && !a.Can(Section.VehicleFile)) throw new ForbiddenException();
+        if (!SeesTruckFile(a)) throw new ForbiddenException();
         var L = await CustodyLookups.LoadAsync(db);
         var q = db.WorkOrders.AsQueryable();
         if (vehicleId is { } v) q = q.Where(x => x.VehicleId == v);
@@ -1324,7 +1329,7 @@ public class CustodyController(FuelUpDb db, ActorAccessor actor, AuditWriter aud
     public async Task<IActionResult> WorkOrder(Guid id)
     {
         var a = await actor.GetAsync();
-        if (!a.Can(Section.Custody) && !a.Can(Section.VehicleFile)) throw new ForbiddenException();
+        if (!SeesTruckFile(a)) throw new ForbiddenException();
         var w = await db.WorkOrders.FirstOrDefaultAsync(x => x.Id == id) ?? throw new NotFoundException("أمر الصيانة");
         var L = await CustodyLookups.LoadAsync(db);
         var moves = await db.PartMovements.Where(m => m.WorkOrderId == id).OrderBy(m => m.At).ToListAsync();
@@ -1391,7 +1396,7 @@ public class CustodyController(FuelUpDb db, ActorAccessor actor, AuditWriter aud
     public async Task<IActionResult> Search([FromQuery, StringLength(80)] string q)
     {
         var a = await actor.GetAsync();
-        if (!a.Can(Section.Custody) && !a.Can(Section.VehicleFile)) throw new ForbiddenException();
+        if (!SeesTruckFile(a)) throw new ForbiddenException();
         var t = (q ?? "").Trim();
         if (t.Length < 2) throw new DomainException("اكتب حرفين على الأقل.");
         var up = NormSerial(t)!;
@@ -1412,7 +1417,7 @@ public class CustodyController(FuelUpDb db, ActorAccessor actor, AuditWriter aud
     public async Task<IActionResult> Vehicles()
     {
         var a = await actor.GetAsync();
-        if (!a.Can(Section.Custody) && !a.Can(Section.VehicleFile)) throw new ForbiddenException();
+        if (!SeesTruckFile(a)) throw new ForbiddenException();
         var drivers = await db.VehicleAssignments.Where(x => x.To == null && x.DriverId != null)
             .Join(db.Drivers, x => x.DriverId, d => d.Id, (x, d) => new { x.VehicleId, d.Id, d.Name }).ToListAsync();
         var counts = await db.Parts.Where(p => p.Status == PartStatus.Installed).GroupBy(p => p.VehicleId!.Value).Select(g => new { g.Key, n = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.n);
@@ -1440,8 +1445,7 @@ public class CustodyController(FuelUpDb db, ActorAccessor actor, AuditWriter aud
     public async Task<IActionResult> TruckFile(Guid id, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to)
     {
         var a = await actor.GetAsync();
-        if (!a.Can(Section.Custody) && !a.Can(Section.VehicleFile, PermissionLevel.View)) throw new ForbiddenException();
-        if (a.Role == Role.Driver && !a.Can(Section.Custody)) throw new ForbiddenException();
+        if (!SeesTruckFile(a)) throw new ForbiddenException();
         var v = await svc.VehicleAsync(id);
         var L = await CustodyLookups.LoadAsync(db);
         var cost = SeesCost(a);

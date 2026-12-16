@@ -402,7 +402,7 @@ public class FillReportsController(FuelUpDb db, ActorAccessor actor, AuditWriter
         var latest = photos.GroupBy(p => p.Kind).ToDictionary(g => g.Key, g => g.Last());
         var driver = await db.Drivers.FirstOrDefaultAsync(d => d.Id == r.DriverId);
         // full identity and phone only for the driver himself and for users allowed to manage users or approve reports
-        var seeAll = a.DriverId == r.DriverId || a.Can(Section.Users) || a.Can(Section.FillReports, PermissionLevel.Edit);
+        var seeAll = a.DriverId == r.DriverId || a.Can(Section.Users, PermissionLevel.Edit) || a.Can(Section.FillReports, PermissionLevel.Edit);
         static string? Mask(string? v) => string.IsNullOrEmpty(v) ? v : (v.Length <= 4 ? "••••" : new string('•', v.Length - 4) + v[^4..]);
         var tol = await trips.ToleranceAsync();
         var history = a.Can(Section.FillReports) ? await db.Audit.Where(x => x.Entity == "fillreport" && x.EntityId == r.Id).OrderBy(x => x.Id).ToListAsync() : [];

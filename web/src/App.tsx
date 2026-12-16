@@ -152,7 +152,8 @@ function Layout() {
     { to: '/attendance', label: 'الحضور والانصراف', show: true },
     { to: '/custody', label: 'العُهد وقطع الغيار', show: can(me, 'Custody') },
     { to: '/my-custody', label: 'عهدتي', show: !!me?.driverId },
-    { to: '/documents', label: 'وثائق المركبات والسائقين', show: can(me, 'Documents') || can(me, 'Ops') || can(me, 'Master') },
+    // same rule as the server (DocumentService.CanSeeDates): office roles with «ملف المركبة» too, never the driver
+    { to: '/documents', label: 'وثائق المركبات والسائقين', show: can(me, 'Documents') || can(me, 'Ops') || can(me, 'Master') || (can(me, 'VehicleFile') && me?.role !== 'Driver') },
     { to: '/assign', label: 'الإسناد', show: can(me, 'Assign') },
     { to: '/meters', label: 'العدادات', show: can(me, 'Meters') },
     { to: '/master', label: 'البيانات الأساسية', show: can(me, 'Master') },
@@ -174,7 +175,8 @@ function Layout() {
           </div>
         </header>
         <Routes>
-          <Route path="/" element={!can(me, 'Ops') && can(me, 'Custody') ? <Navigate to="/custody" replace /> : <Dashboard />} />
+          {/* the dashboard needs Ops; anyone else starts on the first page his sections open (custody, fill reports, attendance…) */}
+          <Route path="/" element={can(me, 'Ops') ? <Dashboard /> : <Navigate to={links.find(l => l.show && !['/', '/attendance', '/my-custody', '/security'].includes(l.to))?.to ?? (me?.driverId ? '/my-custody' : '/attendance')} replace />} />
           <Route path="/trips" element={<Trips />} />
           <Route path="/fill-report" element={<FillReport />} />
           <Route path="/security" element={<Security />} />

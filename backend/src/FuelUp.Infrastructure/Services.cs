@@ -67,10 +67,16 @@ public class MeterLedger(FuelUpDb db)
             db.MeterReadings.Add(new MeterReading { MeterId = meterId, Seq = ++seq, Reading = reading, Kind = kind, TripId = tripId, At = DateTimeOffset.UtcNow, CapturedAt = capturedAt, ByUserId = a.UserId });
     }
 
+    /// <summary>True when the meter is on a truck currently assigned to the acting driver.</summary>
+    public Task<bool> IsDriversMeterAsync(Actor a, Guid meterId, CancellationToken ct = default) =>
+        a.DriverId is not { } d ? Task.FromResult(false)
+            : db.VehicleAssignments.AnyAsync(x => x.DriverId == d && x.To == null && db.Vehicles.Any(v => v.Id == x.VehicleId && v.MeterId == meterId), ct);
+
     public async Task SetBaselineAsync(Actor a, Guid meterId, decimal reading, CancellationToken ct = default)
     {
         if (!a.Can(Section.Meters, PermissionLevel.Edit) && !a.Can(Section.Driver, PermissionLevel.Edit)) throw new ForbiddenException();
         _ = await db.Meters.FindAsync([meterId], ct) ?? throw new NotFoundException("العداد");
+        if (!a.Can(Section.Meters, PermissionLevel.Edit) && !await IsDriversMeterAsync(a, meterId, ct)) throw new ForbiddenException();   // a driver: his own truck's meter only
         await LockAsync(meterId, ct);
         if (await db.MeterBaselines.AnyAsync(x => x.MeterId == meterId, ct) || await db.MeterReadings.AnyAsync(r => r.MeterId == meterId, ct))
             throw new DomainException("للعداد قراءة تأسيسية مسجلة. لتغييرها استخدم «استبدال / تصفير».");
@@ -82,6 +88,7 @@ public class MeterLedger(FuelUpDb db)
     public async Task ApproveBaselineAsync(Actor a, Guid meterId, CancellationToken ct = default)
     {
         a.Require(Section.Meters, PermissionLevel.Edit);
+        if (!await db.Meters.AnyAsync(m => m.Id == meterId, ct)) throw new NotFoundException("العداد");
         var b = await db.MeterBaselines.Where(x => x.MeterId == meterId).OrderByDescending(x => x.At).FirstOrDefaultAsync(ct) ?? throw new NotFoundException("القراءة التأسيسية");
         b.State = ApprovalState.Approved; b.ApprovedBy = a.UserId; b.ApprovedAt = DateTimeOffset.UtcNow;
     }
@@ -90,6 +97,7 @@ public class MeterLedger(FuelUpDb db)
     public async Task ResetAsync(Actor a, Guid meterId, string type, string reason, decimal newBaseline, string? newSerial, CancellationToken ct = default)
     {
         a.Require(Section.Meters, PermissionLevel.Edit);
+        if (!await db.Meters.AnyAsync(m => m.Id == meterId, ct)) throw new NotFoundException("العداد");   // never write ledger rows for an unknown meter (or another company's)
         if (string.IsNullOrWhiteSpace(reason)) throw new DomainException("سبب الاستبدال أو التصفير مطلوب.");
         await LockAsync(meterId, ct);
         var last = await LastAsync(meterId, ct);
