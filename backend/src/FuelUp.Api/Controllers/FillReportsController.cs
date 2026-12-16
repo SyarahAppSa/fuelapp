@@ -13,7 +13,10 @@ public record StartFillReport(Guid TripId);
 public record StageInput(
     [Range(typeof(decimal), "0", "200000")] decimal? LoadedQty, [StringLength(50)] string? MeterSerial,
     [Range(typeof(decimal), "0", "999999999")] decimal? MeterBefore, [Range(typeof(decimal), "0", "999999999")] decimal? MeterAfter,
-    [StringLength(60)] string? TankState, UnloadOutcome? Outcome, [StringLength(1000)] string? OutcomeReason, DateTimeOffset? At, [StringLength(60)] string? LoadingDocNo = null);
+    [StringLength(60)] string? TankState, UnloadOutcome? Outcome, [StringLength(1000)] string? OutcomeReason, DateTimeOffset? At, [StringLength(60)] string? LoadingDocNo = null,
+    // «التقرير يحرّك الرحلة»: optional loading meter readings (post-fill) and the customer's receipt (post-unload), used to record the trip's loading / delivery
+    [Range(typeof(decimal), "0", "999999999")] decimal? LoadMeterStart = null, [Range(typeof(decimal), "0", "999999999")] decimal? LoadMeterEnd = null,
+    [StringLength(60)] string? ReceiptNo = null, [Range(typeof(decimal), "0", "200000")] decimal? Received = null, [Range(typeof(decimal), "0", "200000")] decimal? LeftInTank = null);
 public record ReviewInput([StringLength(1000)] string? Note);
 public record RetakeInput([Required, StringLength(40)] string Kind, [Required, StringLength(500, MinimumLength = 3)] string Note);
 public record FieldEdit([Required, RegularExpression("^(loadedQty|meterBefore|meterAfter|secretMeterSerial|tankState)$")] string Field,
@@ -162,16 +165,26 @@ public class FillReportsController(FuelUpDb db, ActorAccessor actor, AuditWriter
         return Ok(new { att.Id, att.Kind, duplicate = false });
     }
 
-    /// <summary>Confirms a stage. Checks the order of stages, the required photos and the readings, with the exact missing item in the answer.</summary>
+    /// <summary>
+    /// Confirms a stage. Checks the order of stages, the required photos and the readings, with the exact missing item in the answer.
+    /// «التقرير يحرّك الرحلة»: the stage also advances the trip through the same domain path as the trip workflow (see <see cref="DriveTripAsync"/>),
+    /// in the same transaction. Safe to re-send: the trip is only advanced from the state it is in, never loaded or delivered twice.
+    /// </summary>
     [HttpPost("{id:guid}/stages/{stage}")]
     public async Task<IActionResult> Stage(Guid id, string stage, StageInput i)
     {
         var a = await actor.GetAsync();
-        var rep = await Get(id);
-        await RequireAccess(a, rep, write: true, driverOnly: true);
-        if (rep.Status is not (FillReportStatus.Draft or FillReportStatus.Returned)) throw new DomainException("أُرسل التقرير بالفعل.");
         var idx = Array.IndexOf(Stages, stage);
         if (idx < 0) throw new NotFoundException("المرحلة");
+        await using var tx = db.IsPostgres ? await db.Database.BeginTransactionAsync() : null;
+        if (db.IsPostgres) await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM fill_reports WHERE id = {id} FOR UPDATE");   // one stage of a report at a time (offline queue + a tap)
+        var rep = await Get(id);
+        await RequireAccess(a, rep, write: true, driverOnly: true);
+        if (rep.Status is not (FillReportStatus.Draft or FillReportStatus.Returned))
+        {
+            if (Done(rep, stage)) return Ok(await Detail(a, rep));   // re-sent by the offline queue after the report was sent: nothing changes
+            throw new DomainException("أُرسل التقرير بالفعل.");
+        }
         if (idx > 0 && !Done(rep, Stages[idx - 1])) throw new DomainException("أكمل المرحلة السابقة أولًا.");
         var photos = await Kinds(id);
         var at = i.At is { } t && t > rep.StartedAt.AddHours(-1) && t < DateTimeOffset.UtcNow.AddMinutes(5) ? t : DateTimeOffset.UtcNow;   // offline: time of the tap, if plausible
@@ -208,8 +221,63 @@ public class FillReportsController(FuelUpDb db, ActorAccessor actor, AuditWriter
                 (rep.Outcome, rep.OutcomeReason, rep.MeterAfter, rep.TankState, rep.UnloadedAt) = (outcome, i.OutcomeReason?.Trim(), i.MeterAfter, i.TankState.Trim(), at);
                 break;
         }
+        await DriveTripAsync(a, rep, stage, i, at);
         await db.SaveChangesAsync();
+        if (tx != null) await tx.CommitAsync();
         return Ok(await Detail(a, rep));
+    }
+
+    /// <summary>
+    /// «التقرير يحرّك الرحلة»: what the stage documents is recorded in the trip through <see cref="TripService"/> (same validations, audit, order sync)
+    /// — post-fill: the loading (quantity, loading document, time, location of the photo); arrival: departure and arrival at the customer;
+    /// post-unload with the meter readings and the customer's receipt: start of unloading and the delivery (reconciliation → awaiting approval or review);
+    /// a failed unloading sends the trip to review. A trip already past that point (advanced through the trip workflow, or by an earlier send of the
+    /// same stage) is not touched: the report is compared with it when sent (<see cref="ReviewReasons"/>).
+    /// </summary>
+    private async Task DriveTripAsync(Actor a, FillReport rep, string stage, StageInput i, DateTimeOffset at)
+    {
+        await trips.LockAsync(rep.TripId);
+        var t = await trips.FindAsync(rep.TripId);
+        if (t is null || !TripWorkflow.IsOpen(t.Status) || t.DriverId != rep.DriverId) return;   // cancelled, closed, or handed over to another driver
+        async Task<(double? Lat, double? Lng)> Where(string kind) =>
+            await db.Attachments.Where(x => x.OwnerType == "fillreport" && x.OwnerId == rep.Id && x.Kind == kind).OrderByDescending(x => x.UploadedAt)
+                .Select(x => new ValueTuple<double?, double?>(x.Lat, x.Lng)).FirstOrDefaultAsync();
+        switch (stage)
+        {
+            case "post-fill" when t.Status == TripStatus.WaitingLoad && t.Loading is null && rep.LoadedQty is > 0:
+            {
+                var mine = await db.VehicleAssignments.Where(x => x.DriverId == t.DriverId && x.To == null).Select(x => x.VehicleId).ToListAsync();
+                var vehicle = t.VehicleId is { } v && mine.Contains(v) ? v : t.VehicleId ?? mine.FirstOrDefault();
+                if (vehicle == Guid.Empty) throw new DomainException("لا توجد مركبة مسندة لك لتسجيل التحميل. تواصل مع المشرف.");
+                var docNo = !string.IsNullOrWhiteSpace(rep.LoadingDocNo) ? rep.LoadingDocNo! : !string.IsNullOrWhiteSpace(t.SourceRef) ? t.SourceRef : rep.No;
+                var (lat, lng) = await Where(LoadingDocRules.PostFill);
+                await trips.LoadAsync(a, t.Id, new LoadInput(vehicle, rep.LoadedQty.Value, docNo, null, null, i.LoadMeterStart, i.LoadMeterEnd, null, rep.LoadingSite, lat, lng, at),
+                    at: at, fromReport: rep.No);
+                break;
+            }
+            case "arrival" when t.Status is TripStatus.Loaded or TripStatus.EnRoute:
+            {
+                if (t.Status == TripStatus.Loaded) await trips.DepartAsync(a, t.Id, at: at, fromReport: rep.No);
+                var (lat, lng) = await Where(LoadingDocRules.Arrival);
+                await trips.ArriveAsync(a, t.Id, new ArriveInput("", lat, lng), at: at, fromReport: rep.No);
+                break;
+            }
+            case "post-unload" when rep.Outcome == UnloadOutcome.Failed:
+                await trips.ReviewFailedUnloadingAsync(a, t, rep.No, rep.OutcomeReason);
+                break;
+            case "post-unload" when TripPhases.IsRunningStatus(t.Status) && !string.IsNullOrWhiteSpace(i.ReceiptNo) && i.Received is { } received:
+            {
+                if (t.Status == TripStatus.Loaded) await trips.DepartAsync(a, t.Id, at: at, fromReport: rep.No);
+                if (t.Status == TripStatus.EnRoute) await trips.ArriveAsync(a, t.Id, new ArriveInput("", null, null), at: at, fromReport: rep.No);
+                if (t.Status == TripStatus.Arrived) await trips.UnloadAsync(a, t.Id, new UnloadInput(true, null), at: at, fromReport: rep.No);
+                var metered = t.MeterId != null;
+                // a partial unloading: what the meter did not deliver stayed in the tank, unless the driver says otherwise
+                var left = i.LeftInTank ?? (rep.Outcome == UnloadOutcome.Partial && t.Loading?.Qty is { } lq && rep.DeliveredQty is { } dq && lq > dq ? lq - dq : 0);
+                await trips.DeliverAsync(a, t.Id, new DeliverInput(metered ? rep.MeterBefore : null, metered ? rep.MeterAfter : null, null, received, left, 0, i.ReceiptNo.Trim(), false, at),
+                    at: at, fromReport: rep.No);
+                break;
+            }
+        }
     }
 
     /// <summary>Sends the report. Anything that needs a human look sends it to operations as «بحاجة إلى مراجعة». Safe to retry.</summary>
@@ -274,16 +342,36 @@ public class FillReportsController(FuelUpDb db, ActorAccessor actor, AuditWriter
         return Ok(await Detail(a, rep));
     }
 
+    /// <summary>
+    /// «اعتماد العملية»: approves the report and, in the same transaction, its trip when the trip is ready for approval and the user may approve
+    /// operations (Approve: Edit) — awaiting approval: approved; under review: closed with the written decision (required, as on the trip).
+    /// A reviewer without the operations approval approves the report only. Approving an approved report again changes nothing.
+    /// </summary>
     [HttpPost("{id:guid}/approve")]
     public async Task<IActionResult> Approve(Guid id, ReviewInput r)
     {
         var a = await actor.GetAsync(); a.Require(Section.FillReports, PermissionLevel.Edit);
+        await using var tx = db.IsPostgres ? await db.Database.BeginTransactionAsync() : null;
         var rep = await Get(id);
+        if (rep.Status == FillReportStatus.Approved) return Ok(await Detail(a, rep));   // a retry, or approved with its trip
         if (rep.Status is not (FillReportStatus.Submitted or FillReportStatus.NeedsReview)) throw new DomainException("لا يُعتمد إلا تقرير مُرسل.");
         if (rep.Status == FillReportStatus.NeedsReview && string.IsNullOrWhiteSpace(r.Note)) throw new DomainException("اكتب قرار المراجعة قبل الاعتماد.");
+        await trips.LockAsync(rep.TripId);
+        var t = await trips.FindAsync(rep.TripId);
+        if (t is { Status: TripStatus.AwaitingApproval or TripStatus.UnderReview } && a.Can(Section.Approve, PermissionLevel.Edit))
+        {
+            if (t.Status == TripStatus.UnderReview)
+            {
+                if (string.IsNullOrWhiteSpace(r.Note)) throw new DomainException($"الرحلة {t.No} تحت المراجعة: اكتب قرار المراجعة قبل الاعتماد.");
+                await trips.ResolveAsync(a, t.Id, r.Note.Trim(), withReport: false);
+            }
+            else await trips.ApproveAsync(a, t.Id, r.Note?.Trim(), withReport: false);
+        }
         (rep.Status, rep.ReviewedBy, rep.ReviewedAt, rep.ReviewNote) = (FillReportStatus.Approved, a.UserId, DateTimeOffset.UtcNow, r.Note?.Trim());
-        audit.Write(a, "fillreport", rep.Id, "اعتماد تقرير التعبئة", r.Note);
+        audit.Write(a, "fillreport", rep.Id, "اعتماد تقرير التعبئة", (t is { Status: TripStatus.Approved } ? $"مع اعتماد الرحلة {t.No}" : $"الرحلة {t?.No} «{(t is null ? "" : TripWorkflow.Label(t.Status))}» لم تُعتمد معه")
+            + (string.IsNullOrWhiteSpace(r.Note) ? "" : $" — {r.Note.Trim()}"));
         await db.SaveChangesAsync();
+        if (tx != null) await tx.CommitAsync();
         return Ok(await Detail(a, rep));
     }
 
@@ -295,10 +383,15 @@ public class FillReportsController(FuelUpDb db, ActorAccessor actor, AuditWriter
         if (string.IsNullOrWhiteSpace(r.Note)) throw new DomainException("اكتب ما المطلوب من السائق تحديدًا.");
         var rep = await Get(id);
         if (rep.Status is not (FillReportStatus.Submitted or FillReportStatus.NeedsReview)) throw new DomainException("لا يُعاد إلا تقرير مُرسل.");
+        await using var tx = db.IsPostgres ? await db.Database.BeginTransactionAsync() : null;
         (rep.Status, rep.ReviewedBy, rep.ReviewedAt, rep.ReviewNote) = (FillReportStatus.Returned, a.UserId, DateTimeOffset.UtcNow, r.Note.Trim());
         audit.Write(a, "fillreport", rep.Id, "إعادة التقرير للسائق", r.Note);
         audit.Notify(rep.DriverId, $"أُعيد تقرير التعبئة {rep.No}: {r.Note.Trim()}", rep.No);
+        // the operation is no longer ready to approve: its trip goes to «تحت المراجعة» (approved again with a written decision once re-sent)
+        await trips.LockAsync(rep.TripId);
+        if (await trips.FindAsync(rep.TripId) is { } t) await trips.ReviewForReturnedReportAsync(a, t, rep.No, r.Note);
         await db.SaveChangesAsync();
+        if (tx != null) await tx.CommitAsync();
         return Ok(await Detail(a, rep));
     }
 
@@ -409,6 +502,8 @@ public class FillReportsController(FuelUpDb db, ActorAccessor actor, AuditWriter
         var names = history.Count > 0 ? await db.Users.Select(u => new { u.Id, u.DisplayName }).ToDictionaryAsync(u => u.Id, u => u.DisplayName) : [];
         var order = await db.Trips.Where(t => t.Id == r.TripId && t.OrderId != null).Join(db.Orders, t => t.OrderId, o => o.Id, (t, o) => new { o.Id, o.No, o.CustomerRef }).FirstOrDefaultAsync();
         var open = await db.RetakeRequests.Where(x => x.ReportId == r.Id && x.ResolvedAt == null).OrderBy(x => x.RequestedAt).ToListAsync();
+        var trip = await trips.FindAsync(r.TripId);
+        var rec = trip is null ? null : Reconciliation.Of(trip, tol);
         object PhotoOf((string Kind, string Stage, string Label, string Missing) s) => latest.TryGetValue(s.Kind, out var p)
             ? new { kind = s.Kind, stage = s.Stage, label = s.Label, id = (Guid?)p.Id, p.CapturedAt, p.UploadedAt, p.Lat, p.Lng, p.LocationNote, p.FromGallery, retakes = photos.Count(x => x.Kind == s.Kind) - 1 }
             : new { kind = s.Kind, stage = s.Stage, label = s.Label, id = (Guid?)null, CapturedAt = (DateTimeOffset?)null, UploadedAt = DateTimeOffset.MinValue, Lat = (double?)null, Lng = (double?)null, LocationNote = (string?)null, FromGallery = false, retakes = 0 };
@@ -430,6 +525,12 @@ public class FillReportsController(FuelUpDb db, ActorAccessor actor, AuditWriter
             r.LoadingDocNo,
             retakeRequests = open.Select(x => new { x.Id, x.Kind, label = SlotLabel(x.Kind), x.Note, x.RequestedAt }),
             missing = Slots.Where(s => !latest.ContainsKey(s.Kind) && !(s.Stage == "post-unload" && r.Outcome == UnloadOutcome.Failed)).Select(s => s.Missing),
+            // the trip this report drives («التقرير يحرّك الرحلة»): its status and quantities as the order hub shows them
+            trip = trip is null ? null : new
+            {
+                status = trip.Status, statusLabel = TripWorkflow.Label(trip.Status), loaded = rec!.Loaded, delivered = rec.Delivered, receipt = rec.Receipt,
+                receiptNo = trip.Deliveries.Where(d => d.SubmittedAt != null).Select(d => d.ReceiptNo).LastOrDefault(), loadingDocNo = trip.Loading?.DocNo, approvedAt = trip.ApprovedAt,
+            },
             r.ReviewReasons, r.ReviewNote, r.ReviewedAt, reviewedBy = r.ReviewedBy is { } rb ? names.GetValueOrDefault(rb) : null,
             history = history.Select(h => new { h.At, h.Action, h.Detail, h.OldValue, h.NewValue, by = h.UserId is { } u ? names.GetValueOrDefault(u) : null }),
         };
