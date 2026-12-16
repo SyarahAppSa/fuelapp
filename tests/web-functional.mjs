@@ -103,7 +103,9 @@ await page.keyboard.press('Escape');
 const p2 = await (await browser.newContext({ ignoreHTTPSErrors: true })).newPage();
 await p2.goto(B + '/login'); await p2.fill('#u', uname); await p2.fill('#p', upass); await p2.click('button.pri');
 await p2.waitForSelector('nav');
-ok(await p2.locator('nav a').count() === 1, 'driver web menu shows only «الأمان والجلسات»');
+const driverMenu = (await p2.locator('nav a').allInnerTexts()).map(t => t.trim());
+const DRIVER_MENU = ['الحضور والانصراف', 'عهدتي', 'الأمان والجلسات'];   // his own attendance, his own custody, his sessions; no office page
+ok(driverMenu.length === DRIVER_MENU.length && DRIVER_MENU.every(l => driverMenu.includes(l)), `driver web menu shows only ${DRIVER_MENU.map(l => '«' + l + '»').join(' ')}: ${driverMenu.join('، ')}`);
 await p2.goto(B + '/users'); await p2.waitForTimeout(1500);
 ok(await p2.locator('td').count() === 0, 'driver opening /users directly gets no data (server returns 403)');
 
