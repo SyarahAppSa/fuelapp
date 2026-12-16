@@ -145,6 +145,8 @@ ok(mid.o.status === 'InProgress' && mid.o.totals.delivered === 11990 && mid.o.to
 // operations return the report for the meter photo; the driver re-sends (the app re-sends the old clientId too, from its queue)
 const ret = await P(sup, `/api/fill-reports/${r1.rep.id}/return`, { note: 'صورة العداد بعد التفريغ غير واضحة، أعد تصويرها' });
 ok(ret.j.status === 'Returned', 'operations return truck 1’s report to the driver («إعادة للسائق»)');
+// one approval for the operation: a returned report means the trip is no longer ready to approve → «تحت المراجعة» until a written decision
+ok((await G(sup, `/api/trips/${a1.tripId}`)).j.view.trip.status === 'UnderReview', 'the returned report puts truck 1’s trip «تحت المراجعة»');
 const again = await photo(d1, r1.rep.id, 'meter-after', { clientId: r1.photos['meter-after'].clientId });
 ok(again.j?.duplicate === true && again.j.id === r1.photos['meter-after'].j.id, 'the old photo re-sent from the offline queue (same clientId) is recognised, not stored again');
 const newer = await photo(d1, r1.rep.id, 'meter-after');
@@ -174,11 +176,12 @@ ok(rep2.photos.find(p => p.kind === 'tank-arrival').locationNote === 'GPS غير
 // review and approval
 let s = await screens(O1.id);
 ok(s.o.status === 'Delivered' && s.o.totals.delivered === 19985 && s.o.totals.loaded === 20000, `both trucks unloaded → order «${s.o.statusLabel}»: loaded 20,000, delivered 19,985 (−15 L within tolerance)`);
-for (const [r, t] of [[r1, a1], [r2, a2]]) {
-  ok((await P(sup, `/api/trips/${t.tripId}/approve`, { note: 'مطابق' })).j.trip?.status === 'Approved', `supervisor approves trip ${t.tripNo}`);
-  const ap = await P(sup, `/api/fill-reports/${r.rep.id}/approve`, { note: 'الصورة بدون موقع داخل موقع العميل، مقبولة' });
-  ok(ap.j.status === 'Approved', `supervisor approves fill report ${r.rep.no}`);
-}
+// one approval per operation (report ⇄ trip): truck 1 from the report (its trip is under review since the return: the note is the decision),
+// truck 2 from the trip (its sent report is approved with it)
+const ap1 = await P(sup, `/api/fill-reports/${r1.rep.id}/approve`, { note: 'أُعيد تصوير العداد، مطابق' });
+ok(ap1.j.status === 'Approved' && ap1.j.trip?.status === 'Approved', `«اعتماد العملية» on fill report ${r1.rep.no} approves it and trip ${a1.tripNo}`);
+const ap2 = await P(sup, `/api/trips/${a2.tripId}/approve`, { note: 'الصورة بدون موقع داخل موقع العميل، مقبولة' });
+ok(ap2.j.trip?.status === 'Approved' && (await G(sup, `/api/fill-reports/${r2.rep.id}`)).j.status === 'Approved', `«اعتماد العملية» on trip ${a2.tripNo} approves it and fill report ${r2.rep.no}`);
 s = await screens(O1.id);
 table('الطلب الكامل (20,000 لتر على رحلتين)', s);
 const T = s.o.totals;
