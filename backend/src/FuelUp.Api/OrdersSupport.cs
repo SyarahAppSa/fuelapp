@@ -232,7 +232,10 @@ public class OrderService(FuelUpDb db, TripService trips, AuditWriter audit, Rea
         var allowed = finished.Sum(t => tol.For(t.Loading!.Qty));
         var remaining = Math.Max(0, o.QtyRequested - delivered);
         var late = OrderRules.IsOpen(o.Status) && o.Status != OrderStatus.Delivered && o.RequestedTo is { } rt && DateTimeOffset.UtcNow > rt && remaining > 0;
+        // flagged when any of its trips is (the same flag the trip, the hub and the fill-operations report show): two trucks at +100 and −100 L
+        // must not cancel out into a clean order
+        var flagged = finished.Any(t => Reconciliation.Of(t, tol).DifferenceFlag) || Math.Abs(diff) > allowed;
         return new OrderTotals(o.QtyRequested, planned, loaded, delivered, receipt, remaining, Math.Max(0, o.QtyRequested - planned), diff,
-            finished.Count == 0 ? 0 : allowed, finished.Count > 0 && Math.Abs(diff) > allowed, list.Count, list.Count(t => !OrderRules.Finished(t)), late);
+            finished.Count == 0 ? 0 : allowed, finished.Count > 0 && flagged, list.Count, list.Count(t => !OrderRules.Finished(t)), late);
     }
 }

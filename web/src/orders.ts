@@ -14,7 +14,7 @@ export interface OrderRow {
 }
 export interface HubTrip {
   id: string; no: string; status: string; statusLabel: string; driver?: string; plate?: string; trailerPlate?: string; station?: string; sourceRef: string; loadingDocNo?: string
-  qtyRequested: number; loaded?: number; delivered?: number; receipt?: number; receiptNo?: string; difference?: number; tolerance: number
+  qtyRequested: number; loaded?: number; delivered?: number; receipt?: number; receiptNo?: string; difference?: number; tolerance: number; differenceFlag: boolean
   createdAt: string; loadedAt?: string; deliveredAt?: string; approvedAt?: string; fillReport: { id: string; no: string; status: string } | null
 }
 export interface History { at: string; action: string; detail?: string; oldValue?: string; newValue?: string; by?: string }

@@ -130,6 +130,7 @@ public class LoadingDocsController(FuelUpDb db, ActorAccessor actor) : Controlle
         var stationIds = trips.Values.Select(t => t.StationId).Distinct().ToList();
         var stations = await db.Stations.Where(s => stationIds.Contains(s.Id)).ToDictionaryAsync(s => s.Id);
         var now = DateTimeOffset.UtcNow;
+        var tol = await TripService.ToleranceOf(db);
 
         var rows = new List<Row>();
         foreach (var r in reports)
@@ -155,7 +156,7 @@ public class LoadingDocsController(FuelUpDb db, ActorAccessor actor) : Controlle
                 .ToList();
             var loadedQty = r.LoadedQty ?? t?.Loading?.Qty;
             var (status, reasons, missing) = LoadingDocRules.Evaluate(facts, open[r.Id].OrderBy(x => x.RequestedAt).Select(x => new LoadingDocRules.OpenRetake(FillReportsController.SlotLabel(x.Kind), x.Note)).ToList(),
-                loadedQty, r.PostFillAt != null, now);
+                loadedQty, r.PostFillAt != null, now, t?.Loading?.Qty, tol.For(t?.Loading?.Qty));
             if (status == LoadingDocRules.NotStarted && !includeNotStarted) continue;
 
             // the driver's number first; otherwise the loading record of the trip; otherwise the loading-order reference

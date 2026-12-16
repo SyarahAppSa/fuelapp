@@ -36,6 +36,15 @@ public class LoadingDocRulesTests
     public void Four_photos_with_quantity_are_complete() => Assert.Equal(Complete, Evaluate(Four, [], 20000, true, Now).Status);
 
     [Fact]
+    public void Loaded_quantity_that_differs_from_the_trip_needs_review()
+    {
+        var e = Evaluate(Four, [], 2700, true, Now, tripLoadedQty: 3000, tolerance: 20);
+        Assert.Equal(NeedsReview, e.Status);
+        Assert.Contains(e.Reasons, r => r.Contains("تختلف عن سند التحميل في الرحلة"));
+        Assert.Equal(Complete, Evaluate(Four, [], 2990, true, Now, tripLoadedQty: 3000, tolerance: 20).Status);
+    }
+
+    [Fact]
     public void Old_filter_name_is_accepted() => Assert.Equal(Incomplete, Normalize(AwaitingPostFill));
 
     [Fact]

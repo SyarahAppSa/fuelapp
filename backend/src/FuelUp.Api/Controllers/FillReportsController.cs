@@ -183,7 +183,9 @@ public class FillReportsController(FuelUpDb db, ActorAccessor actor, AuditWriter
                 Need("tank-pre-fill"); rep.PreFillAt = at; break;
             case "post-fill":
                 Need("tank-post-fill");
-                var qty = i.LoadedQty ?? rep.LoadedQty;
+                // not typed: the loading record of the trip, when the driver loaded through the trip first
+                var qty = i.LoadedQty ?? rep.LoadedQty ?? (await db.TripLoadings.Where(l => l.TripId == rep.TripId).Select(l => (decimal?)l.Qty).FirstOrDefaultAsync());
+                if (i.LoadedQty is null && rep.LoadedQty is null && qty is > 0) (rep.LoadedQty, rep.LoadedFromTrip) = (qty, true);
                 if (qty is not > 0) throw new DomainException("أدخل الكمية المحمّلة باللتر.");
                 if (i.LoadedQty is { } q && q != rep.LoadedQty) { rep.LoadedQty = q; rep.LoadedFromTrip = false; }
                 if (!string.IsNullOrWhiteSpace(i.LoadingDocNo)) rep.LoadingDocNo = i.LoadingDocNo.Trim();
@@ -380,6 +382,17 @@ public class FillReportsController(FuelUpDb db, ActorAccessor actor, AuditWriter
         var tol = await trips.ToleranceAsync();
         if (r.Outcome == UnloadOutcome.Full && Diff(r) is { } d && Math.Abs(d) > tol.For(r.LoadedQty ?? 0))
             reasons.Add($"الفرق بين المحمّل والمسلّم {d:+#,0;-#,0} لتر (المسموح {tol.For(r.LoadedQty ?? 0):#,0})");
+        // the same truck run is also recorded in the trip (loading document, unloading meter): the report must tell the same story,
+        // otherwise the order hub / trip and the report show two different quantities for one order
+        var t = await trips.FindAsync(r.TripId);
+        if (t != null)
+        {
+            var c = Reconciliation.Of(t, tol);
+            if (c.Loaded is { } tl && r.LoadedQty is { } rl && Math.Abs(rl - tl) > tol.For(tl))
+                reasons.Add($"الكمية المحمّلة في التقرير ({rl:#,0}) تختلف عن سند التحميل في الرحلة ({tl:#,0})");
+            if (c.Delivered is { } td && r.DeliveredQty is { } rd && Math.Abs(rd - td) > tol.For(c.Loaded ?? td))
+                reasons.Add($"الكمية المسلّمة حسب قراءتي العداد في التقرير ({rd:#,0}) تختلف عن تسليم الرحلة ({td:#,0})");
+        }
         return reasons;
     }
 

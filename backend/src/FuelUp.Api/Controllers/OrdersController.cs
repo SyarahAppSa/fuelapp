@@ -103,6 +103,7 @@ public class OrdersController(FuelUpDb db, ActorAccessor actor, OrderService svc
                     t.QtyRequested, loaded = t.Loading?.Qty, delivered = OrderRules.Delivered(t), receipt = OrderRules.Receipt(t),
                     receiptNo = done.Count == 0 ? null : string.Join("، ", done.Select(d => d.ReceiptNo).Where(x => !string.IsNullOrEmpty(x))),
                     difference = OrderRules.Delivered(t) is { } dq && t.Loading is { } l ? dq - l.Qty : (decimal?)null, tolerance = tol.For(t.Loading?.Qty),
+                    differenceFlag = Reconciliation.Of(t, tol).DifferenceFlag,
                     t.CreatedAt, loadedAt = t.Loading?.At, deliveredAt = done.LastOrDefault()?.SubmittedAt, t.ApprovedAt,
                     fillReport = rep is null ? null : new { rep.Id, rep.No, status = rep.Status },
                 };

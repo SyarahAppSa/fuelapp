@@ -15,7 +15,7 @@ export interface Trip {
   loading?: { qty: number; docNo: string; at: string; meterStart?: number; meterEnd?: number; odometer?: number }
   deliveries: Delivery[]; handovers: { toDriverId: string; ack: string; note: string }[]
 }
-export interface Reconciliation { loaded?: number; loadMeterQty?: number; delivered?: number; receipt?: number; unsettled?: number; meterVsReceipt?: number; tolerance: number }
+export interface Reconciliation { loaded?: number; loadMeterQty?: number; delivered?: number; receipt?: number; unsettled?: number; meterVsReceipt?: number; tolerance: number; difference?: number; differenceFlag: boolean }
 export type TripPhase = 'running' | 'upcoming' | 'awaiting' | 'stale' | 'closed'
 export interface TripView { trip: Trip; reconciliation: Reconciliation; statusLabel: string; orderNo?: string; customerRef?: string; phase?: TripPhase; phaseLabel?: string; staleReason?: string }
 export interface Paged<T> { items: T[]; total: number; page: number; size: number; phases?: Partial<Record<TripPhase, number>> }

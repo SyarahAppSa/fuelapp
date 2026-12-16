@@ -87,6 +87,51 @@ public class ReconciliationTests
         Assert.Equal(TripStatus.EnRoute, s);
     }
 
+    [Fact]
+    public void Truck_without_meter_counts_the_receipt_as_delivered()
+    {
+        var t = new Trip { Loading = new TripLoading { Qty = 3000 } };
+        t.Deliveries.Add(new TripDelivery { Seq = 1, Received = 2990, SubmittedAt = DateTimeOffset.UtcNow });
+        var c = Reconciliation.Of(t, Tolerance.Default);
+        Assert.Equal(2990, c.Delivered);          // same as the customer order (was 0)
+        Assert.Equal(OrderRules.Delivered(t), c.Delivered);
+        Assert.Equal(10, c.Unsettled);
+        Assert.Equal(-10, c.Difference);
+        Assert.Null(c.MeterVsReceipt);            // nothing to compare without a meter
+        Assert.False(c.DifferenceFlag);
+    }
+
+    [Fact]
+    public void Partial_unloading_with_fuel_left_in_the_tank_is_flagged_and_reviewed()
+    {
+        var t = Delivered(4000, 0, 2500, 2500, left: 1500);
+        var c = Reconciliation.Of(t, Tolerance.Default);
+        Assert.Equal(0, c.Unsettled);
+        Assert.Equal(-1500, c.Difference);
+        Assert.True(c.DifferenceFlag);
+        var (s, reason) = TripWorkflow.Finalize(t, Tolerance.Default, baselinePending: false);
+        Assert.Equal(TripStatus.UnderReview, s);
+        Assert.Contains("تفريغ جزئي", reason);
+    }
+
+    [Fact]
+    public void No_difference_flag_between_two_stops()
+    {
+        var c = Reconciliation.Of(Delivered(3000, 0, 1000, 1000, more: true), Tolerance.Default);
+        Assert.Equal(-2000, c.Difference);
+        Assert.False(c.DifferenceFlag);
+    }
+
+    [Fact]
+    public void Order_flag_is_raised_when_trips_cancel_out()
+    {
+        var o = new CustomerOrder { QtyRequested = 10000 };
+        Trip Done(decimal loaded, decimal delivered) { var t = Delivered(loaded, 0, delivered, delivered); t.Status = TripStatus.UnderReview; return t; }
+        var totals = FuelUp.Api.OrderService.Totals(o, [Done(5000, 5100), Done(5000, 4900)], Tolerance.Default);
+        Assert.Equal(0, totals.Difference);
+        Assert.True(totals.DifferenceFlag);
+    }
+
     [Theory]
     [InlineData(TripStatus.WaitingLoad, TripStatus.Arrived)]
     [InlineData(TripStatus.Approved, TripStatus.UnderReview)]

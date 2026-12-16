@@ -34,16 +34,16 @@ export default function Trips() {
       <section className="panel" style={{ marginTop: 14 }}>
         {isLoading ? <div className="sub" style={{ padding: 16 }}>جارٍ التحميل…</div> : (
           <div className="tblw"><table>
-            <thead><tr><th>رقم الرحلة</th><th>طلب العميل</th><th>الحالة</th><th>التصنيف</th><th>العميل</th><th>السائق / المركبة</th><th>المحمّلة</th><th>المسلّمة (عداد)</th><th>حسب السند</th><th>الفرق</th></tr></thead>
+            <thead><tr><th>رقم الرحلة</th><th>طلب العميل</th><th>الحالة</th><th>التصنيف</th><th>العميل</th><th>السائق / المركبة</th><th>المحمّلة</th><th>المسلّمة (عداد)</th><th>حسب السند</th><th>فرق المسلّم عن المحمّل</th></tr></thead>
             <tbody>{data?.items.map(({ trip: t, reconciliation: c, statusLabel, orderNo, phase: ph, phaseLabel: pl, staleReason }) => {
-              const bad = c.unsettled != null && Math.abs(c.unsettled) > c.tolerance
+              const bad = c.differenceFlag
               return (
                 <tr key={t.id} className="click" onClick={() => setOpen(t.id)}>
                   <td className="num">{t.no}</td><td className="num">{orderNo && t.orderId ? <Link to={`/orders/${t.orderId}`} onClick={e => e.stopPropagation()}>{orderNo}</Link> : <span className="sub">—</span>}</td>
                   <td><span className={`chip st-${t.status}`}>{statusLabel}</span></td>
                   <td><PhaseChip phase={ph} label={pl} reason={staleReason} />{staleReason && <div className="sub" style={{ color: 'var(--crit)' }}>{staleReason}</div>}</td><td>{t.snapshot?.customerName}</td>
                   <td>{t.snapshot?.driverName}<div className="sub num">{t.snapshot?.plate}</div></td>
-                  <td className="num">{fmt(c.loaded)}</td><td className="num">{fmt(c.delivered)}</td><td className="num">{fmt(c.receipt)}</td><td className={`num ${bad ? 'diff' : ''}`}>{signed(c.unsettled)}</td>
+                  <td className="num">{fmt(c.loaded)}</td><td className="num">{fmt(c.delivered)}</td><td className="num">{fmt(c.receipt)}</td><td className={`num ${bad ? 'diff' : ''}`}>{signed(c.difference)}</td>
                 </tr>)
             })}</tbody>
           </table></div>)}
