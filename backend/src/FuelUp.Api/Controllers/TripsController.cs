@@ -270,7 +270,7 @@ public class ReportsController(FuelUpDb db, ActorAccessor actor, TripService svc
         ], rows.Count,
         [
             ("المحمّل عند موقع التعبئة (لتر)", summary.loaded), ("المسلّم حسب العداد (لتر)", summary.computed), ("السند: المعتمد من العميل (لتر)", summary.receipt),
-            ("فرق المحمّل عن المسلّم (لتر)", summary.unsettled), ("فرق قراءة العداد عن السند (لتر)", summary.difference),
+            ("فرق المسلّم عن المحمّل (لتر)", summary.loadDifference), ("فرق قراءة العداد عن السند (لتر)", summary.difference),
             ("عمليات لم تُعتمد بعد", summary.pending), ("عمليات تحتاج مراجعة", summary.flagged),
         ], "تاريخ التحميل عند موقع التعبئة");
         using var ms = new MemoryStream(); wb.SaveAs(ms);
@@ -308,7 +308,8 @@ public class DashboardController(FuelUpDb db, ActorAccessor actor, TripService s
             },
             loaded = period.Sum(t => t.Loading!.Qty),
             delivered = recon.Sum(x => x.c.Delivered ?? 0),
-            netDifference = recon.Sum(x => x.c.Unsettled ?? 0),
+            // the same value and sign as the fill-operations summary «فرق المسلّم عن المحمّل» (delivered − loaded) of the period
+            netDifference = recon.Sum(x => x.c.Difference ?? 0),
             operations = period.Count,
             trucks = period.Select(t => t.VehicleId).Distinct().Count(),
             drivers = period.Select(t => t.DriverId).Distinct().Count(),

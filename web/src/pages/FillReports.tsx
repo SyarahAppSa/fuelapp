@@ -4,7 +4,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, blobUrl, can, fmt, ksa, post, signed } from '../api'
 import { useMe } from '../App'
 import { Field, Hint, Panel, useAction } from '../ui'
-import { DEF } from '../glossary'
+import { DEF, TERMS } from '../glossary'
 
 type Status = 'Draft' | 'Submitted' | 'NeedsReview' | 'Returned' | 'Approved'
 interface Row { id: string; no: string; tripNo: string; plate: string; driverName: string; customerName: string; deliverySite: string; status: Status; startedAt: string; submittedAt?: string; qtyRequested: number; loadedQty?: number; deliveredQty?: number; difference?: number; flagged: boolean; stagesDone: number }
@@ -74,7 +74,7 @@ export default function FillReports() {
       </form>
       <Panel title={`التقارير (${list.data?.total ?? 0})`}>
         <div className="tblw"><table>
-          <thead><tr><th>رقم التقرير</th><th>التاريخ</th><th>اللوحة</th><th>السائق</th><th>العميل</th><th>المحمّل</th><th>المسلّم (عداد)</th><th title={DEF.deliveredMinusLoaded}>الفرق (المسلّم − المحمّل) <Hint text={DEF.deliveredMinusLoaded} /></th><th>المراحل</th><th>الحالة</th></tr></thead>
+          <thead><tr><th>رقم التقرير</th><th>التاريخ</th><th>اللوحة</th><th>السائق</th><th>العميل</th><th>المحمّل</th><th>المسلّم (عداد)</th><th title={DEF.loadedVsDelivered}>{TERMS.loadedVsDelivered} <Hint text={DEF.loadedVsDelivered} /></th><th>المراحل</th><th>الحالة</th></tr></thead>
           <tbody>{list.data?.items.map(r => (
             <tr key={r.id} className={`click ${r.flagged ? 'flag' : ''}`} onClick={() => setOpenId(r.id)}>
               <td className="num"><b>{r.no}</b><div className="sub">{r.tripNo}</div></td><td className="num">{ksa(r.submittedAt ?? r.startedAt)}</td><td className="num">{r.plate}</td>
@@ -128,7 +128,7 @@ function ReportView({ id, canEdit, onBack }: { id: string; canEdit: boolean; onB
           <div className="tile"><div>السائق</div><div className="v" style={{ fontSize: 17 }}>{r.driver.name}</div>
             <div className="num">الهوية {r.driver.nationalId ?? '—'} · الجوال {r.driver.phone ?? '—'}</div>{r.driver.masked && <div style={{ fontSize: 11 }}>مخفية جزئيًا حسب صلاحيتك</div>}</div>
           <div className="tile"><div>المطلوب / المحمّل / المسلّم</div><div className="v num" style={{ fontSize: 18 }}>{fmt(qd.requested)} / {fmt(qd.loaded)} / {fmt(qd.delivered)}</div>
-            <div className="num">الفرق (المسلّم − المحمّل) {signed(qd.difference)} لتر (المسموح ±{fmt(qd.allowed)}) <Hint text={DEF.deliveredMinusLoaded} /></div></div>
+            <div className="num">{TERMS.loadedVsDelivered} {signed(qd.difference)} لتر (المسموح ±{fmt(qd.allowed)}) <Hint text={DEF.loadedVsDelivered} /></div></div>
         </div>
       </section>
 

@@ -130,7 +130,7 @@ public static class TripWorkflow
         if (t.MeterId is null) problems.Add("المركبة بدون عداد مسجل");
         return problems.Count > 0
             ? (TripStatus.UnderReview, string.Join("، ", problems))
-            : (TripStatus.AwaitingApproval, $"المطابقة سليمة: الفرق {Signed(c.Unsettled)} لتر ضمن الحد");
+            : (TripStatus.AwaitingApproval, $"المطابقة سليمة: فرق المسلّم عن المحمّل {Signed(c.Difference)} لتر ضمن الحد");
     }
 
     public static string Signed(decimal? v) => v is not { } x ? "—" : (x > 0 ? "+" : "") + x.ToString("#,0.##", CultureInfo.InvariantCulture);

@@ -53,7 +53,7 @@ const summaryOf = async () => {
   await page.waitForLoadState('networkidle');
   return Object.fromEntries(await page.$$eval('[data-summary] [data-k]', els => els.map(e => [e.dataset.k, e.textContent])));
 };
-for (const [card, key, expected] of [['operations', 'count', D.operations], ['loaded', 'loaded', D.loaded], ['delivered', 'computed', D.delivered], ['netDifference', 'unsettled', D.netDifference]]) {
+for (const [card, key, expected] of [['operations', 'count', D.operations], ['loaded', 'loaded', D.loaded], ['delivered', 'computed', D.delivered], ['netDifference', 'loadDifference', D.netDifference]]) {
   await dash();
   const shown = n(await page.locator(`[data-card="${card}"] [data-value]`).innerText());
   await page.click(`[data-card="${card}"]`);

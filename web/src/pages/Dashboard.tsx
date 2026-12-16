@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis, Area, AreaChart } from 'recharts'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api, fmt, signed } from '../api'
-import { DEF, ksaToday } from '../glossary'
+import { DEF, TERMS, ksaToday } from '../glossary'
 import { Hint, Legend } from '../ui'
 
 type Point = { id?: string; label: string; value: number }
@@ -110,7 +110,7 @@ export default function Dashboard() {
           <Stat id="operations" scope="period" icon={icons.ops} label="عمليات التعبئة" value={fmt(s.operations)} to={report()} />
           <Stat id="loaded" scope="period" icon={icons.liters} label="المحمّل" value={fmt(s.loaded)} unit="لتر" to={report()} hint={DEF.loadedVsDelivered} />
           <Stat id="delivered" scope="period" icon={icons.liters} label="المسلّم (عداد)" value={fmt(s.delivered)} unit="لتر" to={report()} hint={DEF.loadedVsDelivered} />
-          <Stat id="netDifference" scope="period" icon={icons.ops} tone={s.netDifference ? 'warn' : ''} label="فرق المحمّل عن المسلّم" value={signed(s.netDifference)} unit="لتر" to={report()} hint={DEF.loadedVsDelivered} />
+          <Stat id="netDifference" scope="period" icon={icons.ops} tone={s.netDifference ? 'warn' : ''} label={`صافي ${TERMS.loadedVsDelivered}`} value={signed(s.netDifference)} unit="لتر" to={report()} hint={DEF.loadedVsDelivered} />
           <Stat id="trucks" scope="period" icon={icons.trucks} label="شاحنات عملت" value={fmt(s.trucks)} to={report()} />
           <Stat id="activeDrivers" scope="period" icon={icons.drivers} label="سائقون نفّذوا عمليات" value={fmt(s.drivers)} to={report()} />
         </div>

@@ -317,7 +317,7 @@ else {
   // the cancel-out order: hub tile shows the order flagged
   await page.goto(`${B}/orders/${O4.id}`);
   await page.locator('tr', { hasText: t4 }).first().waitFor();
-  const tile = await page.locator('.tile', { hasText: 'فرق المحمّل عن المسلّم' }).innerText();
+  const tile = await page.locator('.tile', { hasText: 'فرق المسلّم عن المحمّل' }).innerText();
   await browser.close();
   console.log('\n── المتصفح: ' + sd.o.no); console.table(web);
   ok(web.every(w => w.loaded === '5,000' && w.delivered === '4,700' && w.difference === '-300' && w.flagged), 'browser: hub, trips list and fill-operations report all show loaded 5,000 · delivered 4,700 · difference −300, flagged');
