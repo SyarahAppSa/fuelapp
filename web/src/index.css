@@ -76,7 +76,7 @@ input, select, textarea { border: 1px solid var(--line); background: var(--surfa
 .login .hero-side { background: linear-gradient(160deg, #00009a, #1b1fa8 40%, #2b3fd0 65%, #0aa5b8); color: #fff; padding: 56px 40px }
 .login .hero-side h2 { font-size: 34px } .login .form-side { display: flex; align-items: center; justify-content: center; padding: 24px }
 .login form { width: min(400px, 100%); display: flex; flex-direction: column; gap: 14px; text-align: center } .login img { width: 150px; margin: 0 auto }
-@media (max-width: 900px) { .side { display: none } .hero, .charts, .login { grid-template-columns: 1fr } .q3 { grid-template-columns: 1fr } .shell { padding: 14px } }
+@media (max-width: 900px) { .hero, .charts, .login { grid-template-columns: 1fr } .q3 { grid-template-columns: 1fr } .shell { padding: 14px } }
 
 /* Recharts lays out SVG text assuming LTR anchors; Arabic labels still shape correctly inside. */
 .recharts-surface { direction: ltr }
@@ -170,7 +170,7 @@ input, select, textarea { border: 1px solid var(--line); background: var(--surfa
 .dispatch { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 16px; align-items: start }
 .dispatch .panel { margin-top: 14px }
 tr.picked td { background: var(--brand-soft) !important }
-@media (max-width: 1100px) { .dispatch { grid-template-columns: 1fr } }
+@media (max-width: 1100px) { .dispatch { grid-template-columns: minmax(0, 1fr) } }
 .bell-wrap { position: relative }
 .bell { position: relative; padding: 6px 12px } .bell .badge { position: absolute; top: -6px; inset-inline-start: -6px; background: var(--brand-red); color: #fff; border-radius: 99px; font-size: 11px; padding: 0 6px; min-width: 18px }
 .bell-list { position: absolute; top: calc(100% + 6px); inset-inline-end: 0; width: min(420px, 92vw); max-height: 70vh; overflow-y: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); z-index: 30 }
@@ -220,3 +220,14 @@ a.stat, a.alert { text-decoration: none } .alerts a.stat { padding: 12px 16px } 
 .toplist a.tl-row { color: inherit; text-decoration: none } .toplist a.tl-row:hover .tl-name { text-decoration: underline }
 .legend a { display: flex; align-items: center; gap: 10px; color: inherit; text-decoration: none }
 .filter-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0 }
+
+/* narrow screens: the side menu opens as a drawer from the header button (RTL: slides in from the right) */
+.menu-btn { display: none }
+@media (max-width: 900px) {
+  .menu-btn { display: inline-flex; align-items: center; gap: 6px }
+  .side { display: flex; position: fixed; top: 0; inset-inline-start: 0; z-index: 60; height: 100vh; height: 100dvh; width: min(280px, 85vw);
+    overflow-y: auto; box-shadow: var(--shadow); transform: translateX(100%); visibility: hidden; transition: transform .2s ease, visibility .2s }
+  .side.open { transform: none; visibility: visible }
+  .side-backdrop { position: fixed; inset: 0; z-index: 55; background: rgba(15, 20, 40, .45) }
+}
+@media (prefers-reduced-motion: reduce) { .side { transition: none } }
