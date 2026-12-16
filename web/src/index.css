@@ -199,3 +199,11 @@ tr.picked td { background: var(--brand-soft) !important }
 .src-Aramco { background: var(--info-soft); color: var(--info) } .src-Station { background: var(--ok-soft); color: var(--ok) } .src-MaysanYard { background: var(--brand-soft); color: var(--brand) }
 .lightbox-cap .btn { margin-inline-start: 8px }
 .ld-photos.ld-four { grid-template-columns: repeat(4, minmax(0, 1fr)) } @media (max-width: 1200px) { .ld-photos.ld-four { grid-template-columns: repeat(2, minmax(0, 1fr)) } } @media (max-width: 640px) { .ld-photos.ld-four { grid-template-columns: 1fr } }
+
+/* fleet readiness: trip phases and refusal causes */
+.ph-running { background: var(--info-soft); color: var(--info) } .ph-upcoming { background: var(--surface-2); color: var(--ink-2) }
+.ph-awaiting { background: var(--warn-soft); color: var(--warn) } .ph-stale { background: var(--crit-soft); color: var(--crit) } .ph-closed { background: var(--ok-soft); color: var(--ok) }
+.blocks { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px }
+.blocks li { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; padding: 8px 10px; border-radius: 10px; background: var(--crit-soft); color: var(--crit); font-weight: 600 }
+.blocks li.ov { background: var(--warn-soft); color: var(--warn) }
+.blocks li .chip { background: var(--surface); color: inherit }

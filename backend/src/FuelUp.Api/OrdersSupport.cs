@@ -27,7 +27,7 @@ public record OrderTotals(decimal Requested, decimal Planned, decimal Loaded, de
 /// «طلبات العملاء»: creation, dispatch of trucks (trips created through <see cref="TripService"/> with all its rules),
 /// edits with a reason, close / cancel, and linking of legacy trips. Every change is written to the audit log (entity "order").
 /// </summary>
-public class OrderService(FuelUpDb db, TripService trips, AuditWriter audit, DocumentService docs)
+public class OrderService(FuelUpDb db, TripService trips, AuditWriter audit, ReadinessService readiness)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -126,8 +126,8 @@ public class OrderService(FuelUpDb db, TripService trips, AuditWriter audit, Doc
 
     /// <summary>
     /// Dispatch one truck on the order: creates the trip through <see cref="TripService.CreateAsync(Actor, CreateTrip, Guid?, CancellationToken)"/>.
-    /// Expired mandatory documents of the truck or the driver refuse it with the exact document; an operations editor can override with a written
-    /// reason (audited on the order and the trip). A quantity above what is left, a truck in the workshop or documents close to expiry only warn.
+    /// The fleet readiness checks (<see cref="ReadinessService"/>) refuse it with the exact cause (trip no. / work order / document / leave);
+    /// overridable causes pass with a written reason (audited on the order and the trip). A quantity above what is left or documents close to expiry only warn.
     /// </summary>
     public async Task<(Trip Trip, List<string> Warnings)> DispatchAsync(Actor a, Guid id, DispatchInput i, CancellationToken ct = default)
     {
@@ -139,33 +139,27 @@ public class OrderService(FuelUpDb db, TripService trips, AuditWriter audit, Doc
                        ?? throw new DomainException($"لا يوجد سائق مسند للمركبة {vehicle.Plate}. اختر السائق.");
         var driver = await db.Drivers.FirstOrDefaultAsync(d => d.Id == driverId, ct) ?? throw new NotFoundException("السائق");
 
-        var ready = await docs.ReadinessAsync(vehicle.Id, driver.Id, ct);
+        // fleet readiness: status, leave, time conflicts, workshop, documents (see ReadinessService); refusal names the cause and the trip / document.
+        // The truck and driver rows are locked first, so two dispatchers cannot book the same slot at the same moment.
+        await using var tx = db.IsPostgres ? await db.Database.BeginTransactionAsync(ct) : null;
+        await readiness.LockAsync(vehicle.Id, driver.Id, ct);
+        var check = await readiness.CheckAsync(vehicle.Id, driver.Id, TripPhases.NewWindow(i.Eta, await readiness.LimitsAsync(ct)), null, ct: ct);
         var overrideReason = Clean(i.OverrideReason);
-        if (ready.Expired.Count > 0 && overrideReason is null)
-            throw new DomainException($"لا يمكن إسناد الرحلة: {string.Join("، ", ready.Expired.Select(x => x.Text))}. للإسناد رغم ذلك اكتب سبب التجاوز.");
+        var overridden = ReadinessService.Enforce(a, check, overrideReason, "لا يمكن إسناد الرحلة");
 
         var warnings = new List<string>();
         var existing = await db.Trips.Include(t => t.Loading).Where(t => t.OrderId == id && t.Status != TripStatus.Cancelled).ToListAsync(ct);
         var planned = existing.Sum(OrderRules.Planned);
         if (planned + i.Qty > o.QtyRequested)
             warnings.Add($"الكمية المخططة ({planned + i.Qty:#,0} لتر) تتجاوز كمية الطلب ({o.QtyRequested:#,0} لتر).");
-        if (await db.WorkOrders.AnyAsync(w => w.VehicleId == vehicle.Id && !w.Closed, ct)) warnings.Add($"المركبة {vehicle.Plate} في الصيانة (أمر صيانة مفتوح).");
-        var busy = await db.Trips.Where(t => t.VehicleId == vehicle.Id && t.Status != TripStatus.Approved && t.Status != TripStatus.Cancelled && t.Status != TripStatus.AwaitingApproval && t.Status != TripStatus.UnderReview)
-            .Select(t => t.No).FirstOrDefaultAsync(ct);
-        if (busy != null) warnings.Add($"المركبة {vehicle.Plate} لديها رحلة مفتوحة {busy}.");
-        warnings.AddRange(ready.Soon.Select(x => x.Text));
-        if (ready.Expired.Count > 0) warnings.AddRange(ready.Expired.Select(x => "تجاوز: " + x.Text));
+        warnings.AddRange(check.Warnings);
+        warnings.AddRange(overridden.Select(x => "تجاوز: " + x.Text));
 
-        await using var tx = db.IsPostgres ? await db.Database.BeginTransactionAsync(ct) : null;
         var t = await trips.CreateAsync(a, new CreateTrip(o.CustomerId, driver.Id, vehicle.Id, i.StationId, i.SourceRef.Trim(), o.Product, i.Qty, i.Eta, o.TransportRatePerLiter), o.Id, ct);
         audit.Write(a, "order", o.Id, "إسناد رحلة", $"{t.No} · {vehicle.Plate} · {driver.Name} · {i.Qty:#,0} لتر" + (warnings.Count > 0 ? " · تنبيهات: " + string.Join(" | ", warnings) : ""));
         audit.Write(a, "trip", t.Id, "ضمن طلب العميل", o.No);
-        if (ready.Expired.Count > 0)
-        {
-            var detail = $"{overrideReason} — {string.Join("، ", ready.Expired.Select(x => x.Text))}";
-            audit.Write(a, "order", o.Id, "تجاوز جاهزية الوثائق", detail);
-            audit.Write(a, "trip", t.Id, "تجاوز جاهزية الوثائق", detail);
-        }
+        readiness.AuditOverride(a, "order", o.Id, overrideReason ?? "", overridden);
+        readiness.AuditOverride(a, "trip", t.Id, overrideReason ?? "", overridden);
         await db.SaveChangesAsync(ct);
         if (tx != null) await tx.CommitAsync(ct);
         return (t, warnings);

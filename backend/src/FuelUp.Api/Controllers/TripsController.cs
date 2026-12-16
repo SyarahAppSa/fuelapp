@@ -8,7 +8,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace FuelUp.Api.Controllers;
 
-public record TripView(Trip Trip, Reconciliation Reconciliation, string StatusLabel, string? OrderNo = null, string? CustomerRef = null);
+/// <summary>A trip with its reconciliation, status label, order and its readiness phase (running / upcoming / awaiting / stale / closed, see <see cref="TripPhases"/>).</summary>
+public record TripView(Trip Trip, Reconciliation Reconciliation, string StatusLabel, string? OrderNo = null, string? CustomerRef = null,
+    string? Phase = null, string? PhaseLabel = null, string? StaleReason = null);
+public record TripPage(IReadOnlyList<TripView> Items, int Total, int Page, int Size, Dictionary<string, int> Phases);
+public record StaleCloseRequest([Required, StringLength(500, MinimumLength = 3)] string Reason);
 public record NoteRequest([StringLength(1000)] string? Note);
 public record AckRequest(bool Confirmed, [StringLength(1000)] string? Note);
 public record CorrectionRequest([Required, StringLength(20)] string Field, [Required, StringLength(60)] string NewValue, [Required, StringLength(1000)] string Reason);
@@ -16,32 +20,64 @@ public record DecideRequest(bool Approve);
 public record PagedResult<T>(IReadOnlyList<T> Items, int Total, int Page, int Size);
 
 [ApiController, Route("api/trips"), Authorize]
-public class TripsController(FuelUpDb db, ActorAccessor actor, TripService svc) : ControllerBase
+public class TripsController(FuelUpDb db, ActorAccessor actor, TripService svc, ReadinessService readiness, AssignmentService assign) : ControllerBase
 {
     private async Task<TripView> View(Trip t)
     {
         var o = t.OrderId is { } oid ? await db.Orders.Where(x => x.Id == oid).Select(x => new { x.No, x.CustomerRef }).FirstOrDefaultAsync() : null;
-        return new(t, Reconciliation.Of(t, await svc.ToleranceAsync()), TripWorkflow.Label(t.Status), o?.No, o?.CustomerRef);
+        var p = TripPhases.Of(t, DateTimeOffset.UtcNow, await readiness.LimitsAsync());
+        return new(t, Reconciliation.Of(t, await svc.ToleranceAsync()), TripWorkflow.Label(t.Status), o?.No, o?.CustomerRef, p.Phase, p.Label, p.StaleReason);
     }
 
+    /// <summary>
+    /// Trips, newest first. <paramref name="phase"/> filters by the readiness classification (running / upcoming / awaiting / stale / closed);
+    /// <c>phases</c> counts the open trips of the same filter (without the phase) by phase, for the filter chips.
+    /// </summary>
     [HttpGet]
-    public async Task<IActionResult> List([FromQuery] TripStatus? status, [FromQuery] Guid? driverId, [FromQuery] int page = 1, [FromQuery] int size = 20)
+    public async Task<IActionResult> List([FromQuery] TripStatus? status, [FromQuery] Guid? driverId, [FromQuery] Guid? vehicleId, [FromQuery, StringLength(20)] string? phase,
+        [FromQuery] int page = 1, [FromQuery] int size = 20)
     {
         var a = await actor.GetAsync();
+        if (phase is not null && !TripPhases.All.Contains(phase)) throw new DomainException("تصنيف الرحلة غير معروف.");
         var q = db.Trips.Include(t => t.Loading).Include(t => t.Deliveries).Include(t => t.Handovers).AsQueryable();
         if (!a.Can(Section.Ops)) { if (a.DriverId is null) throw new ForbiddenException(); q = q.Where(t => t.DriverId == a.DriverId); }   // drivers see only their own orders
         if (status is { } s) q = q.Where(t => t.Status == s);
         if (driverId is { } d) q = q.Where(t => t.DriverId == d);
-        var total = await q.CountAsync();
-        var items = await q.OrderByDescending(t => t.CreatedAt).Skip((Math.Max(page, 1) - 1) * size).Take(Math.Clamp(size, 1, 100)).ToListAsync();
+        if (vehicleId is { } v) q = q.Where(t => t.VehicleId == v);
+        size = Math.Clamp(size, 1, 100); page = Math.Max(page, 1);
+        var now = DateTimeOffset.UtcNow;
+        var limits = await readiness.LimitsAsync();
+        // open trips are few: their phase depends on the clock, so it is computed here
+        var open = await q.Where(t => t.Status != TripStatus.Approved && t.Status != TripStatus.Cancelled).OrderByDescending(t => t.CreatedAt).ToListAsync();
+        var phased = open.Select(t => (t, p: TripPhases.Of(t, now, limits))).ToList();
+        var counts = TripPhases.All.Where(x => x != TripPhases.Closed).ToDictionary(x => x, x => phased.Count(y => y.p.Phase == x));
+        List<Trip> items; int total;
+        if (phase is null)
+        {
+            total = await q.CountAsync();
+            items = await q.OrderByDescending(t => t.CreatedAt).Skip((page - 1) * size).Take(size).ToListAsync();
+        }
+        else if (phase == TripPhases.Closed)
+        {
+            var cq = q.Where(t => t.Status == TripStatus.Approved || t.Status == TripStatus.Cancelled);
+            total = await cq.CountAsync();
+            items = await cq.OrderByDescending(t => t.CreatedAt).Skip((page - 1) * size).Take(size).ToListAsync();
+        }
+        else
+        {
+            var match = phased.Where(x => x.p.Phase == phase).Select(x => x.t).ToList();
+            total = match.Count;
+            items = match.Skip((page - 1) * size).Take(size).ToList();
+        }
         var tol = await svc.ToleranceAsync();
         var oids = items.Where(t => t.OrderId != null).Select(t => t.OrderId!.Value).Distinct().ToList();
         var orders = await db.Orders.Where(o => oids.Contains(o.Id)).ToDictionaryAsync(o => o.Id, o => new { o.No, o.CustomerRef });
-        return Ok(new PagedResult<TripView>(items.Select(t =>
+        return Ok(new TripPage(items.Select(t =>
         {
             var o = t.OrderId is { } oid ? orders.GetValueOrDefault(oid) : null;
-            return new TripView(t, Reconciliation.Of(t, tol), TripWorkflow.Label(t.Status), o?.No, o?.CustomerRef);
-        }).ToList(), total, page, size));
+            var p = TripPhases.Of(t, now, limits);
+            return new TripView(t, Reconciliation.Of(t, tol), TripWorkflow.Label(t.Status), o?.No, o?.CustomerRef, p.Phase, p.Label, p.StaleReason);
+        }).ToList(), total, page, size, counts));
     }
 
     [HttpGet("{id:guid}")]
@@ -54,7 +90,47 @@ public class TripsController(FuelUpDb db, ActorAccessor actor, TripService svc) 
         return Ok(new { view = await View(t), audit });
     }
 
-    [HttpPost] public async Task<IActionResult> Create(CreateTrip r) => Ok(await View(await svc.CreateAsync(await actor.GetAsync(), r)));
+    /// <summary>New transport order. The fleet readiness checks apply (truck status, driver leave, time conflicts, workshop, documents);
+    /// the refusal names the cause, overridable causes pass with overrideReason (audited on the trip).</summary>
+    [HttpPost]
+    public async Task<IActionResult> Create(CreateTrip r)
+    {
+        var a = await actor.GetAsync();
+        a.Require(Section.Ops, PermissionLevel.Edit);
+        await Refs.EnsureAsync<Customer>(db, r.CustomerId, "العميل");
+        await Refs.EnsureAsync<Driver>(db, r.DriverId, "السائق");
+        await Refs.EnsureAsync<Vehicle>(db, r.VehicleId, "المركبة");
+        var driverId = r.DriverId ?? await assign.DefaultDriverOfCustomerAsync(r.CustomerId);
+        await using var tx = db.IsPostgres ? await db.Database.BeginTransactionAsync() : null;
+        await readiness.LockAsync(r.VehicleId, driverId);
+        var check = await readiness.CheckAsync(r.VehicleId, driverId, TripPhases.NewWindow(r.Eta, await readiness.LimitsAsync()), null);
+        var overridden = ReadinessService.Enforce(a, check, r.OverrideReason, "لا يمكن إسناد الرحلة");
+        var t = await svc.CreateAsync(a, r);
+        if (overridden.Count > 0) { readiness.AuditOverride(a, "trip", t.Id, r.OverrideReason!, overridden); await db.SaveChangesAsync(); }
+        if (tx != null) await tx.CommitAsync();
+        var view = await View(t);
+        return Ok(new { view.Trip, view.Reconciliation, view.StatusLabel, view.OrderNo, view.CustomerRef, view.Phase, view.PhaseLabel, view.StaleReason, warnings = check.Warnings });
+    }
+
+    /// <summary>
+    /// «إغلاق رحلة قديمة»: only for a trip classified «رحلة قديمة تحتاج إغلاقًا». A booking never loaded is cancelled; a trip that carried fuel
+    /// (or is documented by a sent fill report) goes to «تحت المراجعة»; a stale trip already awaiting approval / review is closed by approving it.
+    /// </summary>
+    [HttpPost("{id:guid}/close-stale")]
+    public async Task<IActionResult> CloseStale(Guid id, StaleCloseRequest r)
+    {
+        var a = await actor.GetAsync();
+        a.Require(Section.Ops, PermissionLevel.Edit);
+        var t = await svc.FindAsync(id) ?? throw new NotFoundException("الطلب");
+        var p = TripPhases.Of(t, DateTimeOffset.UtcNow, await readiness.LimitsAsync());
+        if (p.Phase != TripPhases.Stale) throw new DomainException($"الرحلة {t.No} «{p.Label}» وليست رحلة قديمة تحتاج إغلاقًا.");
+        if (t.Status is TripStatus.AwaitingApproval or TripStatus.UnderReview)
+            throw new DomainException($"الرحلة {t.No} «{TripWorkflow.Label(t.Status)}»: تُغلق بالاعتماد{(t.Status == TripStatus.UnderReview ? " مع قرار المراجعة" : "")} من شاشة الرحلة.");
+        var report = await db.FillReports.Where(x => x.TripId == id).Select(x => new { x.No, x.Status }).FirstOrDefaultAsync();
+        var documented = report is { Status: FillReportStatus.Submitted or FillReportStatus.NeedsReview or FillReportStatus.Approved };
+        var reason = documented ? $"{p.StaleReason}، موثقة بتقرير التعبئة {report!.No}" : p.StaleReason!;
+        return Ok(await View(await svc.CloseStaleAsync(a, id, r.Reason, reason, documented)));
+    }
     [HttpPost("{id:guid}/load")] public async Task<IActionResult> Load(Guid id, LoadInput r) => Ok(await View(await svc.LoadAsync(await actor.GetAsync(), id, r)));
     [HttpPost("{id:guid}/depart")] public async Task<IActionResult> Depart(Guid id) => Ok(await View(await svc.DepartAsync(await actor.GetAsync(), id)));
     [HttpPost("{id:guid}/arrive")] public async Task<IActionResult> Arrive(Guid id, ArriveInput r) => Ok(await View(await svc.ArriveAsync(await actor.GetAsync(), id, r)));
@@ -63,7 +139,28 @@ public class TripsController(FuelUpDb db, ActorAccessor actor, TripService svc) 
     [HttpPost("{id:guid}/approve")] public async Task<IActionResult> Approve(Guid id, NoteRequest r) => Ok(await View(await svc.ApproveAsync(await actor.GetAsync(), id, r.Note)));
     [HttpPost("{id:guid}/resolve")] public async Task<IActionResult> Resolve(Guid id, NoteRequest r) => Ok(await View(await svc.ResolveAsync(await actor.GetAsync(), id, r.Note ?? "")));
     [HttpPost("{id:guid}/cancel")] public async Task<IActionResult> Cancel(Guid id, NoteRequest r) => Ok(await View(await svc.CancelAsync(await actor.GetAsync(), id, r.Note ?? "")));
-    [HttpPost("{id:guid}/handover")] public async Task<IActionResult> Handover(Guid id, HandoverInput r) => Ok(await View(await svc.HandoverAsync(await actor.GetAsync(), id, r)));
+    /// <summary>Move a trip to another driver (and truck). The receiving driver and a new truck go through the readiness checks over the trip's time.</summary>
+    [HttpPost("{id:guid}/handover")]
+    public async Task<IActionResult> Handover(Guid id, HandoverInput r)
+    {
+        var a = await actor.GetAsync();
+        if (!a.Can(Section.Assign, PermissionLevel.Edit) && !a.Can(Section.Ops, PermissionLevel.Edit)) throw new ForbiddenException();
+        await Refs.EnsureAsync<Driver>(db, r.ToDriverId, "السائق");
+        await Refs.EnsureAsync<Vehicle>(db, r.VehicleId, "المركبة");
+        var t = await svc.FindAsync(id) ?? throw new NotFoundException("الطلب");
+        List<ReadinessIssue> overridden = [];
+        if (TripWorkflow.IsOpen(t.Status) && r.ToDriverId != t.DriverId)
+        {
+            var p = TripPhases.Of(t, DateTimeOffset.UtcNow, await readiness.LimitsAsync());
+            var window = p.WindowStart is { } ws && p.WindowEnd is { } we ? (ws, we) : ((DateTimeOffset, DateTimeOffset)?)null;
+            var vehicleTo = r.VehicleId ?? t.VehicleId;
+            var check = await readiness.CheckAsync(vehicleTo, r.ToDriverId, window, t.Id, vehicleChecks: vehicleTo != t.VehicleId);
+            overridden = ReadinessService.Enforce(a, check, r.OverrideReason, $"لا يمكن نقل الرحلة {t.No}");
+        }
+        var done = await svc.HandoverAsync(a, id, r);
+        if (overridden.Count > 0) { readiness.AuditOverride(a, "trip", done.Id, r.OverrideReason!, overridden); await db.SaveChangesAsync(); }
+        return Ok(await View(done));
+    }
     [HttpPost("{id:guid}/handover/ack")] public async Task<IActionResult> Ack(Guid id, AckRequest r) => Ok(await View(await svc.AckHandoverAsync(await actor.GetAsync(), id, r.Confirmed, r.Note)));
     [HttpPost("{id:guid}/corrections")] public async Task<IActionResult> Correction(Guid id, CorrectionRequest r) => Ok(await svc.RequestCorrectionAsync(await actor.GetAsync(), id, r.Field, r.NewValue, r.Reason));
     [HttpPost("{id:guid}/corrections/{cid:guid}/decide")] public async Task<IActionResult> Decide(Guid id, Guid cid, DecideRequest r) { await svc.DecideCorrectionAsync(await actor.GetAsync(), id, cid, r.Approve); return NoContent(); }

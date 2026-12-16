@@ -152,12 +152,12 @@ public class AssignmentService(FuelUpDb db, AuditWriter audit)
         db.VehicleAssignments.Where(x => x.From <= at && (x.To == null || x.To > at)).ToListAsync(ct);
 }
 
-public record CreateTrip(Guid CustomerId, Guid? DriverId, Guid? VehicleId, Guid StationId, [Required, StringLength(60)] string SourceRef, [Required, StringLength(40)] string Product, [Range(typeof(decimal), "0", "200000")] decimal QtyRequested, DateTimeOffset? Eta, [Range(typeof(decimal), "0", "100000")] decimal? Rate);
+public record CreateTrip(Guid CustomerId, Guid? DriverId, Guid? VehicleId, Guid StationId, [Required, StringLength(60)] string SourceRef, [Required, StringLength(40)] string Product, [Range(typeof(decimal), "0", "200000")] decimal QtyRequested, DateTimeOffset? Eta, [Range(typeof(decimal), "0", "100000")] decimal? Rate, [StringLength(500)] string? OverrideReason = null);
 public record LoadInput(Guid VehicleId, [Range(typeof(decimal), "0", "200000")] decimal Qty, [Required, StringLength(60)] string DocNo, [Range(typeof(decimal), "0", "9999999")] decimal Odometer, [Range(typeof(decimal), "0", "999999999")] decimal? MeterBaseline, [Range(typeof(decimal), "0", "999999999")] decimal? MeterStart, [Range(typeof(decimal), "0", "999999999")] decimal? MeterEnd, [StringLength(200)] string? OutletSeals, [StringLength(200)] string? Location, [Range(-90, 90)] double? Lat, [Range(-180, 180)] double? Lng, DateTimeOffset? CapturedAt);
 public record ArriveInput([Required, StringLength(200)] string Location, [Range(-90, 90)] double? Lat, [Range(-180, 180)] double? Lng);
 public record UnloadInput(bool SealsOk, [StringLength(1000)] string? SealNotes);
 public record DeliverInput([Range(typeof(decimal), "0", "999999999")] decimal? MeterBefore, [Range(typeof(decimal), "0", "999999999")] decimal? MeterAfter, [StringLength(60)] string? TicketNo, [Range(typeof(decimal), "0", "200000")] decimal Received, [Range(typeof(decimal), "0", "200000")] decimal LeftInTank, [Range(typeof(decimal), "0", "200000")] decimal Returned, [Required, StringLength(60)] string ReceiptNo, bool HasMoreStops, DateTimeOffset? CapturedAt);
-public record HandoverInput(Guid ToDriverId, Guid? VehicleId, [Range(typeof(decimal), "0", "200000")] decimal? Remaining, [Range(typeof(decimal), "0", "999999999")] decimal? MeterReading, [Required, StringLength(1000)] string Note, bool MoveVehicle);
+public record HandoverInput(Guid ToDriverId, Guid? VehicleId, [Range(typeof(decimal), "0", "200000")] decimal? Remaining, [Range(typeof(decimal), "0", "999999999")] decimal? MeterReading, [Required, StringLength(1000)] string Note, bool MoveVehicle, [StringLength(500)] string? OverrideReason = null);
 
 public class TripService(FuelUpDb db, MeterLedger meters, AssignmentService assign, AuditWriter audit)
 {
@@ -363,11 +363,41 @@ public class TripService(FuelUpDb db, MeterLedger meters, AssignmentService assi
     public async Task<Trip> CancelAsync(Actor a, Guid id, string reason, CancellationToken ct = default)
     {
         a.Require(Section.Ops, PermissionLevel.Edit);
+        if (string.IsNullOrWhiteSpace(reason)) throw new DomainException("سبب الإلغاء مطلوب.");
         var t = await GetAsync(id, ct);
         TripWorkflow.Move(t, TripStatus.Cancelled);
-        audit.Write(a, "trip", t.Id, "إلغاء الطلب", reason); audit.Notify(t.DriverId, $"أُلغي الطلب {t.No}", t.No);
+        t.ClosedAt = DateTimeOffset.UtcNow;
+        audit.Write(a, "trip", t.Id, "إلغاء الطلب", reason.Trim()); audit.Notify(t.DriverId, $"أُلغي الطلب {t.No}", t.No);
         await SyncOrderAsync(a, t, ct);
         await db.SaveChangesAsync(ct); return t;
+    }
+
+    /// <summary>
+    /// «إغلاق رحلة قديمة» (the caller has checked that the trip is stale): a booking never loaded and not documented is cancelled;
+    /// a trip that carried fuel, or one documented by a sent fill report, goes to «تحت المراجعة» for a supervisor's decision. Reason required, audited.
+    /// </summary>
+    public async Task<Trip> CloseStaleAsync(Actor a, Guid id, string reason, string staleReason, bool documented, CancellationToken ct = default)
+    {
+        a.Require(Section.Ops, PermissionLevel.Edit);
+        reason = reason?.Trim() ?? "";
+        if (reason.Length < 3) throw new DomainException("اكتب سبب إغلاق الرحلة القديمة.");
+        var t = await GetAsync(id, ct);
+        if (t.Status == TripStatus.WaitingLoad && !documented)
+        {
+            TripWorkflow.Move(t, TripStatus.Cancelled);
+            t.ClosedAt = DateTimeOffset.UtcNow;
+            audit.Write(a, "trip", t.Id, "إغلاق رحلة قديمة (إلغاء)", $"{reason} — {staleReason}", TripStatus.WaitingLoad.ToString(), TripStatus.Cancelled.ToString());
+            audit.Notify(t.DriverId, $"أُلغي الطلب {t.No}: {reason}", t.No);
+        }
+        else
+        {
+            var old = t.Status;
+            TripWorkflow.ForceReview(t, $"إغلاق إداري لرحلة قديمة: {reason} ({staleReason})");
+            audit.Write(a, "trip", t.Id, "إغلاق رحلة قديمة (تحويل للمراجعة)", $"{reason} — {staleReason}", old.ToString(), t.Status.ToString());
+        }
+        await SyncOrderAsync(a, t, ct);
+        await db.SaveChangesAsync(ct);
+        return t;
     }
 
     /// <summary>Move an order to another driver. Once loading started, hand-over is documented and the receiver confirms.</summary>

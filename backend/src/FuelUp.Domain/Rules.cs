@@ -86,6 +86,18 @@ public static class TripWorkflow
 
     public static bool IsOpen(TripStatus s) => s is not (TripStatus.Approved or TripStatus.Cancelled);
 
+    /// <summary>
+    /// «إغلاق رحلة قديمة» for a trip that cannot simply be cancelled (fuel was loaded, or a fill report documents it): it goes to
+    /// «تحت المراجعة» with the written reason, so a supervisor closes it with a decision. Only for open trips not already awaiting a decision.
+    /// </summary>
+    public static void ForceReview(Trip t, string reason)
+    {
+        if (!IsOpen(t.Status) || t.Status is TripStatus.AwaitingApproval or TripStatus.UnderReview)
+            throw new DomainException($"لا يمكن تحويل رحلة «{Label(t.Status)}» إلى المراجعة.");
+        t.Status = TripStatus.UnderReview;
+        t.ReviewReason = string.IsNullOrEmpty(t.ReviewReason) ? reason : $"{t.ReviewReason}، {reason}";
+    }
+
     /// <summary>After a delivery: more stops → back on the road; clean match → awaiting supervisor; otherwise review.</summary>
     public static (TripStatus Status, string Reason) Finalize(Trip t, Tolerance tol, bool baselinePending)
     {
