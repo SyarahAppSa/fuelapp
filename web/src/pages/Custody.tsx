@@ -40,7 +40,7 @@ export default function Custody() {
       {tab === 'parts' && <PartsTab canEdit={!!meta.data?.canEdit} />}
       {tab === 'stock' && <StockTab canEdit={!!meta.data?.canEdit} canSeeCost={!!meta.data?.canSeeCost} />}
       {tab === 'moves' && <MovesTab canEdit={!!meta.data?.canEdit} />}
-      {tab === 'wo' && <WorkOrdersTab canEdit={!!meta.data?.canEdit} canSeeCost={!!meta.data?.canSeeCost} />}
+      {tab === 'wo' && <WorkOrdersTab canEdit={!!(meta.data?.canEditWorkOrders ?? meta.data?.canEdit)} canSeeCost={!!meta.data?.canSeeCost} />}
       {tab === 'reports' && <CustodyReports />}
       {tab === 'setup' && <SetupTab canEdit={!!meta.data?.canEdit} canSeeCost={!!meta.data?.canSeeCost} />}
     </>

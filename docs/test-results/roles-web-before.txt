@@ -1,0 +1,20 @@
+PASS admin creates wrev.2zyfz
+PASS admin creates wstore.2zyfz
+PASS admin creates wdocs.2zyfz
+FAIL driver lands on /, not on the dashboard
+FAIL driver: no «ليست لديك صلاحية» on his start page
+PASS driver: fleet documents not in his menu (server refuses them)
+PASS driver: no page errors 
+FAIL reviewer lands on / (expected /fill-reports)
+FAIL reviewer: no «ليست لديك صلاحية» on his start page
+FAIL reviewer sees the order number SO-2612-0014 as text, not as a link to the order hub (Ops only)
+PASS reviewer: no page errors 
+PASS storekeeper lands on /custody (expected /custody)
+FAIL storekeeper: fleet documents in his menu (server allows VehicleFile office accounts)
+PASS storekeeper: no page errors 
+FAIL documents viewer without Export: no «تصدير Excel» button
+PASS documents viewer: no page errors 
+PASS supervisor still starts on the dashboard
+FAIL supervisor sees «فتح أمر صيانة» (allowed by the server)
+PASS supervisor does not get stock actions (Custody: View)
+PASS supervisor: no page errors 

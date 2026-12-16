@@ -89,6 +89,7 @@ export default function FillReports() {
 }
 
 function ReportView({ id, canEdit, onBack }: { id: string; canEdit: boolean; onBack: () => void }) {
+  const { data: me } = useMe()
   const act = useAction()
   const q = useQuery({ queryKey: ['fill-report', id], queryFn: () => api<Detail>(`/api/fill-reports/${id}`) })
   const [zoom, setZoom] = useState<{ url: string; label: string } | null>(null)
@@ -121,7 +122,7 @@ function ReportView({ id, canEdit, onBack }: { id: string; canEdit: boolean; onB
       <section className="hero" style={{ marginTop: 14 }}>
         <div><div>{r.customerName}</div><div className="big" style={{ fontSize: 26 }}>{r.plate}{r.trailerPlate && <small> · مقطورة {r.trailerPlate}</small>}</div>
           <div>{r.loadingSite} ← {r.deliverySite}</div><div className="num">الرحلة {r.tripNo} · {r.product}</div>
-          {r.orderNo && r.orderId && <div>طلب العميل <Link to={`/orders/${r.orderId}`} className="num" style={{ color: '#fff', fontWeight: 800 }}>{r.orderNo}</Link>{r.customerRef && <span className="num"> · أمر الشراء {r.customerRef}</span>}</div>}</div>
+          {r.orderNo && r.orderId && <div>طلب العميل {can(me, 'Ops') ? <Link to={`/orders/${r.orderId}`} className="num" style={{ color: '#fff', fontWeight: 800 }}>{r.orderNo}</Link> : <span className="num">{r.orderNo}</span>}{r.customerRef && <span className="num"> · أمر الشراء {r.customerRef}</span>}</div>}</div>
         <div className="tiles">
           <div className="tile"><div>السائق</div><div className="v" style={{ fontSize: 17 }}>{r.driver.name}</div>
             <div className="num">الهوية {r.driver.nationalId ?? '—'} · الجوال {r.driver.phone ?? '—'}</div>{r.driver.masked && <div style={{ fontSize: 11 }}>مخفية جزئيًا حسب صلاحيتك</div>}</div>
