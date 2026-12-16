@@ -62,22 +62,29 @@ function TopList({ id, title, points, unit, link }: { id: string; title: string;
 }
 
 const lastDay = (m: string) => { const [y, mo] = m.split('-').map(Number); return `${m}-${String(new Date(Date.UTC(y, mo, 0)).getUTCDate()).padStart(2, '0')}` }
-const isMonth = (v: string | null): v is string => !!v && /^\d{4}-\d{2}$/.test(v)
+const isMonth = (v: string | null): v is string => !!v && /^\d{4}-(0[1-9]|1[0-2])$/.test(v)
+/** A real calendar day yyyy-mm-dd (2026-02-30 is refused). */
+const isDay = (v: string | null): v is string => !!v && /^\d{4}-\d{2}-\d{2}$/.test(v) && !isNaN(Date.parse(v + 'T00:00:00Z')) && new Date(v + 'T00:00:00Z').toISOString().slice(0, 10) === v
 
 export default function Dashboard() {
   const nav = useNavigate()
   const now = ksaToday().slice(0, 7)
-  // the period lives in the address (?from=2026-11&to=2026-11) so a link or a refresh keeps it
+  // the period lives in the address so a link or a refresh keeps it: whole months (?from=2026-11&to=2026-11)
+  // or KSA days (?from=2026-11-01&to=2026-11-15), as the report links carry them
   const [params, setParams] = useSearchParams()
-  const range = { from: isMonth(params.get('from')) ? params.get('from')! : now, to: isMonth(params.get('to')) ? params.get('to')! : now }
+  const pf = params.get('from'), pt = params.get('to')
+  const badParam = (pf !== null && !isMonth(pf) && !isDay(pf)) || (pt !== null && !isMonth(pt) && !isDay(pt))
+  const from = isDay(pf) ? pf : isMonth(pf) ? `${pf}-01` : `${now}-01`
+  const to = isDay(pt) ? pt : isMonth(pt) ? lastDay(pt) : lastDay(now)
+  const range = { from: from.slice(0, 7), to: to.slice(0, 7) }
   const setRange = (r: { from: string; to: string }) => setParams({ from: r.from, to: r.to }, { replace: true })
-  const from = `${range.from}-01`, to = lastDay(range.to)
+  const wholeMonths = from.endsWith('-01') && to === lastDay(range.to)
   const qs = `from=${from}&to=${to}`
   const { data: s, isLoading, error } = useQuery({ queryKey: ['dashboard', qs], queryFn: () => api<Summary>(`/api/dashboard/summary?${qs}`), refetchInterval: 60_000 })
   const axis = { fill: 'var(--ink-3)', fontSize: 11 }
   const totalStatus = s?.byStatus.reduce((a, b) => a + b.value, 0) ?? 0
   const report = (extra = '') => `/fill-report?${qs}${extra}`
-  const periodText = range.from === range.to ? range.from : `${range.from} إلى ${range.to}`
+  const periodText = !wholeMonths ? `${from} إلى ${to}` : range.from === range.to ? range.from : `${range.from} إلى ${range.to}`
 
   return (
     <>
@@ -90,6 +97,7 @@ export default function Dashboard() {
         </div>
       </div>
       {isLoading && <div className="sub">جارٍ التحميل…</div>}
+      {badParam && <div className="err" role="alert">الفترة في الرابط غير صالحة ({pf ?? '…'} إلى {pt ?? '…'})؛ اكتبها بالشكل 2026-11 أو 2026-11-01. المعروض: {from} إلى {to}.</div>}
       {error && <div className="err">{(error as Error).message}</div>}
       {s && <>
         <h2 className="dash-sec">الوضع الآن <span className="sub">(لا يتأثر بالفترة)</span></h2>
