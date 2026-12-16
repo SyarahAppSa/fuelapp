@@ -15,6 +15,8 @@ interface Detail {
   stages: { preFill: { done: boolean; at?: string }; postFill: { done: boolean; at?: string; loadedQty?: number; loadedFromTrip: boolean }; arrival: { done: boolean; at?: string; meterBefore?: number; secretMeterSerial?: string }; postUnload: { done: boolean; at?: string; meterAfter?: number; outcome: 'Full' | 'Partial' | 'Failed'; outcomeReason?: string; tankState?: string } }
   quantities: { requested: number; loaded?: number; delivered?: number; difference?: number; allowed: number }
   photos: Photo[]; missing: string[]; reviewReasons?: string; reviewNote?: string; reviewedAt?: string; reviewedBy?: string
+  /** The trip this report drives (its stages record the trip's loading, arrival and delivery). */
+  trip?: { status: string; statusLabel: string; loaded?: number; delivered?: number; receipt?: number; receiptNo?: string; loadingDocNo?: string; approvedAt?: string }
   history: { at: string; action: string; detail?: string; oldValue?: string; newValue?: string; by?: string }[]
 }
 
@@ -59,7 +61,7 @@ export default function FillReports() {
     setFilters({ q: String(f.get('q') ?? ''), status: String(f.get('status') ?? ''), from: String(f.get('from') ?? ''), to: String(f.get('to') ?? '') })
   }
 
-  if (openId) return <ReportView id={openId} canEdit={can(me, 'FillReports', 'Edit')} onBack={() => setOpenId(null)} />
+  if (openId) return <ReportView id={openId} canEdit={can(me, 'FillReports', 'Edit')} canApproveTrip={can(me, 'Approve', 'Edit')} onBack={() => setOpenId(null)} />
   return (
     <>
       <h1>تقارير التعبئة</h1>
@@ -89,7 +91,7 @@ export default function FillReports() {
   )
 }
 
-function ReportView({ id, canEdit, onBack }: { id: string; canEdit: boolean; onBack: () => void }) {
+function ReportView({ id, canEdit, canApproveTrip, onBack }: { id: string; canEdit: boolean; canApproveTrip: boolean; onBack: () => void }) {
   const { data: me } = useMe()
   const act = useAction()
   const q = useQuery({ queryKey: ['fill-report', id], queryFn: () => api<Detail>(`/api/fill-reports/${id}`) })
@@ -103,7 +105,7 @@ function ReportView({ id, canEdit, onBack }: { id: string; canEdit: boolean; onB
   function decide(e: FormEvent<HTMLFormElement>, kind: 'approve' | 'return') {
     e.preventDefault()
     const note = String(new FormData(e.currentTarget).get('note') ?? '')
-    act.run(() => post(`/api/fill-reports/${id}/${kind}`, { note }), kind === 'approve' ? 'اعتُمد التقرير.' : 'أُعيد التقرير للسائق مع ملاحظتك.')
+    act.run(() => post(`/api/fill-reports/${id}/${kind}`, { note }), kind === 'approve' ? 'اعتُمدت العملية: التقرير والرحلة.' : 'أُعيد التقرير للسائق مع ملاحظتك؛ الرحلة تحت المراجعة حتى يعيد إرساله.')
   }
   function edit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -134,6 +136,10 @@ function ReportView({ id, canEdit, onBack }: { id: string; canEdit: boolean; onB
 
       {(r.reviewReasons || over) && <div className="card" style={{ padding: 12, marginTop: 12, color: 'var(--crit)' }}><b>أسباب المراجعة:</b> {r.reviewReasons ?? 'الفرق يتجاوز المسموح'}</div>}
       {r.reviewNote && <div className="card" style={{ padding: 12, marginTop: 12 }}><b>ملاحظة المراجعة:</b> {r.reviewNote} {r.reviewedBy && <span className="sub">— {r.reviewedBy} {ksa(r.reviewedAt)}</span>}</div>}
+      {r.trip && <div className="card" style={{ padding: 12, marginTop: 12 }}>
+        <b>الرحلة {r.tripNo}:</b> <span className={`chip st-${r.trip.status}`}>{r.trip.statusLabel}</span>
+        <span className="num"> · المحمّل {fmt(r.trip.loaded)} · المسلّم {fmt(r.trip.delivered)} · السند {fmt(r.trip.receipt)}{r.trip.receiptNo && ` (${r.trip.receiptNo})`}</span>
+        <div className="sub">مراحل هذا التقرير تسجّل تحميل الرحلة ووصولها وتسليمها؛ لا يُعاد إدخالها في الرحلة.</div></div>}
       {r.missing.length > 0 && <div className="card" style={{ padding: 12, marginTop: 12 }}><b>ناقص:</b> {r.missing.join('، ')}</div>}
 
       {stageNames.map(([k, name], i) => {
@@ -160,7 +166,10 @@ function ReportView({ id, canEdit, onBack }: { id: string; canEdit: boolean; onB
           <div className="frdecide">
             <form className="filter" style={{ boxShadow: 'none' }} onSubmit={e => decide(e, 'approve')}>
               <Field label={r.status === 'NeedsReview' ? 'قرار المراجعة (مطلوب)' : 'ملاحظة (اختياري)'}><input name="note" maxLength={1000} required={r.status === 'NeedsReview'} /></Field>
-              <div className="actions"><button className="btn ok" disabled={act.busy}>اعتماد التقرير</button></div>
+              <div className="actions"><button className="btn ok" disabled={act.busy}>اعتماد العملية</button></div>
+              <div className="sub">{canApproveTrip
+                ? `يعتمد التقرير والرحلة ${r.tripNo} معًا${r.trip && r.trip.status !== 'AwaitingApproval' && r.trip.status !== 'UnderReview' ? ` (الرحلة «${r.trip.statusLabel}» الآن فلا تُعتمد معه)` : r.trip?.status === 'UnderReview' ? ' (الرحلة تحت المراجعة: القرار مطلوب)' : ''}.`
+                : 'يعتمد التقرير فقط؛ اعتماد الرحلة يحتاج صلاحية «الاعتماد».'}</div>
             </form>
             <form className="filter" style={{ boxShadow: 'none' }} onSubmit={e => decide(e, 'return')}>
               <Field label="المطلوب من السائق تحديدًا"><input name="note" required maxLength={1000} placeholder="مثال: صورة العداد بعد التفريغ غير واضحة، أعد تصويرها" /></Field>

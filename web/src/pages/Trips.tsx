@@ -128,7 +128,7 @@ function TripDrawer({ id, onClose }: { id: string; onClose: () => void }) {
   const { data } = useQuery({ queryKey: ['trip', id], queryFn: () => api<{ view: TripView; audit: { at: string; action: string; detail?: string }[] }>(`/api/trips/${id}`) })
   const act = useMutation({
     mutationFn: (kind: 'approve' | 'resolve') => post(`/api/trips/${id}/${kind}`, { note }),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['trips'] }); qc.invalidateQueries({ queryKey: ['trip', id] }) },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['trips'] }); qc.invalidateQueries({ queryKey: ['trip', id] }); qc.invalidateQueries({ queryKey: ['fill-report'] }); qc.invalidateQueries({ queryKey: ['fill-reports'] }) },
   })
   if (!data) return null
   const { trip: t, reconciliation: c, statusLabel, orderNo, customerRef, phase, phaseLabel: pLabel, staleReason } = data.view
@@ -153,6 +153,7 @@ function TripDrawer({ id, onClose }: { id: string; onClose: () => void }) {
             <label className="fl" htmlFor="note">{t.status === 'UnderReview' ? 'قرار المراجعة وسببه *' : 'ملاحظة الاعتماد'}<textarea id="note" value={note} onChange={e => setNote(e.target.value)} /></label>
             {act.error && <div className="err">{(act.error as Error).message}</div>}
             <div className="actions"><button className="btn ok" disabled={act.isPending || (t.status === 'UnderReview' && !note.trim())} onClick={() => act.mutate(t.status === 'UnderReview' ? 'resolve' : 'approve')}>اعتماد العملية</button></div>
+            <div className="sub">يعتمد الرحلة وتقرير التعبئة المرسل لها معًا (اعتماد واحد للعملية).</div>
           </div>)}
         <DrawerActions trip={t} stale={phase === 'stale'} canOps={can(me, 'Ops', 'Edit')} canApprove={canApprove} />
         <section className="panel"><div className="hd"><h3>سجل التدقيق</h3></div>
