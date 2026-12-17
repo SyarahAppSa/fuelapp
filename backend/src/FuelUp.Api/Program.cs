@@ -55,6 +55,7 @@ builder.Services.AddScoped<CustodyService>();
 builder.Services.AddScoped<DocumentService>();
 builder.Services.AddScoped<OrderService>();
 builder.Services.AddScoped<ReadinessService>();
+builder.Services.AddScoped<WorkService>();
 builder.Services.AddSingleton(new OwnerDb(new DbContextOptionsBuilder<FuelUpDb>().UseNpgsql(Cs("Migrations") ?? runtimeCs).UseSnakeCaseNamingConvention().AddInterceptors(interceptor).Options));
 builder.Services.AddSingleton<DocumentAlertWorker>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<DocumentAlertWorker>());
@@ -151,7 +152,9 @@ else if (MfaService.Exempt.Count > 0) app.Logger.LogWarning("Trial environment: 
     await Bootstrap.RunAsync(owner, tenant, cfg, app.Logger);
     await PresetSync.RunAsync(owner, tenant, app.Logger);
     await DocumentService.SeedAsync(owner, tenant);
+    await OrderDocs.SeedAsync(owner, tenant);
     await DemoKit.RunAsync(owner, tenant, cfg, app.Logger);
+    await WorkBoardDemo.RunAsync(owner, tenant, cfg, app.Logger);
     if (Cs("Migrations") is null)
         app.Logger.LogWarning("ConnectionStrings:Migrations is not set: the API runs with the owner role. Use a separate restricted role in production.");
 }

@@ -12,7 +12,7 @@ namespace FuelUp.Api.Controllers;
 /// prices and the revenue estimate only with Costs:View.
 /// </summary>
 [ApiController, Route("api/orders")]
-public class OrdersController(FuelUpDb db, ActorAccessor actor, OrderService svc, TripService trips) : ControllerBase
+public class OrdersController(FuelUpDb db, ActorAccessor actor, OrderService svc, TripService trips, WorkService work) : ControllerBase
 {
     private static readonly OrderStatus[] OpenSet = [OrderStatus.New, OrderStatus.Planned, OrderStatus.InProgress];
 
@@ -89,10 +89,14 @@ public class OrdersController(FuelUpDb db, ActorAccessor actor, OrderService svc
         var names = await db.Users.Where(u => uids.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.DisplayName);
         var money = a.Can(Section.Costs);
         var rate = (o.TransportRatePerLiter ?? 0) + (o.Type == OrderType.TransportAndSupply ? o.FuelPricePerLiter ?? 0 : 0);
+        var missingDocs = await OrderDocs.MissingAsync(db, o);
         return new
         {
             order = Row(o, totals, money),
             createdBy = names.GetValueOrDefault(o.CreatedBy),
+            // «المسؤول عن الخطوة التالية» and the required documents still missing (they block the dispatch)
+            nextActor = await work.NextForOrderAsync(o, list, totals),
+            missingDocuments = missingDocs.Select(m => new { m.Code, m.Name }),
             trips = list.Select(t =>
             {
                 var rep = reports.GetValueOrDefault(t.Id);
