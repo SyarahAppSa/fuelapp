@@ -1,9 +1,9 @@
 // «العُهد وقطع الغيار»: where every part is, on which truck, who holds it, and what happened to it.
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import {
-  ArrowRight, ArrowRightLeft, Boxes, CalendarClock, ClipboardList, CircleCheck, Hammer, Hourglass, Package, PackageOpen, PackagePlus, Printer, QrCode, Search, ShieldAlert,
+  ArrowRight, ArrowRightLeft, Boxes, ChevronLeft, CalendarClock, ClipboardList, CircleCheck, Hammer, Hourglass, Package, PackageOpen, PackagePlus, Printer, QrCode, Search, ShieldAlert,
   ShieldCheck, Truck, UserRound, Warehouse as WarehouseIcon, Wrench, X,
 } from 'lucide-react'
 import { api, ksa, post } from '../api'
@@ -15,8 +15,11 @@ import {
 import { CatalogSelect, FateFields, HolderSelect, PartPicker, VehicleSelect, WarehouseSelect, WoOrReason } from './CustodyForms'
 import CustodyReports from './CustodyReports'
 import Attachments from './CustodyAttachments'
-import { Badge, Button, Card, DataTable, Field, KeyValue, PageHeader, SearchInput, StatStrip, StatTile, Tabs, type Column } from '../ds'
-import { Count, PartChip, ReasonModal } from './adminKit'
+import {
+  ActionMenu, AsidePanel, Badge, Button, Card, CellText, DataTable, DateCell, DetailLayout, Drawer, FactList, Field, FilterPopover, ListCard, PageHeader, Pager, PersonCell, SearchInput, SideCard, SplitLayout,
+  StatusCell, StatusTabs, Tabs, Toolbar, useDebounced, type Column,
+} from '../ds'
+import { Count, PartChip, ReasonModal, matches, usePaged } from './adminKit'
 
 const tabs: [string, string][] = [['home', 'لوحة وبحث'], ['parts', 'القطع'], ['stock', 'المخزون'], ['moves', 'الحركات'], ['wo', 'أوامر الصيانة'], ['reports', 'التقارير'], ['setup', 'الإعداد']]
 
@@ -36,12 +39,15 @@ export default function Custody() {
   const [sp, setSp] = useSearchParams()
   const tab = sp.get('tab') ?? 'home'
   const meta = useMeta()
+  const pending = useTransfers('Pending')
+  const wos = useWorkOrders(true)
+  const counts: Record<string, number | undefined> = { moves: pending.data?.length || undefined, wo: wos.data?.length || undefined }
   return (
     <>
       <PageHeader className="noprint" title="العُهد وقطع غيار الشاحنات" icon={Package}
         subtitle="أين كل قطعة، وعلى أي شاحنة، ومن يحملها، وما حدث لها — بالباركود وQR، مع قبول المستلم لكل تسليم." />
-      <div className="noprint"><Tabs label="أقسام العهد" value={tab} onChange={k => setSp({ tab: k })} items={tabs.map(([k, l]) => ({ key: k, label: l }))} /></div>
-      <div className="adm-body">
+      <div className="noprint adm-pagetabs"><Tabs label="أقسام العهد" value={tab} onChange={k => setSp({ tab: k })} items={tabs.map(([k, l]) => ({ key: k, label: l, count: counts[k], crit: k === 'moves' && !!counts[k] }))} /></div>
+      <div className="cus-body">
         {tab === 'home' && <Home />}
         {tab === 'parts' && <PartsTab canEdit={!!meta.data?.canEdit} />}
         {tab === 'stock' && <StockTab canEdit={!!meta.data?.canEdit} canSeeCost={!!meta.data?.canSeeCost} />}
@@ -59,7 +65,7 @@ export function StatusChip({ s, label }: { s: PartStatus; label: string }) {
   return <PartChip s={s} label={label} />
 }
 
-// ── home: search (keyboard / barcode scanner), KPIs, pending hand-overs, trucks ───────────────────────────────────
+// ── home: search (keyboard / barcode scanner), parts by state, what needs attention, pending hand-overs, trucks ─────
 interface SearchResult { exactPartId?: string; parts: Part[]; vehicles: { id: string; plate: string; internalNo?: string; make?: string; model?: string }[]; holders: { kind: string; id: string; name: string; role: string }[]; catalog: { id: string; code: string; name: string; category: string }[] }
 
 function Home() {
@@ -67,6 +73,7 @@ function Home() {
   const [q, setQ] = useState('')
   const [err, setErr] = useState('')
   const [res, setRes] = useState<SearchResult | null>(null)
+  const [tq, setTq] = useState('')
   const parts = useParts('take=2000')
   const cat = useCatalog()
   const pending = useTransfers('Pending')
@@ -89,25 +96,35 @@ function Home() {
   const inspect = parts.data?.filter(p => (p.nextInspection && p.nextInspection <= soon) || (p.expiryDate && p.expiryDate <= soon)).filter(p => !['Scrapped', 'Lost'].includes(p.status)).length ?? 0
   const below = cat.data?.filter(c => c.belowMin).length ?? 0
   const bad = count('Damaged') + count('Lost')
+  const trucks = vehicles.data?.filter(v => matches(tq, v.plate, v.internalNo, v.driver, v.make, v.model))
+  const tpg = usePaged(trucks, 15, tq)
   const truckCols: Column<CVehicle>[] = [
-    { key: 'p', header: 'اللوحة', sm: 'lead', render: v => <span className="row" style={{ gap: 8 }}><span className="adm-dev"><Truck size={16} aria-hidden /></span><b className="num">{v.plate}</b></span> },
-    { key: 'i', header: 'الرقم الداخلي', render: v => v.internalNo ?? '—' },
-    { key: 'm', header: 'المركبة', render: v => [v.make, v.model].filter(Boolean).join(' ') || '—' },
-    { key: 'd', header: 'السائق الحالي', render: v => v.driver ?? <span className="sub">—</span> },
-    { key: 'n', header: 'قطع مركّبة', num: true, render: v => v.installed },
-    { key: 'w', header: 'أوامر مفتوحة', num: true, render: v => v.openWorkOrders ? <Badge tone="warn">{v.openWorkOrders}</Badge> : <span className="sub">0</span> },
+    { key: 'p', header: 'الشاحنة', sm: 'lead', render: v => <span className="adm-who"><span className="adm-dev"><Truck size={16} aria-hidden /></span><CellText main={v.plate} sub={[v.internalNo, [v.make, v.model].filter(Boolean).join(' ')].filter(Boolean).join(' · ')} mainNum strong /></span> },
+    { key: 'd', header: 'السائق الحالي', render: v => v.driver ? <PersonCell name={v.driver} /> : <span className="sub">بدون سائق</span> },
+    { key: 'n', header: 'قطع مركّبة', num: true, render: v => <b className="num">{v.installed}</b> },
+    { key: 'w', header: 'الصيانة', sm: 'full', render: v => v.openWorkOrders ? <Badge tone="warn" icon={Wrench}>{v.openWorkOrders === 1 ? 'أمر صيانة مفتوح' : `${v.openWorkOrders} أوامر مفتوحة`}</Badge> : <span className="sub">لا أوامر مفتوحة</span> },
   ]
+  const states: [PartStatus, string, typeof Wrench, string][] = [['Installed', 'مركّبة على الشاحنات', Wrench, 'ok'], ['Stock', 'بالمستودع', WarehouseIcon, ''], ['Issued', 'عهد لدى الموظفين', UserRound, 'info'], ['Repair', 'تحت الإصلاح', Hammer, 'warn']]
+  const attention: [string, number, string, typeof Wrench, 'crit' | 'warn' | ''][] = ([
+    ['تسليمات بانتظار قبول المستلم', pending.data?.length ?? 0, '/custody?tab=moves', Hourglass, 'warn'],
+    ['قطع تالفة أو مفقودة بانتظار المراجعة', bad, '/custody?tab=reports&r=damaged', ShieldAlert, 'crit'],
+    ['أصناف عند الحد الأدنى أو تحته', below, '/custody?tab=reports&r=shortages', PackageOpen, 'crit'],
+    ['ضمان ينتهي خلال 30 يومًا', expiring, '/custody?tab=reports&r=warranty', ShieldCheck, 'warn'],
+    ['فحص دوري أو صلاحية خلال 30 يومًا', inspect, '/custody?tab=parts&due=1', CalendarClock, 'warn'],
+    ['أوامر صيانة مفتوحة', wos.data?.length ?? 0, '/custody?tab=wo', ClipboardList, ''],
+  ] as [string, number, string, typeof Wrench, 'crit' | 'warn' | ''][])
+  const todo = attention.filter(a => a[1] > 0)
   return (
     <>
       <form className="cus-search" onSubmit={search} role="search">
         <span className="cus-search-ic"><QrCode size={22} aria-hidden /></span>
         <label className="cus-search-in"><span className="sr">بحث: لوحة الشاحنة، اسم الموظف أو السائق، الرقم التسلسلي، أو امسح الباركود / QR</span>
-          <SearchInput value={q} onChange={e => setQ(e.target.value)} autoFocus maxLength={80} placeholder="لوحة الشاحنة، اسم الموظف أو السائق، الرقم التسلسلي، أو امسح الباركود / QR — مثال: P-000123" /></label>
+          <SearchInput value={q} onChange={e => setQ(e.target.value)} autoFocus maxLength={80} placeholder="لوحة الشاحنة، الموظف أو السائق، الرقم التسلسلي، أو امسح الباركود / QR — مثال: P-000123" /></label>
         <Button type="submit" variant="primary" icon={Search}>بحث</Button>
         {err && <div className="err cus-search-err">{err}</div>}
       </form>
       {res && (
-        <Card flush title="نتائج البحث" icon={Search} actions={<Button size="sm" variant="quiet" icon={X} onClick={() => setRes(null)}>إغلاق</Button>}>
+        <Card flush title="نتائج البحث" icon={Search} className="ds-list" actions={<Button size="sm" variant="quiet" icon={X} onClick={() => setRes(null)}>إغلاق</Button>}>
           {res.vehicles.length + res.holders.length + res.catalog.length > 0 && <div className="cus-hits">
             {res.vehicles.map(v => <Link key={v.id} className="chip tone-info" to={`/custody/truck/${v.id}`}><Truck size={13} aria-hidden /> <span className="num">{v.plate}</span></Link>)}
             {res.holders.map(h => <Link key={h.id} className="chip tone-neutral" to={`/custody?tab=reports&r=custody&holder=${h.kind}:${h.id}`}><UserRound size={13} aria-hidden /> {h.name} · {h.role}</Link>)}
@@ -116,39 +133,47 @@ function Home() {
           <PartsTable parts={res.parts} empty={res.parts.length + res.vehicles.length + res.holders.length + res.catalog.length === 0 ? 'لا نتائج.' : 'لا توجد قطع مطابقة.'} />
         </Card>
       )}
-      <StatStrip min={180} label="ملخص العهد وقطع الغيار">
-        <StatTile compact icon={Wrench} tone="ok" label="مركّبة على الشاحنات" value={count('Installed')} to="/custody?tab=parts&status=Installed" />
-        <StatTile compact icon={WarehouseIcon} label="بالمستودع" value={count('Stock')} to="/custody?tab=parts&status=Stock" />
-        <StatTile compact icon={UserRound} tone="info" label="عهد لدى الموظفين" value={count('Issued')} to="/custody?tab=parts&status=Issued" />
-        <StatTile compact icon={Hammer} tone={count('Repair') ? 'warn' : ''} label="تحت الإصلاح" value={count('Repair')} to="/custody?tab=parts&status=Repair" />
-        <StatTile compact icon={ShieldAlert} tone={bad ? 'crit' : ''} label="تالفة / مفقودة" value={bad} to="/custody?tab=reports&r=damaged" />
-        <StatTile compact icon={PackageOpen} tone={below ? 'crit' : ''} label="أصناف عند الحد الأدنى" value={below} to="/custody?tab=reports&r=shortages" />
-        <StatTile compact icon={ShieldCheck} tone={expiring ? 'warn' : ''} label="ضمان ينتهي خلال 30 يومًا" value={expiring} to="/custody?tab=reports&r=warranty" />
-        <StatTile compact icon={CalendarClock} tone={inspect ? 'warn' : ''} label="فحص / صلاحية خلال 30 يومًا" value={inspect} to="/custody?tab=parts&due=1" />
-        <StatTile compact icon={Hourglass} tone={pending.data?.length ? 'warn' : ''} label="تسليمات بانتظار القبول" value={pending.data?.length ?? 0} to="/custody?tab=moves" />
-        <StatTile compact icon={ClipboardList} label="أوامر صيانة مفتوحة" value={wos.data?.length ?? 0} to="/custody?tab=wo" />
-      </StatStrip>
-      {(pending.data?.length ?? 0) > 0 && <Card flush title="تسليمات بانتظار قبول المستلم" icon={Hourglass} actions={<Count n={pending.data?.length} unit="تسليم" />}><TransfersTable rows={pending.data ?? []} canDecide={!!meta.data?.canEdit} /></Card>}
-      <Card flush title="الشاحنات — افتح ملف الشاحنة" icon={Truck} actions={<Count n={vehicles.data?.length} unit="شاحنة" />}>
-        <DataTable columns={truckCols} rows={vehicles.data} rowKey={v => v.id} loading={vehicles.isLoading} error={vehicles.error} onRowClick={v => nav(`/custody/truck/${v.id}`)} empty="لا توجد شاحنات." />
-      </Card>
+      <div className="cus-over">
+        <section className="ds-card cus-states" aria-label="القطع حسب الحالة">
+          <h2 className="cus-over-t">القطع حسب الحالة <span className="sub">الآن</span></h2>
+          <div className="cus-states-g">
+            {states.map(([s, l, I, t]) => <Link key={s} to={`/custody?tab=parts&status=${s}`} className={`cus-state${t ? ' t-' + t : ''}`}>
+              <span className="cus-state-ic"><I size={17} aria-hidden /></span><span className="cus-state-l">{l}</span><b className="num">{count(s)}</b></Link>)}
+          </div>
+        </section>
+        <section className="ds-card cus-todo" aria-label="تحتاج انتباهك">
+          <h2 className="cus-over-t">تحتاج انتباهك {todo.length > 0 && <span className="ds-count num">{todo.length}</span>}</h2>
+          {todo.length === 0 ? <div className="cus-todo-ok"><CircleCheck size={18} aria-hidden />لا شيء متأخر: كل التسليمات مقبولة والمخزون فوق الحد الأدنى.</div>
+            : <ul>{todo.map(([l, n, to, I, t]) => <li key={l}><Link to={to} className={t ? 't-' + t : undefined}><I size={16} aria-hidden /><span>{l}</span><b className="num">{n}</b><ChevronLeft size={15} aria-hidden className="cus-todo-c" /></Link></li>)}</ul>}
+        </section>
+      </div>
+      {(pending.data?.length ?? 0) > 0 && <Card flush className="ds-list" title="تسليمات بانتظار قبول المستلم" icon={Hourglass} actions={<span className="ds-count num">{pending.data?.length}</span>}><TransfersTable rows={pending.data ?? []} canDecide={!!meta.data?.canEdit} /></Card>}
+      <ListCard className="cus-trucks"
+        toolbar={<Toolbar end={<span className="sub"><b className="num">{trucks?.length ?? 0}</b> شاحنة</span>}>
+          <span className="ds-list-t"><Truck size={17} aria-hidden />الشاحنات — افتح ملف الشاحنة</span>
+          <SearchInput value={tq} onChange={e => setTq(e.target.value)} placeholder="اللوحة أو السائق" aria-label="تصفية الشاحنات" maxLength={40} />
+        </Toolbar>}
+        footer={tpg.total > tpg.size && <Pager page={tpg.page} size={tpg.size} total={tpg.total} onPage={tpg.setPage} unit="شاحنة" />}>
+        <DataTable columns={truckCols} rows={tpg.rows} rowKey={v => v.id} loading={vehicles.isLoading} error={vehicles.error} onRowClick={v => nav(`/custody/truck/${v.id}`)}
+          rowClass={v => v.openWorkOrders ? 'warnrow' : undefined} empty="لا توجد شاحنات." />
+      </ListCard>
     </>
   )
 }
 
+const WARRANTY_TONE = (w?: string): 'warn' | 'ok' | 'neutral' => w === 'ينتهي قريبًا' ? 'warn' : w === 'ساري' ? 'ok' : 'neutral'
 export function PartsTable({ parts, cost, loading, empty }: { parts: Part[] | undefined; cost?: boolean; loading?: boolean; empty?: string }) {
   const nav = useNavigate()
   const cols: Column<Part>[] = [
-    { key: 'no', header: 'رقم القطعة', sm: 'lead', render: p => <span><b className="num">{p.internalNo}</b>{p.pendingTransfer && <span className="sub cus-sub">تسليم معلّق {p.pendingTransfer}</span>}</span> },
-    { key: 'n', header: 'الصنف', render: p => <span>{p.name}<span className="sub cus-sub">{p.code} · {p.category}</span></span> },
-    { key: 's', header: 'الرقم التسلسلي', render: p => <span className="num">{p.serial ?? '—'}</span> },
-    { key: 'b', header: 'الماركة', sm: 'hide', render: p => [p.brand, p.model].filter(Boolean).join(' ') || '—' },
-    { key: 'st', header: 'الحالة', render: p => <PartChip s={p.status} label={p.statusLabel} /> },
-    { key: 'l', header: 'الموقع / الحامل', wrap: true, render: p => p.location || '—' },
-    { key: 'w', header: 'الضمان', render: p => <span className={p.warranty === 'ينتهي قريبًا' ? 'diff' : undefined}>{p.warranty}{p.warrantyEnd && <span className="sub num cus-sub">{p.warrantyEnd}</span>}</span> },
-    ...(cost ? [{ key: 'c', header: 'التكلفة', num: true, render: (p: Part) => money(p.cost) }] : []),
+    { key: 'no', header: 'القطعة', sm: 'lead', render: p => <CellText main={p.internalNo} sub={p.serial ?? undefined} mainNum subNum strong /> },
+    { key: 'n', header: 'الصنف', render: p => <CellText main={p.name} sub={[p.code, p.category, [p.brand, p.model].filter(Boolean).join(' ')].filter(Boolean).join(' · ')} /> },
+    { key: 'st', header: 'الحالة والموقع', sm: 'full', render: p => <StatusCell chip={<PartChip s={p.status} label={p.statusLabel} />} reasons={[p.pendingTransfer ? `تسليم معلّق ${p.pendingTransfer}` : p.location]} tone={p.pendingTransfer ? 'warn' : 'muted'} /> },
+    { key: 'w', header: 'الضمان', render: p => <CellText main={<span className={`cus-w t-${WARRANTY_TONE(p.warranty)}`}>{p.warranty}</span>} sub={p.warrantyEnd ? `حتى ${p.warrantyEnd}` : undefined} subNum /> },
+    ...(cost ? [{ key: 'c', header: 'التكلفة', num: true, render: (p: Part) => <span className="num">{money(p.cost)}</span> }] : []),
   ]
-  return <DataTable columns={cols} rows={parts} rowKey={p => p.id} loading={loading} onRowClick={p => nav(`/custody/part/${p.id}`)} empty={empty ?? 'لا توجد قطع مطابقة.'} />
+  return <DataTable className="cus-parts" columns={cols} rows={parts} rowKey={p => p.id} loading={loading} onRowClick={p => nav(`/custody/part/${p.id}`)}
+    rowClass={p => ['Damaged', 'Lost'].includes(p.status) ? 'flag' : p.pendingTransfer || p.warranty === 'ينتهي قريبًا' ? 'warnrow' : undefined} rowAttrs={p => ({ 'data-part': p.internalNo })}
+    empty={empty ?? 'لا توجد قطع مطابقة.'} />
 }
 
 // ── parts ───────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -157,42 +182,60 @@ function PartsTab({ canEdit }: { canEdit: boolean }) {
   const meta = useMeta()
   const wh = useWarehouses()
   const nav = useNavigate()
-  const keys = ['q', 'status', 'category', 'warehouseId', 'catalogId']
+  const keys = ['q', 'category', 'warehouseId', 'catalogId']
+  const [q, setQ] = useState(sp.get('q') ?? '')
+  const dq = useDebounced(q.trim(), 350)
+  useEffect(() => { if ((sp.get('q') ?? '') !== dq) set('q', dq) }, [dq])   // eslint-disable-line react-hooks/exhaustive-deps
   const qs = new URLSearchParams(keys.filter(k => sp.get(k)).map(k => [k, sp.get(k)!])).toString()
   const parts = useParts(qs + '&take=2000')
   const [adding, setAdding] = useState(false)
   const due = sp.get('due') === '1'
+  const status = due ? 'due' : sp.get('status') ?? ''
   const soon = new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10)
-  const rows = parts.data?.filter(p => !due || ((p.nextInspection && p.nextInspection <= soon) || (p.expiryDate && p.expiryDate <= soon)) && !['Scrapped', 'Lost'].includes(p.status))
-
-  function filter(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault()
-    const f = new FormData(e.currentTarget)
-    const next = new URLSearchParams({ tab: 'parts' })
-    keys.forEach(k => { const v = str(f.get(k)); if (v) next.set(k, v) })
-    setSp(next)
+  const isDue = (p: Part) => ((p.nextInspection && p.nextInspection <= soon) || (p.expiryDate && p.expiryDate <= soon)) && !['Scrapped', 'Lost'].includes(p.status)
+  const all = parts.data
+  const rows = all?.filter(p => status === '' || (status === 'due' ? isDue(p) : status === 'bad' ? ['Damaged', 'Lost'].includes(p.status) : p.status === status))
+  const pg = usePaged(rows, 25, qs + status)
+  function set(k: string, v: string) {
+    const next = new URLSearchParams(sp); next.set('tab', 'parts')
+    if (v) next.set(k, v); else next.delete(k)
+    setSp(next, { replace: true })
   }
-  const n = rows?.length ?? 0
+  function setStatus(k: string) {
+    const next = new URLSearchParams(sp); next.set('tab', 'parts'); next.delete('due'); next.delete('status')
+    if (k === 'due') next.set('due', '1'); else if (k) next.set('status', k)
+    setSp(next, { replace: true })
+  }
+  const n = (f: (p: Part) => boolean) => all?.filter(f).length ?? 0
+  const extra = ['category', 'warehouseId', 'catalogId'].filter(k => sp.get(k)).length
+  const labels = (rows ?? []).slice(0, 80)
   return (
     <>
-      <form className="adm-filter" onSubmit={filter} key={qs} role="search">
-        <label className="adm-q"><span className="sr">بحث (رقم، تسلسلي، صنف، لوحة، حامل)</span><SearchInput name="q" defaultValue={sp.get('q') ?? ''} maxLength={60} placeholder="رقم القطعة، التسلسلي، الصنف، اللوحة، الحامل" /></label>
-        <Field label="الحالة"><select name="status" defaultValue={sp.get('status') ?? ''}><option value="">الكل</option>{meta.data?.statuses.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}</select></Field>
-        <Field label="الفئة"><select name="category" defaultValue={sp.get('category') ?? ''}><option value="">الكل</option>{meta.data?.categories.map(c => <option key={c}>{c}</option>)}</select></Field>
-        <Field label="المستودع"><select name="warehouseId" defaultValue={sp.get('warehouseId') ?? ''}><option value="">الكل</option>{wh.data?.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}</select></Field>
-        <Button type="submit" variant="primary" icon={Search}>تصفية</Button>
-      </form>
-      <div className="adm-toolbar">
-        <span className="sub">{due ? 'فحص أو صلاحية خلال 30 يومًا' : 'كل القطع المطابقة للتصفية'}</span>
-        <div className="row">
-          <Button icon={Printer} disabled={!n} onClick={() => nav(`/custody/labels?ids=${(rows ?? []).slice(0, 80).map(p => p.id).join(',')}`)}>طباعة ملصقات QR ({Math.min(n, 80)})</Button>
-          {canEdit && <Button variant={adding ? 'secondary' : 'primary'} icon={adding ? X : undefined} onClick={() => setAdding(!adding)}>{adding ? 'إخفاء النموذج' : '+ استلام قطعة جديدة'}</Button>}
-        </div>
-      </div>
-      {adding && canEdit && <NewPartForm />}
-      <Card flush title={`القطع${due ? ' — فحص أو صلاحية خلال 30 يومًا' : ''}`} icon={Package} actions={<Count n={n} unit="قطعة" />}>
-        <PartsTable parts={rows} cost={meta.data?.canSeeCost} loading={parts.isLoading} />
-      </Card>
+      <ListCard className="cus-plist"
+        tabs={<StatusTabs label="حالة القطعة" value={status} onChange={setStatus} items={[
+          { key: '', label: 'الكل', count: all?.length ?? '—' },
+          { key: 'Installed', label: 'مركّبة', count: n(p => p.status === 'Installed') },
+          { key: 'Stock', label: 'بالمستودع', count: n(p => p.status === 'Stock') },
+          { key: 'Issued', label: 'عهدة', count: n(p => p.status === 'Issued') },
+          { key: 'Repair', label: 'تحت الإصلاح', count: n(p => p.status === 'Repair'), tone: n(p => p.status === 'Repair') ? 'warn' : undefined },
+          { key: 'bad', label: 'تالفة / مفقودة', count: n(p => ['Damaged', 'Lost'].includes(p.status)), tone: n(p => ['Damaged', 'Lost'].includes(p.status)) ? 'crit' : undefined },
+          { key: 'due', label: 'فحص خلال 30 يومًا', count: n(p => !!isDue(p)), tone: n(p => !!isDue(p)) ? 'warn' : undefined, title: 'فحص دوري أو تاريخ صلاحية خلال 30 يومًا' },
+        ]} />}
+        toolbar={<Toolbar end={<>
+            <Button variant="quiet" icon={Printer} disabled={!labels.length} onClick={() => nav(`/custody/labels?ids=${labels.map(p => p.id).join(',')}`)}>ملصقات QR ({labels.length})</Button>
+            {canEdit && <Button variant="primary" onClick={() => setAdding(true)}>+ استلام قطعة جديدة</Button>}</>}>
+          <SearchInput name="q" value={q} onChange={e => setQ(e.target.value)} maxLength={60} placeholder="رقم القطعة، التسلسلي، الصنف، اللوحة، الحامل" aria-label="بحث (رقم، تسلسلي، صنف، لوحة، حامل)" />
+          <FilterPopover count={extra} onClear={() => { const next = new URLSearchParams(sp); ['category', 'warehouseId', 'catalogId'].forEach(k => next.delete(k)); setSp(next, { replace: true }) }}>
+            <Field label="الفئة"><select value={sp.get('category') ?? ''} onChange={e => set('category', e.target.value)}><option value="">كل الفئات</option>{meta.data?.categories.map(c => <option key={c}>{c}</option>)}</select></Field>
+            <Field label="المستودع"><select value={sp.get('warehouseId') ?? ''} onChange={e => set('warehouseId', e.target.value)}><option value="">كل المستودعات</option>{wh.data?.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}</select></Field>
+            {sp.get('catalogId') && <span className="sub">مصفّاة على صنف واحد من البحث.</span>}
+          </FilterPopover>
+          <span className="sub"><b className="num">{rows?.length ?? 0}</b> قطعة</span>
+        </Toolbar>}
+        footer={pg.total > 0 && <Pager page={pg.page} size={pg.size} total={pg.total} onPage={pg.setPage} unit="قطعة" />}>
+        <PartsTable parts={pg.rows} cost={meta.data?.canSeeCost} loading={parts.isLoading} />
+      </ListCard>
+      {canEdit && <Drawer open={adding} onClose={() => setAdding(false)} width={720} title="استلام قطعة فردية"><NewPartForm /></Drawer>}
     </>
   )
 }
@@ -216,8 +259,8 @@ function NewPartForm() {
     act.run(async () => { const p = await post<Part>('/api/custody/parts', body); nav(`/custody/part/${p.id}`) }, 'استُلمت القطعة.')
   }
   return (
-    <Card title="استلام قطعة فردية" icon={PackagePlus} sub="يصدر النظام رقمًا داخليًا ورمز QR للقطعة.">
       <form className="adm-form" onSubmit={save}>
+        <p className="sub cus-np-sub">يصدر النظام رقمًا داخليًا ورمز QR للقطعة بعد الاستلام.</p>
         {act.banner}
         <h4 className="adm-fs">الصنف والتخزين</h4>
         <div className="adm-grid">
@@ -250,13 +293,7 @@ function NewPartForm() {
         </div>
         <div className="adm-actions"><Button type="submit" variant="primary" icon={QrCode} loading={act.busy}>استلام وإصدار الرقم</Button></div>
       </form>
-    </Card>
   )
-}
-
-/** A row of action choices (pill buttons) above a form. */
-function ActionPicker({ items, value, onChange, label }: { items: [string, string][]; value: string; onChange: (k: string) => void; label: string }) {
-  return <div className="cus-acts" role="group" aria-label={label}>{items.map(([k, l]) => <button key={k} type="button" className={value === k ? 'on' : ''} aria-pressed={value === k} onClick={() => onChange(value === k ? '' : k)}>{l}</button>)}</div>
 }
 
 // ── quantity stock ──────────────────────────────────────────────────────────────────────────────────────────────
@@ -267,38 +304,42 @@ function StockTab({ canEdit, canSeeCost }: { canEdit: boolean; canSeeCost: boole
   const stock = useQuery({ queryKey: ['custody', 'stock', whId], queryFn: () => api<StockView>(`/api/custody/stock${whId ? `?warehouseId=${whId}` : ''}`) })
   const wh = useWarehouses()
   const [form, setForm] = useState('')
+  const [st, setSt] = useState('')
+  const [q, setQ] = useState('')
   const forms: [string, string][] = [['receive', 'استلام كمية'], ['issue', 'صرف كمية'], ['return', 'إرجاع من عهدة'], ['consume', 'استهلاك من عهدة على شاحنة'], ['transfer', 'نقل عهدة كمية'], ['move', 'نقل بين المستودعات'], ['adjust', 'تسوية'], ['count', 'جرد مستودع']]
   type B = StockView['balances'][number]; type C = StockView['custody'][number]
+  const bbase = stock.data?.balances.filter(b => matches(q, b.code, b.name, b.category, b.warehouse))
+  const brows = bbase?.filter(b => st === '' || b.belowMin)
+  const bpg = usePaged(brows, 20, q + st + whId)
   const balCols: Column<B>[] = [
-    { key: 'c', header: 'رمز الصنف', render: b => <span className="num">{b.code}</span> },
-    { key: 'n', header: 'الصنف', sm: 'lead', render: b => <span><b>{b.name}</b><span className="sub cus-sub">{b.category}</span></span> },
-    { key: 'w', header: 'المستودع', render: b => b.warehouse },
-    { key: 'bin', header: 'موقع التخزين', render: b => b.bin ?? '—' },
-    { key: 'q', header: 'الرصيد', num: true, render: b => <><b>{money(b.qty)}</b> <span className="sub">{b.unit}</span>{b.belowMin && <Badge tone="crit" className="adm-ms">تحت الحد</Badge>}</> },
-    { key: 't', header: 'الإجمالي', num: true, render: b => money(b.total) },
-    { key: 'm', header: 'الحد الأدنى', num: true, render: b => money(b.min) },
-    ...(canSeeCost ? [{ key: 'v', header: 'القيمة', num: true, render: (b: B) => money(b.value) }] : []),
+    { key: 'n', header: 'الصنف', sm: 'lead', render: b => <CellText main={b.name} sub={`${b.code} · ${b.category}`} strong /> },
+    { key: 'w', header: 'المستودع', render: b => <CellText main={b.warehouse} sub={b.bin ? `الموقع ${b.bin}` : undefined} /> },
+    { key: 'q', header: 'الرصيد', num: true, render: b => <CellText main={<><b>{money(b.qty)}</b> <small className="sub">{b.unit}</small></>} sub={b.total !== b.qty ? `الإجمالي ${money(b.total)}` : undefined} mainNum subNum /> },
+    { key: 'm', header: 'الحد الأدنى', num: true, sm: 'full', render: b => b.belowMin ? <StatusCell chip={<Badge tone="crit" dot>تحت الحد</Badge>} reasons={[`الحد ${money(b.min)}`]} tone="crit" /> : <span className="num sub">{money(b.min)}</span> },
+    ...(canSeeCost ? [{ key: 'v', header: 'القيمة', num: true, render: (b: B) => <span className="num">{money(b.value)}</span> }] : []),
   ]
   const cusCols: Column<C>[] = [
-    { key: 'h', header: 'الحامل', sm: 'lead', render: c => <b>{c.holder}</b> },
-    { key: 'k', header: 'النوع', render: c => holderLabel(c.holderKind) },
-    { key: 'i', header: 'الصنف', render: c => `${c.code} · ${c.name}` },
-    { key: 'q', header: 'الكمية', num: true, render: c => <>{money(c.qty)} <span className="sub">{c.unit}</span></> },
-    { key: 's', header: 'منذ', render: c => <span className="num">{ksa(c.since)}</span> },
+    { key: 'h', header: 'الحامل', sm: 'lead', render: c => <CellText main={c.holder} sub={holderLabel(c.holderKind)} strong /> },
+    { key: 'i', header: 'الصنف', render: c => <CellText main={c.name} sub={c.code} /> },
+    { key: 'q', header: 'الكمية', num: true, render: c => <><b className="num">{money(c.qty)}</b> <small className="sub">{c.unit}</small></> },
+    { key: 's', header: 'منذ', render: c => <DateCell iso={c.since} time={false} /> },
   ]
+  const nBelow = bbase?.filter(b => b.belowMin).length ?? 0
   return (
     <>
-      <div className="adm-toolbar">
-        <Field label="المستودع"><select value={whId} onChange={e => setWhId(e.target.value)}><option value="">كل المستودعات</option>{wh.data?.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}</select></Field>
-        {canEdit && <ActionPicker label="حركة مخزون" items={forms} value={form} onChange={setForm} />}
-      </div>
-      {canEdit && form && <Card title={forms.find(x => x[0] === form)?.[1]} icon={Boxes}><StockForm kind={form} /></Card>}
-      <Card flush title="أرصدة الأصناف بالكمية" icon={Boxes} actions={<Count n={stock.data?.balances.length} unit="رصيد" />}>
-        <DataTable columns={balCols} rows={stock.data?.balances} rowKey={b => b.catalogId + b.warehouseId} rowClass={b => b.belowMin ? 'flag' : undefined} loading={stock.isLoading} error={stock.error} empty="لا توجد أرصدة." />
-      </Card>
-      <Card flush title="مواد بالكمية في عهدة الأشخاص" icon={UserRound} actions={<Count n={stock.data?.custody.length} unit="عهدة" />}>
+      <ListCard className="cus-stock"
+        tabs={<StatusTabs label="الأرصدة" value={st} onChange={setSt} items={[{ key: '', label: 'كل الأرصدة', count: bbase?.length ?? '—' }, { key: 'below', label: 'تحت الحد الأدنى', count: nBelow, tone: nBelow ? 'crit' : undefined }]} />}
+        toolbar={<Toolbar end={canEdit && <ActionMenu text="حركة مخزون" label="حركة مخزون" items={forms.map(([k, l]) => ({ label: l, onClick: () => setForm(k) }))} />}>
+          <SearchInput value={q} onChange={e => setQ(e.target.value)} placeholder="الصنف أو الرمز" aria-label="بحث في الأرصدة" maxLength={60} />
+          <select aria-label="المستودع" value={whId} data-empty={whId ? undefined : ''} onChange={e => setWhId(e.target.value)}><option value="">كل المستودعات</option>{wh.data?.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}</select>
+        </Toolbar>}
+        footer={bpg.total > 0 && <Pager page={bpg.page} size={bpg.size} total={bpg.total} onPage={bpg.setPage} unit="رصيد" />}>
+        <DataTable columns={balCols} rows={bpg.rows} rowKey={b => b.catalogId + b.warehouseId} rowClass={b => b.belowMin ? 'flag' : undefined} loading={stock.isLoading} error={stock.error} empty="لا توجد أرصدة." />
+      </ListCard>
+      <Card flush className="ds-list" title="مواد بالكمية في عهدة الأشخاص" icon={UserRound} actions={<span className="ds-count num">{stock.data?.custody.length ?? 0}</span>}>
         <DataTable columns={cusCols} rows={stock.data?.custody} rowKey={c => c.holderId + c.catalogId} loading={stock.isLoading} empty="لا توجد مواد في عهدة الأشخاص." />
       </Card>
+      {canEdit && <Drawer open={!!form} onClose={() => setForm('')} width={form === 'count' ? 820 : 640} title={forms.find(x => x[0] === form)?.[1] ?? ''}>{form && <StockForm key={form} kind={form} />}</Drawer>}
     </>
   )
 }
@@ -392,16 +433,28 @@ function WhPlain({ value, onChange }: { value: string; onChange: (v: string) => 
 function MovesTab({ canEdit }: { canEdit: boolean }) {
   const [form, setForm] = useState('')
   const [status, setStatus] = useState('Pending')
-  const transfers = useTransfers(status || undefined)
+  const [q, setQ] = useState('')
+  const transfers = useTransfers()
   const forms: [string, string][] = [['issue', 'صرف عهدة'], ['install', 'تركيب على شاحنة'], ['replace', 'استبدال'], ['transfer', 'نقل عهدة / بين الشاحنات'], ['remove', 'فك من شاحنة'], ['return', 'إرجاع للمستودع'], ['clearance', 'إخلاء عهدة']]
+  const base = transfers.data?.filter(t => matches(q, t.no, t.item, t.partNo, t.fromName, t.toName))
+  const rows = base?.filter(t => !status || t.status === status)
+  const pg = usePaged(rows, 20, q + status)
+  const n = (s: string) => base?.filter(t => t.status === s).length ?? 0
   return (
     <>
-      {canEdit && <div className="adm-toolbar"><span className="sub">حركة جديدة:</span><ActionPicker label="حركة قطعة" items={forms} value={form} onChange={setForm} /></div>}
-      {canEdit && form && <Card title={forms.find(x => x[0] === form)?.[1]} icon={ArrowRightLeft}><MoveForm key={form} kind={form} /></Card>}
-      <Card flush title="التسليمات (تسليم ← قبول المستلم)" icon={ArrowRightLeft}
-        actions={<Tabs variant="seg" label="حالة التسليم" value={status || 'all'} onChange={k => setStatus(k === 'all' ? '' : k)} items={[{ key: 'Pending', label: 'بانتظار القبول' }, { key: 'Accepted', label: 'مقبولة' }, { key: 'Rejected', label: 'مرفوضة' }, { key: 'all', label: 'الكل' }]} />}>
-        <TransfersTable rows={transfers.data} canDecide={canEdit} loading={transfers.isLoading} />
-      </Card>
+      <ListCard className="cus-transfers"
+        tabs={<StatusTabs label="حالة التسليم" value={status} onChange={setStatus} items={[
+          { key: 'Pending', label: 'بانتظار القبول', count: n('Pending'), tone: n('Pending') ? 'warn' : undefined },
+          { key: 'Accepted', label: 'مقبولة', count: n('Accepted') }, { key: 'Rejected', label: 'مرفوضة', count: n('Rejected'), tone: n('Rejected') ? 'crit' : undefined },
+          { key: '', label: 'الكل', count: base?.length ?? '—' }]} />}
+        toolbar={<Toolbar end={canEdit && <ActionMenu text="حركة جديدة" label="حركة قطعة جديدة" items={forms.map(([k, l]) => ({ label: l, onClick: () => setForm(k) }))} />}>
+          <span className="ds-list-t"><ArrowRightLeft size={17} aria-hidden />التسليمات</span>
+          <SearchInput value={q} onChange={e => setQ(e.target.value)} placeholder="الرقم، الصنف، المسلِّم أو المستلم" aria-label="بحث في التسليمات" maxLength={60} />
+        </Toolbar>}
+        footer={pg.total > 0 && <Pager page={pg.page} size={pg.size} total={pg.total} onPage={pg.setPage} unit="تسليم" />}>
+        <TransfersTable rows={pg.rows} canDecide={canEdit} loading={transfers.isLoading} />
+      </ListCard>
+      {canEdit && <Drawer open={!!form} onClose={() => setForm('')} width={680} title={forms.find(x => x[0] === form)?.[1] ?? ''}>{form && <MoveForm key={form} kind={form} />}</Drawer>}
     </>
   )
 }
@@ -411,23 +464,20 @@ export function TransfersTable({ rows, canDecide, loading }: { rows: Transfer[] 
   const act = useAction()
   const [rejecting, setRejecting] = useState<Transfer | null>(null)
   const cols: Column<Transfer>[] = [
-    { key: 'no', header: 'الرقم', sm: 'lead', render: t => <b className="num">{t.no}</b> },
-    { key: 'st', header: 'الحالة', wrap: true, render: t => <div className="cus-tr-st"><Badge tone={TRANSFER_TONE[t.status]} dot>{t.statusLabel}</Badge>
-      {t.decidedBy && <span className="sub cus-sub">{t.decidedBy} · <span className="num">{ksa(t.decidedAt)}</span></span>}{t.decisionNote && <span className="sub cus-sub">{t.decisionNote}</span>}
+    { key: 'no', header: 'التسليم', sm: 'lead', render: t => <CellText main={t.no} sub={t.kindLabel} mainNum strong /> },
+    { key: 'i', header: 'الصنف', render: t => <CellText main={t.item} sub={t.partNo ?? `× ${t.qty}`} subNum /> },
+    { key: 'ft', header: 'من ← إلى', render: t => <CellText main={<>{t.fromName} <span className="sub" aria-hidden>←</span> {t.toName}</>} sub={`${t.fromType} ← ${t.toType}${t.handoverBy ? ` · سلّمها ${t.handoverBy}` : ''}`} /> },
+    { key: 'd', header: 'التاريخ', render: t => <DateCell iso={t.requestedAt} /> },
+    { key: 'st', header: 'الحالة', sm: 'full', render: t => <div className="cus-tr-st"><StatusCell chip={<Badge tone={TRANSFER_TONE[t.status]} dot>{t.statusLabel}</Badge>}
+      reasons={[t.decisionNote, t.decidedBy ? `${t.decidedBy} · ${ksa(t.decidedAt)}` : null]} tone={t.status === 'Rejected' ? 'crit' : 'muted'} />
       {canDecide && t.status === 'Pending' && <div className="row noprint cus-decide">
         <Button size="sm" className="ok" icon={CircleCheck} disabled={act.busy} onClick={() => act.run(() => post(`/api/custody/transfers/${t.id}/accept`, { note: 'قبول نيابة عن المستلم بعد توقيعه' }), `قُبل التسليم ${t.no}.`)}>قبول</Button>
         <Button size="sm" variant="quiet" icon={X} disabled={act.busy} onClick={() => setRejecting(t)}>رفض</Button></div>}</div> },
-    { key: 'k', header: 'النوع', render: t => t.kindLabel },
-    { key: 'i', header: 'الصنف', render: t => <span>{t.item}<span className="sub num cus-sub">{t.partNo ?? `× ${t.qty}`}</span></span> },
-    { key: 'f', header: 'من', wrap: true, render: t => <span><span className="sub">{t.fromType}:</span> {t.fromName}</span> },
-    { key: 'to', header: 'إلى', wrap: true, render: t => <span><span className="sub">{t.toType}:</span> {t.toName}</span> },
-    { key: 'b', header: 'سلّمها', render: t => t.handoverBy ?? t.requestedBy },
-    { key: 'd', header: 'التاريخ', render: t => <span className="num">{ksa(t.requestedAt)}</span> },
   ]
   return (
     <>
       {act.banner && <div className="cus-banner">{act.banner}</div>}
-      <DataTable columns={cols} rows={rows} rowKey={t => t.id} loading={loading} empty="لا توجد تسليمات." />
+      <DataTable columns={cols} rows={rows} rowKey={t => t.id} loading={loading} rowClass={t => t.status === 'Pending' ? 'warnrow' : undefined} empty="لا توجد تسليمات." />
       <ReasonModal open={!!rejecting} title={`رفض التسليم ${rejecting?.no ?? ''}`} label="سبب الرفض" confirm="رفض التسليم" busy={act.busy} onClose={() => setRejecting(null)}
         onSubmit={r => { const t = rejecting!; setRejecting(null); act.run(() => post(`/api/custody/transfers/${t.id}/reject`, { reason: r }), `رُفض التسليم ${t.no}.`) }} />
     </>
@@ -497,42 +547,43 @@ function MoveForm({ kind }: { kind: string }) {
 // ── work orders ─────────────────────────────────────────────────────────────────────────────────────────────────
 function WorkOrdersTab({ canEdit, canSeeCost }: { canEdit: boolean; canSeeCost: boolean }) {
   const [open, setOpen] = useState<string>('true')
-  const wos = useWorkOrders(open === '' ? undefined : open === 'true')
+  const all = useWorkOrders()
+  const wos = { data: all.data?.filter(w => open === '' || String(!w.closed) === open), isLoading: all.isLoading, error: all.error }
   const meta = useMeta()
   const act = useSubmit()
+  const [q, setQ] = useState('')
   const [id, setId] = useState<string | null>(null)
+  type W = NonNullable<typeof all.data>[number]
+  const rows = wos.data?.filter(w => matches(q, w.no, w.plate, w.type, w.description, w.driver, w.workshop))
+  const pg = usePaged(rows, 20, q + open)
   if (id) return <WorkOrderView id={id} canEdit={canEdit} onBack={() => setId(null)} />
-  type W = NonNullable<typeof wos.data>[number]
   const cols: Column<W>[] = [
-    { key: 'no', header: 'الرقم', sm: 'lead', render: w => <b className="num">{w.no}</b> },
-    { key: 'p', header: 'الشاحنة', render: w => <span className="num">{w.plate}</span> },
-    { key: 't', header: 'النوع', render: w => w.type },
-    { key: 'd', header: 'الوصف', wrap: true, render: w => w.description },
-    { key: 'dr', header: 'السائق', render: w => w.driver ?? '—' },
-    { key: 'o', header: 'فُتح', render: w => <span className="num">{ksa(w.openedAt)}</span> },
-    { key: 'n', header: 'عمليات', num: true, render: w => w.operations },
-    ...(canSeeCost ? [
-      { key: 'pc', header: 'القطع', num: true, render: (w: W) => money(w.partsCost) },
-      { key: 'lc', header: 'الأجور', num: true, render: (w: W) => money(w.laborCost) },
-      { key: 'tc', header: 'الإجمالي', num: true, render: (w: W) => <b>{money(w.total)}</b> }] : []),
+    { key: 'no', header: 'الأمر', sm: 'lead', render: w => <CellText main={w.no} sub={w.type} mainNum strong /> },
+    { key: 'p', header: 'الشاحنة', render: w => <CellText main={w.plate} sub={w.driver ?? undefined} mainNum /> },
+    { key: 'd', header: 'الوصف', wrap: true, sm: 'full', render: w => <span className="cus-wo-desc">{w.description}</span> },
+    { key: 'o', header: 'فُتح', render: w => <DateCell iso={w.openedAt} time={false} /> },
+    ...(canSeeCost ? [{ key: 'tc', header: 'التكلفة', num: true, render: (w: W) => <CellText main={<b>{money(w.total)}</b>} sub={`${w.operations} عملية`} mainNum /> }] : [{ key: 'n', header: 'عمليات', num: true, render: (w: W) => <span className="num">{w.operations}</span> }]),
     { key: 's', header: 'الحالة', render: w => <Badge tone={w.closed ? 'ok' : 'warn'} dot>{w.closed ? 'مغلق' : 'مفتوح'}</Badge> },
   ]
+  const nOpen = all.data?.filter(w => !w.closed).length ?? 0
   return (
-    <>
-      {canEdit && <Card title="فتح أمر صيانة" icon={Wrench} headingLevel={3}>
+    <SplitLayout
+      main={<ListCard className="cus-wos"
+        tabs={<StatusTabs label="حالة الأوامر" value={open} onChange={setOpen} items={[{ key: 'true', label: 'المفتوحة', count: nOpen, tone: nOpen ? 'warn' : undefined }, { key: 'false', label: 'المغلقة', count: (all.data?.length ?? 0) - nOpen }, { key: '', label: 'الكل', count: all.data?.length ?? '—' }]} />}
+        toolbar={<Toolbar><span className="ds-list-t"><ClipboardList size={17} aria-hidden />أوامر الصيانة</span>
+          <SearchInput value={q} onChange={e => setQ(e.target.value)} placeholder="الرقم، اللوحة، الوصف" aria-label="بحث في أوامر الصيانة" maxLength={60} /></Toolbar>}
+        footer={pg.total > 0 && <Pager page={pg.page} size={pg.size} total={pg.total} onPage={pg.setPage} unit="أمر" />}>
+        <DataTable columns={cols} rows={pg.rows} rowKey={w => w.id} loading={wos.isLoading} error={wos.error} onRowClick={w => setId(w.id)} rowClass={w => w.closed ? undefined : 'warnrow'} empty="لا توجد أوامر صيانة." />
+      </ListCard>}
+      side={canEdit && <SideCard title="فتح أمر صيانة" icon={Wrench} headingLevel={3} sub="يُربط الأمر بالشاحنة، وتُضاف عليه القطع المصروفة لاحقًا.">
         <form className="adm-form" onSubmit={act.submit(f => post('/api/custody/workorders', { vehicleId: str(f.get('vehicleId')), type: str(f.get('type')), description: str(f.get('description')), workshop: str(f.get('workshop')), km: num(f.get('km')), laborCost: num(f.get('laborCost')) }), 'فُتح أمر الصيانة.')}>
           {act.banner}
-          <div className="adm-grid"><VehicleSelect /><Field label="النوع *"><select name="type" required>{meta.data?.workOrderTypes.map(t => <option key={t}>{t}</option>)}</select></Field>
-            <Field label="الوصف *"><input name="description" required minLength={3} maxLength={1000} /></Field><Field label="الورشة"><input name="workshop" maxLength={100} /></Field>
-            <Field label="عداد الشاحنة (كم)"><input name="km" type="number" min={0} /></Field><Field label="الأجور"><input name="laborCost" type="number" min={0} step="0.01" /></Field></div>
-          <div className="adm-actions"><Button type="submit" variant="primary" icon={Wrench} loading={act.busy}>فتح الأمر</Button></div>
+          <VehicleSelect /><Field label="النوع *"><select name="type" required>{meta.data?.workOrderTypes.map(t => <option key={t}>{t}</option>)}</select></Field>
+          <Field label="الوصف *"><textarea name="description" required minLength={3} maxLength={1000} rows={3} /></Field><Field label="الورشة"><input name="workshop" maxLength={100} /></Field>
+          <div className="adm-grid two"><Field label="عداد الشاحنة (كم)"><input name="km" type="number" min={0} /></Field><Field label="الأجور"><input name="laborCost" type="number" min={0} step="0.01" /></Field></div>
+          <Button type="submit" variant="primary" icon={Wrench} loading={act.busy}>فتح الأمر</Button>
         </form>
-      </Card>}
-      <Card flush title="أوامر الصيانة" icon={ClipboardList}
-        actions={<Tabs variant="seg" label="حالة الأوامر" value={open || 'all'} onChange={k => setOpen(k === 'all' ? '' : k)} items={[{ key: 'true', label: 'المفتوحة' }, { key: 'false', label: 'المغلقة' }, { key: 'all', label: 'الكل' }]} />}>
-        <DataTable columns={cols} rows={wos.data} rowKey={w => w.id} loading={wos.isLoading} error={wos.error} onRowClick={w => setId(w.id)} empty="لا توجد أوامر صيانة." />
-      </Card>
-    </>
+      </SideCard>} />
   )
 }
 
@@ -546,30 +597,40 @@ function WorkOrderView({ id, canEdit, onBack }: { id: string; canEdit: boolean; 
   return (
     <>
       <div className="hub-tools noprint"><Button variant="quiet" size="sm" icon={ArrowRight} onClick={onBack}>أوامر الصيانة</Button><Button variant="quiet" size="sm" icon={Printer} onClick={() => window.print()}>طباعة</Button></div>
-      <section className="ds-card cus-wo-head">
-        <div className="cus-wo-t">
-          <span className="ds-ph-ic"><Wrench size={22} aria-hidden /></span>
-          <div><span className="sub">أمر صيانة</span><h2 className="num">{w.no}</h2></div>
-          <Badge tone={w.closed ? 'ok' : 'warn'} dot>{w.closed ? 'مغلق' : 'مفتوح'}</Badge>
-        </div>
-        <KeyValue items={[
-          { k: 'الشاحنة', v: <Link to={`/custody/truck/${w.vehicleId}`} className="num">{w.plate}</Link> }, { k: 'النوع', v: w.type }, { k: 'الوصف', v: w.description },
-          { k: 'الورشة', v: w.workshop ?? '—' }, { k: 'العداد', v: w.km != null ? <span className="num">{w.km.toLocaleString('en-US')} كم</span> : '—' },
-          { k: 'فُتح', v: <span className="num">{ksa(w.openedAt)} · {w.openedBy}</span> },
-          ...(w.closed ? [{ k: 'أُغلق', v: <span className="num">{ksa(w.closedAt)} · {w.closedBy}{w.closeNote ? ` · ${w.closeNote}` : ''}</span> }] : []),
-          { k: 'التكلفة (قطع + أجور)', v: <><b className="num">{money(w.total)}</b> <span className="sub num">قطع {money(w.partsCost)} · أجور {money(w.laborCost)}</span></> },
-        ]} />
-      </section>
-      <Card flush title="القطع والمواد المصروفة على الأمر" icon={Package}><MovesTable rows={w.movements} /></Card>
-      {canEdit && !w.closed && (
-        <Card title="إغلاق الأمر" icon={CircleCheck} className="noprint">
-          <form className="adm-form" onSubmit={act.submit(f => post(`/api/custody/workorders/${id}/close`, { laborCost: num(f.get('laborCost')), note: str(f.get('note')) }), 'أُغلق أمر الصيانة.')}>
-            {act.banner}
-            <div className="adm-grid"><Field label="الأجور النهائية"><input name="laborCost" type="number" min={0} step="0.01" defaultValue={w.laborCost} /></Field><Field label="ملاحظة الإغلاق"><input name="note" maxLength={500} /></Field></div>
-            <div className="adm-actions"><Button type="submit" className="ok" icon={CircleCheck} loading={act.busy}>إغلاق الأمر</Button></div>
-          </form>
-        </Card>)}
-      <Attachments ownerType="workorder" ownerId={id} files={w.attachments} canEdit={canEdit} />
+      <DetailLayout
+        main={<>
+          <section className="ds-card cus-wo-head">
+            <div className="cus-wo-t">
+              <span className="ds-ph-ic"><Wrench size={22} aria-hidden /></span>
+              <div><span className="sub">أمر صيانة · {w.type}</span><h2 className="num">{w.no}</h2></div>
+              <Badge tone={w.closed ? 'ok' : 'warn'} dot>{w.closed ? 'مغلق' : 'مفتوح'}</Badge>
+            </div>
+            <p className="cus-wo-d">{w.description}</p>
+          </section>
+          <Card flush className="ds-list" title="القطع والمواد المصروفة على الأمر" icon={Package} actions={<span className="ds-count num">{w.movements.length}</span>}><MovesTable rows={w.movements} /></Card>
+          {canEdit && !w.closed && (
+            <Card title="إغلاق الأمر" icon={CircleCheck} className="noprint">
+              <form className="adm-form" onSubmit={act.submit(f => post(`/api/custody/workorders/${id}/close`, { laborCost: num(f.get('laborCost')), note: str(f.get('note')) }), 'أُغلق أمر الصيانة.')}>
+                {act.banner}
+                <div className="adm-grid"><Field label="الأجور النهائية"><input name="laborCost" type="number" min={0} step="0.01" defaultValue={w.laborCost} /></Field><Field label="ملاحظة الإغلاق"><input name="note" maxLength={500} /></Field></div>
+                <div className="adm-actions"><Button type="submit" className="ok" icon={CircleCheck} loading={act.busy}>إغلاق الأمر</Button></div>
+              </form>
+            </Card>)}
+          <Attachments ownerType="workorder" ownerId={id} files={w.attachments} canEdit={canEdit} />
+        </>}
+        aside={<>
+          <AsidePanel title="التكلفة">
+            <div className="tf-cost"><b className="num">{money(w.total)}</b><span className="sub num">قطع {money(w.partsCost)} · أجور {money(w.laborCost)}</span></div>
+          </AsidePanel>
+          <AsidePanel title="بيانات الأمر">
+            <FactList items={[
+              { k: 'الشاحنة', v: <Link to={`/custody/truck/${w.vehicleId}`} className="num">{w.plate}</Link> },
+              !!w.workshop && { k: 'الورشة', v: w.workshop }, w.km != null && { k: 'العداد', v: <span className="num">{w.km.toLocaleString('en-US')} كم</span> },
+              { k: 'فُتح', v: <span><span className="num">{ksa(w.openedAt)}</span> · {w.openedBy}</span> },
+              w.closed && { k: 'أُغلق', v: <span><span className="num">{ksa(w.closedAt)}</span> · {w.closedBy}{w.closeNote ? ` · ${w.closeNote}` : ''}</span> },
+            ]} />
+          </AsidePanel>
+        </>} />
     </>
   )
 }
@@ -600,6 +661,9 @@ function SetupTab({ canEdit, canSeeCost }: { canEdit: boolean; canSeeCost: boole
   const meta = useMeta()
   const act = useSubmit()
   const [edit, setEdit] = useState<CatalogItem | null>(null)
+  const [cq, setCq] = useState('')
+  const catRows = cat.data?.filter(c => matches(cq, c.code, c.name, c.category, c.brand, c.model))
+  const cpg = usePaged(catRows, 20, cq)
   function saveCat(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const f = new FormData(e.currentTarget)
@@ -608,25 +672,26 @@ function SetupTab({ canEdit, canSeeCost }: { canEdit: boolean; canSeeCost: boole
     act.run(() => edit ? api(`/api/custody/catalog/${edit.id}`, { method: 'PUT', body: JSON.stringify(body) }) : post('/api/custody/catalog', body), edit ? 'حُفظ الصنف.' : 'أُضيف الصنف.')
   }
   const catCols: Column<CatalogItem>[] = [
-    { key: 'c', header: 'الرمز', render: c => <span className="num">{c.code}</span> },
-    { key: 'n', header: 'الاسم', sm: 'lead', render: c => <b>{c.name}</b> },
-    { key: 'g', header: 'الفئة', render: c => c.category },
+    { key: 'n', header: 'الصنف', sm: 'lead', render: c => <CellText main={c.name} sub={`${c.code} · ${c.category}`} strong /> },
     { key: 't', header: 'التتبع', render: c => <Badge tone={c.tracking === 'Individual' ? 'brand' : 'neutral'}>{c.tracking === 'Individual' ? 'فردي' : 'كمية'}</Badge> },
-    { key: 'b', header: 'الماركة', sm: 'hide', render: c => [c.brand, c.model].filter(Boolean).join(' ') || '—' },
-    { key: 's', header: 'المتوفر', num: true, render: c => <>{money(c.inStock)} <span className="sub">{c.unit}</span>{c.belowMin && <Badge tone="crit" className="adm-ms">تحت الحد</Badge>}</> },
+        { key: 's', header: 'المتوفر', num: true, render: c => <>{money(c.inStock)} <span className="sub">{c.unit}</span>{c.belowMin && <Badge tone="crit" className="adm-ms">تحت الحد</Badge>}</> },
     { key: 'm', header: 'الحد الأدنى', num: true, render: c => money(c.minQty) },
-    { key: 'r', header: 'إعادة الطلب', num: true, sm: 'hide', render: c => money(c.reorderQty) },
-    { key: 'i', header: 'فحص كل', num: true, sm: 'hide', render: c => c.inspectEveryDays ? `${c.inspectEveryDays} يوم` : '' },
+        { key: 'i', header: 'فحص كل', num: true, sm: 'hide', render: c => c.inspectEveryDays ? `${c.inspectEveryDays} يوم` : '' },
     ...(canSeeCost ? [{ key: 'u', header: 'سعر الوحدة', num: true, render: (c: CatalogItem) => money(c.unitCost) }] : []),
   ]
   return (
     <>
       {act.banner}
-      <div className={`adm-split${canEdit ? '' : ' solo'}`}>
-        <Card flush title="الأصناف (دليل قطع الغيار والمواد)" icon={Boxes} actions={<Count n={cat.data?.length} unit="صنف" />} footer={canEdit && <span className="sub">انقر صنفًا لتعديله.</span>}>
-          <DataTable columns={catCols} rows={cat.data} rowKey={c => c.id} loading={cat.isLoading} rowClass={c => [c.belowMin ? 'flag' : '', edit?.id === c.id ? 'picked' : ''].join(' ').trim() || undefined} onRowClick={canEdit ? c => setEdit(c) : undefined} />
-        </Card>
-        {canEdit && <Card title={edit ? `تعديل الصنف ${edit.code}` : 'إضافة صنف'} icon={edit ? Wrench : PackagePlus} className="adm-side">
+      <SplitLayout main={
+        <ListCard className="cus-cat"
+          toolbar={<Toolbar end={<span className="sub"><b className="num">{catRows?.length ?? 0}</b> / <span className="num">{cat.data?.length ?? 0}</span> صنف</span>}>
+            <span className="ds-list-t"><Boxes size={17} aria-hidden />دليل الأصناف</span>
+            <SearchInput value={cq} onChange={e => setCq(e.target.value)} placeholder="الرمز، الاسم أو الفئة" aria-label="بحث في الأصناف" maxLength={60} />
+          </Toolbar>}
+          footer={<>{cpg.total > cpg.size && <Pager page={cpg.page} size={cpg.size} total={cpg.total} onPage={cpg.setPage} unit="صنف" />}{canEdit && <span className="sub ds-list-note">انقر صنفًا لتعديله.</span>}</>}>
+          <DataTable columns={catCols} rows={cpg.rows} rowKey={c => c.id} loading={cat.isLoading} rowClass={c => [c.belowMin ? 'flag' : '', edit?.id === c.id ? 'picked' : ''].join(' ').trim() || undefined} onRowClick={canEdit ? c => setEdit(c) : undefined} />
+        </ListCard>}
+        side={canEdit && <SideCard title={edit ? `تعديل الصنف ${edit.code}` : 'إضافة صنف'} icon={edit ? Wrench : PackagePlus}>
           <form className="adm-form" onSubmit={saveCat} key={edit?.id ?? 'new'}>
             <div className="adm-grid two">
               <Field label="رمز الصنف *"><input name="code" required maxLength={40} defaultValue={edit?.code} dir="ltr" /></Field>
@@ -645,8 +710,7 @@ function SetupTab({ canEdit, canSeeCost }: { canEdit: boolean; canSeeCost: boole
             </div>
             <div className="adm-actions"><Button type="submit" variant="primary" loading={act.busy}>{edit ? 'حفظ الصنف' : 'إضافة صنف'}</Button>{edit && <Button onClick={() => setEdit(null)}>إلغاء التعديل</Button>}</div>
           </form>
-        </Card>}
-      </div>
+        </SideCard>} />
       <div className="ds-grid-2">
         <Card flush title="المستودعات" icon={WarehouseIcon} actions={<Count n={wh.data?.length} unit="مستودع" />}>
           {canEdit && <form className="adm-form adm-inline" onSubmit={act.submit(f => post('/api/custody/warehouses', { name: str(f.get('name')), location: str(f.get('location')), keeper: str(f.get('keeper')) }), 'أُضيف المستودع.')}>
