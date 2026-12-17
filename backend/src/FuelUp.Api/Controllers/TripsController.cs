@@ -319,8 +319,8 @@ public class DashboardController(FuelUpDb db, ActorAccessor actor, TripService s
             delivered = recon.Sum(x => x.c.Delivered ?? 0),
             // the same value and sign as the fill-operations summary «فرق المسلّم عن المحمّل» (delivered − loaded) of the period
             netDifference = net,
-            // the period's net is outside the summed tolerance of its delivered operations, or at least one operation is flagged
-            netOutOfTolerance = Math.Abs(net) > finished.Sum(x => x.c.Tolerance) || recon.Any(x => x.c.DifferenceFlag),
+            // the period's net is outside the summed tolerance of its delivered operations; flagged = operations whose own difference is outside it
+            netOutOfTolerance = Math.Abs(net) > finished.Sum(x => x.c.Tolerance),
             flagged = recon.Count(x => x.c.DifferenceFlag),
             loadedNotDelivered = recon.Where(x => x.c.Delivered is null).Sum(x => x.c.Loaded ?? 0),
             operations = period.Count,
