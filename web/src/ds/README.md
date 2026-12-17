@@ -1,0 +1,50 @@
+# نظام التصميم — FuelUp design system
+
+مكوّنات وأنماط موحّدة للوحة الويب (RTL، خط IBM Plex Sans Arabic مستضاف ذاتيًا، فاتح/داكن).
+Shared tokens and components for the web dashboard (RTL, self-hosted IBM Plex Sans Arabic, light/dark).
+
+```ts
+import { PageHeader, Card, StatStrip, StatTile, DataTable, StatusChip, Button } from '../ds'
+```
+
+## الملفات / Files
+
+| File | Contents |
+|---|---|
+| `tokens.css` | CSS variables only: colors, semantic tones (`--ok/--warn/--crit/--info` + `-soft`), radius `--r-*`, shadow, spacing `--sp-*`, type scale `--fs-*`, sidebar/hero colors. Dark mode = OS preference or `data-theme` on `<html>`. Base element styles. |
+| `ds.css` | Component classes (`.btn`, `.chip`, `.ds-card`, `.ds-strip`, `.ds-tile`, `.ds-table`, `.ds-tabs`, `.seg`, forms, overlays, empty/skeleton, hero). Also the legacy status classes (`.st-*`, `.ph-*`, `.sev-*`). |
+| `shell.css` | Sidebar, top bar, bell, user menu, mobile drawer (≤900px). |
+| `work.css` | Page-specific: work board, work item, login, orders, order hub. |
+| `theme.ts` | `useTheme()` → `[choice, setChoice, shown]`; stored in `localStorage['fuelup:theme']` (`light`/`dark`/`system`). |
+| `status.ts` | `STATUS[kind][value] → { tone, label }` for trip, order, fill, phase, severity, doc, priority. |
+
+## المكوّنات / Components
+
+- **Layout:** `PageHeader` (h1, icon, crumbs, chips, actions, scope) · `Card` (title, icon, actions, footer, `flush` for tables) · `SectionTitle` · `StatStrip` + `StatTile` · `Tabs` (`line` | `seg`) · `KeyValue`
+- **Data:** `DataTable` (sticky header, `num` columns end-aligned, `onRowClick`, loading/error/empty states, `stack` → cards on ≤640px with `data-label`) · `StatusChip kind value` · `Badge` · `Progress` · `ChartCard` + `SERIES`, `axisTick`, `gridProps`, `tooltipProps` (recharts)
+- **Actions/forms:** `Button` (`primary|secondary|ghost|quiet|danger`, `size`, `icon`, `loading`, `to` → Link) · `Field`, `Input`, `Select`, `Textarea`, `DateRange`, `SearchInput`
+- **Feedback/overlay:** `Alert` (`.err` keeps `role=alert`) · `EmptyState` · `Skeleton` · `Spinner` · `Hint` (term glossary) · `Tooltip` · `Avatar` · `Drawer` · `Modal` · `Confirm` · `useToast()` (`ToastProvider` is mounted in `main.tsx`) · `Scope`/`ScopeChip` («الآن» / «للفترة المختارة»)
+
+## القواعد / Rules
+
+1. **لا ألوان ثابتة.** استخدم المتغيرات (`var(--brand)`, `var(--crit-soft)`…) حتى يعمل الوضع الداكن. No hard-coded hex in pages.
+2. **الأحمر للخطر فقط.** `--accent` red is for the active nav bar and critical states, not decoration.
+3. **أرقام الإحصاء في `StatStrip`.** Tiles flex-wrap and grow, so a row never leaves a hole or an orphan card; ~4–7 tiles per strip. Keep tiles compact (label, number, one sub line).
+4. **الجداول في `Card flush`** with `DataTable`; numeric columns `num: true`; use `stack` when the table must read on a phone.
+5. **الحالات بـ`StatusChip`** (one place for label + tone). Do not invent new status colors.
+6. **عنوان الصفحة `PageHeader`** — one per page (tests look for `h1`). Put primary actions in `actions`, secondary ones as `quiet` buttons below.
+7. **الأيقونات** from `lucide-react` (pinned), 16–18px in text, 20px in tiles. lucide 1.x names: `TriangleExclamationPoint`, `CircleCheck`, `CircleX`, `LoaderCircle`, `Building`, `ChartColumn`.
+8. **CSP:** fonts and images from `'self'` only — no Google Fonts, no external CDNs, no `data:` fonts (`assetsInlineLimit: 0` in `vite.config.ts`).
+9. **Keep test hooks:** never drop `data-*` attributes, ids, `h1` text or the class names tests select on when restyling (`grep -n "locator\|waitForSelector" tests/*-web.mjs`).
+
+## تحويل صفحة قديمة / Converting a legacy page
+
+Legacy classes (`.card`, `.panel`, `.kpis`, `.kpi`, `.tile`, `.hero`, `.stats/.stat`, `.filter`, `.fg`, `.pager`, `.drawer`, `.st-*`) are re-mapped onto tokens in `index.css`, so unconverted pages already follow the theme. To convert one:
+
+1. `<h1>` + intro → `PageHeader title subtitle icon actions`.
+2. KPI rows (`.kpis`, `.stats`, `.tiles`) → `StatStrip` of `StatTile` (keep `onClick`/`to`, `active`, existing `data-*`).
+3. `<table>` in `.card` → `Card flush title` + `DataTable` (keep row links and cell classes such as `diff` via `className`).
+4. Filter forms → `form.filter` with `Field`/`Select`/`DateRange`/`SearchInput`; submit button at the end of the row.
+5. Status spans → `StatusChip`; empty text → `EmptyState`; spinners → `Skeleton`/`Spinner`.
+6. Side panels → `Drawer`; confirmations → `Confirm`; success messages → `useToast()` (keep `.okmsg` where a test waits for it).
+7. Check 1440 and 390 widths in light and dark; no horizontal page scroll (`document.documentElement.scrollWidth ≤ 390`).

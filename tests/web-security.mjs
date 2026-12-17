@@ -33,7 +33,7 @@ await page.fill('#code', '000000'); await page.click('button.pri');
 await page.waitForSelector('.err');
 ok(await page.isVisible('.err'), 'wrong code shows an error, no access');
 await page.fill('#code', await nextCode('admin')); await page.click('button.pri');
-await page.waitForSelector('.hero, .dash-head', { timeout: 15000 });
+await page.waitForSelector('.hero, .dash-head, .ds-hero', { timeout: 15000 });
 ok(true, 'correct code opens the dashboard');
 
 const storage = await page.evaluate(() => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }) + document.cookie);
@@ -42,7 +42,7 @@ const cookies = await ctx.cookies();
 const rt = cookies.find(c => c.name === 'fu_rt');
 ok(rt && rt.httpOnly && rt.secure && rt.sameSite === 'Strict', 'refresh cookie: HttpOnly, Secure, SameSite=Strict');
 
-await page.reload(); await page.waitForSelector('.hero, .dash-head', { timeout: 15000 });
+await page.reload(); await page.waitForSelector('.hero, .dash-head, .ds-hero', { timeout: 15000 });
 ok(true, 'page reload keeps the user signed in through the HttpOnly cookie (token re-issued, never stored)');
 
 await page.goto(B + '/trips'); await page.waitForSelector('tbody tr');
@@ -61,7 +61,7 @@ await page.waitForTimeout(800);
 await page.screenshot({ path: `${shots}/web_security.png`, fullPage: true });
 ok(await page.locator('tbody tr').count() > 3, 'security page lists sessions, users and security events');
 
-await page.click('button:has-text("خروج")'); await page.waitForURL(/login/);
+await page.click('.um-btn'); await page.click('button:has-text("خروج")'); await page.waitForURL(/login/);
 const after = await (await page.request.post(B + '/api/auth/refresh', { headers: { 'X-FuelUp-Client': 'web' } })).status();
 ok(after === 401, 'after logout the refresh cookie no longer works');
 

@@ -205,7 +205,7 @@ static bool IsApi(PathString p) => p.StartsWithSegments("/api") || p.StartsWithS
 // The driver app's browser build (Flutter) lives under /driver: it needs WebAssembly, the camera and the location for «تقرير التعبئة».
 static bool IsDriverApp(PathString p) => p.StartsWithSegments("/driver");
 const string DriverCsp = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://fonts.gstatic.com; worker-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
-const string SpaCsp = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+const string SpaCsp = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
 
 // Security headers for every answer: strict for the API, a page policy (same as the nginx setup) for the dashboard.
 app.Use(async (ctx, next) =>
