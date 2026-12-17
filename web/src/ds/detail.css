@@ -1,0 +1,124 @@
+/* Detail pattern (ds/detail.tsx): two columns with a sticky summary, facts, quantity chain, stage timeline, photo gallery, lightbox, «…» menu, collapsible sections. */
+
+.ds-detail { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; align-items: start }
+.ds-detail-a { grid-column: 2; grid-row: 1; position: sticky; top: calc(var(--top-h) + 16px); display: flex; flex-direction: column; gap: 12px; max-height: calc(100vh - var(--top-h) - 32px); overflow-y: auto; scrollbar-width: thin; padding-bottom: 2px }
+.ds-detail-m { grid-column: 1; grid-row: 1; display: flex; flex-direction: column; gap: 16px; min-width: 0 }
+@media (max-width: 1100px) {
+  .ds-detail { grid-template-columns: minmax(0, 1fr) }
+  .ds-detail-a, .ds-detail-m { grid-column: 1; grid-row: auto }
+  .ds-detail-a { position: static; max-height: none; overflow: visible; order: -1 }
+}
+
+/* side panels */
+.ds-apanel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 14px 16px; box-shadow: var(--shadow-sm); display: flex; flex-direction: column; gap: 10px; min-width: 0 }
+.ds-apanel-h { display: flex; justify-content: space-between; align-items: center; gap: 8px }
+.ds-apanel-h h2 { font-size: var(--fs-xs); font-weight: 700; color: var(--ink-3); letter-spacing: .02em }
+.ds-apanel .btn { width: 100% }
+.ds-apanel form { display: flex; flex-direction: column; gap: 8px }
+.ds-apanel textarea { min-height: 60px }
+
+/* facts: label start, value end, one line each */
+.ds-facts { margin: 0; display: flex; flex-direction: column }
+.ds-facts > div { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 6px 0; border-bottom: 1px dashed var(--line); min-width: 0 }
+.ds-facts > div:last-child { border-bottom: 0 }
+.ds-facts dt { color: var(--ink-3); font-size: var(--fs-sm); flex: none }
+.ds-facts dd { margin: 0; font-weight: 600; font-size: var(--fs-sm); text-align: end; min-width: 0; overflow-wrap: anywhere }
+.ds-facts dd .sub { display: block; font-weight: 400 }
+
+/* quantity chain */
+.ds-chain { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 0; border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden }
+.ds-chain li { display: flex; flex-direction: column; gap: 1px; padding: 8px 10px; position: relative; min-width: 0; background: var(--surface) }
+.ds-chain li + li { border-inline-start: 1px solid var(--line) }
+.ds-chain-l { font-size: 11px; color: var(--ink-3); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.ds-chain-v { display: flex; align-items: baseline; gap: 3px; direction: rtl } .ds-chain-v b { font-size: var(--fs-lg) } .ds-chain-v small { font-size: 10.5px; color: var(--ink-3) }
+.ds-chain-s { font-size: 11px; color: var(--ink-3) }
+.ds-chain li.t-ok { background: var(--ok-soft) } .ds-chain li.t-ok b { color: var(--ok) }
+.ds-chain li.t-crit { background: var(--crit-soft) } .ds-chain li.t-crit b { color: var(--crit) }
+.ds-chain li.t-warn { background: var(--warn-soft) } .ds-chain li.t-warn b { color: var(--warn) }
+.ds-apanel .ds-chain { grid-template-columns: 1fr 1fr }
+.ds-apanel .ds-chain li:nth-child(3) { border-inline-start: 0 }
+.ds-apanel .ds-chain li:nth-child(n+3) { border-top: 1px solid var(--line) }
+
+/* stage timeline */
+.ds-tl { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column }
+.ds-tl > li { position: relative; display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 14px; padding-bottom: 22px }
+.ds-tl > li:last-child { padding-bottom: 0 }
+.ds-tl > li:not(:last-child)::before { content: ""; position: absolute; inset-inline-start: 13px; top: 30px; bottom: 2px; width: 2px; background: var(--line) }
+.ds-tl > li.done:not(:last-child)::before { background: color-mix(in srgb, var(--ok) 45%, var(--line)) }
+.ds-tl-mk { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; background: var(--surface); border: 2px solid var(--line-strong); color: var(--ink-3); font-family: var(--f-num); z-index: 1 }
+.ds-tl > li.done .ds-tl-mk { background: var(--ok); border-color: var(--ok); color: #fff }
+.ds-tl-c { min-width: 0; display: flex; flex-direction: column; gap: 10px }
+.ds-tl-h { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-height: 28px }
+.ds-tl-h h3 { font-size: var(--fs-lg); font-weight: 700 }
+.ds-tl-at { color: var(--ink-3); font-size: var(--fs-sm) }
+.ds-tl-b { display: flex; flex-direction: column; gap: 10px }
+
+/* inline facts row (numbers of a stage) */
+.ds-inline-facts { display: flex; flex-wrap: wrap; gap: 6px 22px; padding: 10px 14px; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-md) }
+.ds-inline-facts > div { display: flex; flex-direction: column; min-width: 0 }
+.ds-inline-facts span { font-size: var(--fs-xs); color: var(--ink-3); font-weight: 600 }
+.ds-inline-facts b { font-size: var(--fs-md); font-weight: 700 } .ds-inline-facts b.bad { color: var(--crit) }
+.ds-inline-facts small { font-size: var(--fs-xs); color: var(--ink-3) }
+
+/* photo gallery */
+.ds-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--ph-min, 180px), 1fr)); gap: 12px }
+.ds-photo { margin: 0; display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; min-width: 0; position: relative }
+.ds-photo .frp-img { display: block; width: 100%; aspect-ratio: 4 / 3; padding: 0; border: 0; border-bottom: 1px solid var(--line); background: var(--surface-3); cursor: zoom-in; overflow: hidden; border-radius: 0 }
+.ds-photo .frp-img img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .25s ease }
+.ds-photo button.frp-img:hover img { transform: scale(1.03) }
+.ds-photo .frp-img.empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: var(--ink-3); font-size: var(--fs-xs); cursor: default; text-align: center; padding: 8px }
+.ds-photo .frp-img.missing { background: repeating-linear-gradient(135deg, var(--surface-2) 0 8px, var(--surface) 8px 16px); color: var(--warn); font-weight: 600 }
+.ds-photo figcaption { display: flex; flex-direction: column; gap: 6px; padding: 9px 11px 10px; min-width: 0 }
+.ds-photo-h { display: flex; justify-content: space-between; align-items: center; gap: 6px; min-width: 0 }
+.ds-photo-h b { font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.ds-photo-h .chip { font-size: 10.5px; padding: 0 7px }
+.ds-photo-m { display: flex; flex-wrap: wrap; gap: 3px 10px }
+.ds-photo-a { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 2px }
+.ds-photo-a .btn { min-height: 28px; padding: 2px 8px; font-size: var(--fs-xs) }
+.ds-photo.attn { border-color: color-mix(in srgb, var(--warn) 55%, var(--line)) }
+.ds-photo.crit { border-color: color-mix(in srgb, var(--crit) 55%, var(--line)) }
+
+
+.ds-photo-i { position: relative }
+.ds-photo-t { position: absolute; top: 8px; inset-inline-end: 8px; display: flex; gap: 6px; opacity: .92; transition: opacity .15s }
+.ds-ptool { width: 30px; height: 30px; display: grid; place-items: center; border: 0; border-radius: 8px; background: rgba(10, 13, 40, .62); color: #fff; cursor: pointer; backdrop-filter: blur(4px) }
+.ds-ptool:hover { background: rgba(10, 13, 40, .85) }
+@media (hover: hover) { .ds-photo .ds-photo-t { opacity: 0 } .ds-photo:hover .ds-photo-t, .ds-photo:focus-within .ds-photo-t { opacity: 1 } }
+.ds-photo-m .ds-meta { max-width: 100%; overflow: hidden; text-overflow: ellipsis }
+
+/* lightbox (class kept: «.lightbox», «.lightbox img», «.lightbox-cap .btn») */
+.lightbox { position: fixed; inset: 0; z-index: 90; background: rgba(6, 8, 24, .92); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 56px 72px 24px; cursor: zoom-out; animation: ds-fade .15s ease }
+.lightbox img { max-width: 100%; max-height: calc(100vh - 140px); border-radius: 10px; box-shadow: 0 20px 60px rgba(0, 0, 0, .5); cursor: zoom-out }
+.lightbox-cap { display: flex; align-items: center; gap: 12px; color: #fff; font-size: var(--fs-sm); cursor: default; margin: 0 }
+.lightbox-cap .lb-n { opacity: .7 }
+.lightbox-cap .btn { background: rgba(255, 255, 255, .12); border-color: rgba(255, 255, 255, .25); color: #fff; margin: 0 }
+.lightbox-cap .btn:hover:not(:disabled) { background: rgba(255, 255, 255, .22) }
+.lb-x, .lb-nav { position: absolute; border: 0; background: rgba(255, 255, 255, .12); color: #fff; border-radius: 50%; display: grid; place-items: center; cursor: pointer }
+.lb-x { top: 14px; inset-inline-end: 14px; width: 40px; height: 40px }
+.lb-nav { top: 50%; transform: translateY(-50%); width: 48px; height: 48px }
+.lb-nav.prev { inset-inline-start: 14px } .lb-nav.next { inset-inline-end: 14px }
+.lb-x:hover, .lb-nav:hover { background: rgba(255, 255, 255, .24) }
+@media (max-width: 640px) { .lightbox { padding: 56px 8px 16px } .lb-nav { width: 40px; height: 40px } }
+
+/* «…» menu */
+.ds-amenu { position: relative }
+.ds-amenu-l { min-width: 220px; padding: 6px; display: flex; flex-direction: column }
+.ds-amenu-i { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 0; background: none; border-radius: var(--r-sm); color: var(--ink); text-decoration: none; font-size: var(--fs-sm); font-weight: 500; cursor: pointer; text-align: start; white-space: nowrap }
+.ds-amenu-i > svg { color: var(--ink-3) }
+.ds-amenu-i:hover, .ds-amenu-i.on { background: var(--surface-2) }
+.ds-amenu-i.danger, .ds-amenu-i.danger > svg { color: var(--crit) }
+
+/* collapsible section */
+.ds-coll > summary { display: flex; align-items: center; gap: 8px; padding: 13px 18px; cursor: pointer; list-style: none; color: var(--ink-2) }
+.ds-coll > summary::-webkit-details-marker { display: none }
+.ds-coll > summary h2 { font-size: var(--fs-md); font-weight: 700; color: var(--ink) }
+.ds-coll > summary > svg:first-child { color: var(--ink-3) }
+.ds-coll-c { margin-inline-start: auto; color: var(--ink-3); transition: transform .15s }
+.ds-coll[open] .ds-coll-c { transform: rotate(180deg) }
+.ds-coll[open] > summary { border-bottom: 1px solid var(--line) }
+.ds-coll:hover > summary { background: var(--surface-2); border-radius: var(--r-lg) }
+.ds-coll[open]:hover > summary { border-radius: var(--r-lg) var(--r-lg) 0 0 }
+
+/* section heading inside the main column */
+.ds-sec { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px }
+.ds-sec h2 { font-size: var(--fs-lg); display: flex; align-items: center; gap: 8px } .ds-sec h2 > svg { color: var(--ink-3) }

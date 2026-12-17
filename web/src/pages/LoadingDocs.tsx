@@ -1,15 +1,20 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { useState, type FormEvent, type ReactNode } from "react"
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, useNavigate, useParams } from 'react-router-dom'
-import { Camera, CircleCheck, Clock, Download, FileImage, FileSpreadsheet, FileText, History, ListFilter, MapPin, RefreshCw, Search, Send, TriangleExclamationPoint, Truck, X, Fuel, Droplets, Paperclip } from 'lucide-react'
-import { api, blobUrl, can, download, fmt, ksa, post } from '../api'
+import { Link, useParams } from 'react-router-dom'
+import { Camera, CloudUpload, Download, ExternalLink, FileImage, FileSpreadsheet, FileText, History, MapPin, MapPinOff, RefreshCw, Send, TriangleExclamationPoint, Truck, UserRound } from 'lucide-react'
+import { api, can, download, fmt, ksa, post } from '../api'
 import { useMe } from '../App'
-import { useAction } from '../ui'
-import { Alert, Badge, Button, Card, DataTable, EmptyState, Field, KeyValue, PageHeader, SearchInput, Skeleton, StatStrip, StatTile, type Column, type Tone } from '../ds'
+import { useAction, useBlobs } from '../ui'
+import {
+  ActionMenu, Alert, AsidePanel, Badge, Button, CellText, Collapsible, DataTable, DateCell, DateFilter, DetailLayout, Drawer, EmptyState, FactList, Field, ListCard, Meta, Modal,
+  PageHeader, Pager, PersonCell, PhotoGallery, PhotoProgress, PhotoTile, PhotoTool, QtyChain, SearchInput, Skeleton, StatusCell, StatusTabs, Toolbar, shortDate, fullDate, useDebounced, useLightbox, useToast,
+  type Column, type LightboxItem, type Tone,
+} from '../ds'
 
 // «توثيق التعبئة»: the four mandatory tank photos of every operation (start of filling, after filling, before unloading, after unloading)
 // and the loading document, in one record linked to the order and the trip; «مكتمل» once the four have arrived.
 // Viewing and downloading photos: Fill reports «View». «طلب إعادة التصوير»: Fill reports «Edit». Excel: Export, as in the other reports.
+// The list is one block (status tabs with counts + one toolbar + table); a row opens a preview drawer with the photos, the record opens from there.
 
 type DocStatus = 'Incomplete' | 'Complete' | 'NeedsReview' | 'NotStarted'
 type Source = 'Aramco' | 'Station' | 'MaysanYard'
@@ -31,8 +36,6 @@ interface DetailResp {
 }
 
 const statusTone: Record<DocStatus, Tone> = { Incomplete: 'warn', Complete: 'ok', NeedsReview: 'crit', NotStarted: 'neutral' }
-const sourceTone: Record<Source, Tone> = { Aramco: 'info', Station: 'ok', MaysanYard: 'brand' }
-const statusOptions: [DocStatus, string][] = [['Incomplete', 'غير مكتمل (صور مطلوبة)'], ['Complete', 'مكتمل'], ['NeedsReview', 'يحتاج مراجعة']]
 const sourceOptions: [Source, string][] = [['Aramco', 'أرامكو'], ['Station', 'محطة'], ['MaysanYard', 'حوش ميسان']]
 const docFrom = { driver: 'أدخله السائق', loading: 'من سجل التحميل', sourceRef: 'رقم أمر التحميل' }
 
@@ -42,31 +45,11 @@ function lateText(min?: number) {
   const d = Math.floor(min / 1440), h = Math.floor((min % 1440) / 60), m = min % 60
   return 'وصلت بعد ' + [d && `${d} يوم`, h && `${h} ساعة`, m && `${m} دقيقة`].filter(Boolean).join(' و')
 }
-const where = (p: { lat?: number; lng?: number; locationNote?: string }) => p.lat != null && p.lng != null
-  ? <a className="num ld-where" href={`https://maps.google.com/?q=${p.lat},${p.lng}`} target="_blank" rel="noreferrer noopener"><MapPin size={13} aria-hidden />{p.lat.toFixed(5)}, {p.lng.toFixed(5)}</a>
-  : <span className="diff ld-where"><MapPin size={13} aria-hidden />بدون موقع{p.locationNote ? ` — ${p.locationNote}` : ''}</span>
-
-/** A protected photo loaded with the viewer's own session (the server checks Fill reports «View»). */
-function useBlob(id?: string) {
-  const [url, setUrl] = useState<string | null>(null)
-  useEffect(() => {
-    if (!id) { setUrl(null); return }
-    let u: string | null = null, live = true
-    blobUrl(`/api/attachments/${id}`).then(x => { u = x; if (live) setUrl(x); else URL.revokeObjectURL(x) }).catch(() => setUrl(null))
-    return () => { live = false; if (u) URL.revokeObjectURL(u) }
-  }, [id])
-  return url
-}
-
-function Mini({ p, label }: { p?: PhotoInfo; label: string }) {
-  const url = useBlob(p?.id)
-  return (
-    <span className={`ld-mini ${p ? '' : 'none'}`} title={label}>
-      {p ? (url ? <img src={url} alt={label} /> : <i>…</i>) : <i>—</i>}
-      <small>{label}</small>
-    </span>
-  )
-}
+/** GPS of a photo: a map link, or «بدون موقع» with the phone's note. */
+const where = (p: { lat?: number; lng?: number; locationNote?: string }, short = false) => p.lat != null && p.lng != null
+  ? <a className="ds-meta num ld-where" href={`https://maps.google.com/?q=${p.lat},${p.lng}`} target="_blank" rel="noreferrer noopener" title="فتح الموقع على الخريطة"><MapPin size={13} aria-hidden />{p.lat.toFixed(5)}, {p.lng.toFixed(5)}</a>
+  : <Meta icon={MapPinOff} tone="crit" title={p.locationNote}>بدون موقع{p.locationNote && !short ? ` — ${p.locationNote}` : ''}</Meta>
+const reasonsOf = (r: Row) => [...(r.missing.length ? [`مطلوبة: ${r.missing.join('، ')}`] : []), ...r.reasons]
 
 export default function LoadingDocs() {
   const { id } = useParams()
@@ -75,224 +58,267 @@ export default function LoadingDocs() {
 
 function LoadingList() {
   const { data: me } = useMe()
-  const nav = useNavigate()
   const act = useAction()
-  const [f, setF] = useState({ q: '', from: '', to: '', source: '', status: '' })
+  const [status, setStatus] = useState('')
+  const [q, setQ] = useState('')
+  const [range, setRange] = useState({ from: '', to: '' })
+  const [source, setSource] = useState('')
   const [page, setPage] = useState(1)
+  const [preview, setPreview] = useState<Row | null>(null)
+  const dq = useDebounced(q.trim(), 300)
+  const f = { q: dq, from: range.from, to: range.to, source, status }
   const qs = new URLSearchParams(Object.entries({ ...f, page: String(page) }).filter(([, v]) => v)).toString()
-  const list = useQuery({ queryKey: ['loading-docs', qs], queryFn: () => api<ListResp>(`/api/fill-reports/loading?${qs}`) })
+  const list = useQuery({ queryKey: ['loading-docs', qs], queryFn: () => api<ListResp>(`/api/fill-reports/loading?${qs}`), placeholderData: p => p })
   const t = list.data?.totals
-  const pages = list.data ? Math.max(1, Math.ceil(list.data.total / list.data.size)) : 1
-
-  function search(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault()
-    const d = new FormData(e.currentTarget)
-    const g = (k: string) => String(d.get(k) ?? '')
-    setF({ q: g('q').trim(), from: g('from'), to: g('to'), source: g('source'), status: g('status') }); setPage(1)
-  }
-  const pick = (status: string) => { setF({ ...f, status }); setPage(1) }
   const xlsxQs = new URLSearchParams(Object.entries(f).filter(([, v]) => v)).toString()
+  const reset = <T,>(set: (v: T) => void) => (v: T) => { set(v); setPage(1) }
+
   const cols: Column<Row>[] = [
-    { key: 'at', header: 'أول صورة', render: r => <span className="num">{ksa(r.firstPhotoAt)}</span> },
-    { key: 'ord', header: 'الطلب / الرحلة', sm: 'lead', render: r => <span className="num"><b>{r.orderNo ?? '—'}</b><div className="sub">{r.tripNo}</div></span> },
-    { key: 'drv', header: 'السائق / الشاحنة', render: r => <>{r.driverName}<div className="sub num">{r.plate}</div></> },
-    { key: 'src', header: 'مصدر التحميل', wrap: true, render: r => <><Badge tone={sourceTone[r.source]}>{r.sourceLabel}</Badge><div className="sub">{r.facility}{r.city && ` — ${r.city}`}</div></> },
-    { key: 'ph', header: 'الصور الأربع', render: r => <span className="ld-pair">{r.stages.map(x => <Mini key={x.kind} p={x.photo} label={`${x.order}. ${x.stage}`} />)}</span> },
-    { key: 'qty', header: 'الوقود (لتر)', num: true, render: r => <>{r.product}<div className="sub">المطلوب {fmt(r.qtyRequested)}</div><div className="sub">المحمّل <b>{fmt(r.loadedQty)}</b></div></> },
-    { key: 'doc', header: 'سند التحميل', render: r => <span className="num">{r.loadingDocNo ?? '—'}{r.loadingDoc && <div className="sub ld-clip"><Paperclip size={12} aria-hidden />صورة السند</div>}</span> },
-    { key: 'st', header: 'حالة التوثيق', wrap: true, render: r => <><Badge tone={statusTone[r.status]} dot>{r.statusLabel}</Badge>
-      {r.missing.length > 0 && <div className="sub">مطلوبة: {r.missing.join('، ')}</div>}
-      {r.reasons.length > 0 && <ul className="ld-reasons">{r.reasons.map((x, i) => <li key={i}>{x}</li>)}</ul>}</> },
+    { key: 'ord', header: 'الطلب / الرحلة', sm: 'lead', render: r => <CellText main={r.orderNo ?? r.tripNo} sub={r.orderNo ? r.tripNo : 'بدون طلب عميل'} mainNum subNum={!!r.orderNo} strong /> },
+    { key: 'at', header: 'أول صورة', render: r => <DateCell iso={r.firstPhotoAt} /> },
+    { key: 'drv', header: 'السائق / الشاحنة', render: r => <PersonCell name={r.driverName} sub={r.plate} /> },
+    { key: 'src', header: 'مصدر التحميل', sm: 'hide', render: r => <CellText main={r.sourceLabel} sub={`${r.facility}${r.city ? ` — ${r.city}` : ''}`} /> },
+    { key: 'qty', header: 'المحمّل (لتر)', num: true, render: r => <CellText main={<b>{fmt(r.loadedQty)}</b>} sub={<>{r.product} · المطلوب <span className="num">{fmt(r.qtyRequested)}</span></>} mainNum /> },
+    { key: 'doc', header: 'سند التحميل', sm: 'hide', render: r => <CellText main={r.loadingDocNo ?? '—'} mainNum sub={r.loadingDoc ? 'صورة السند مرفقة' : undefined} /> },
+    { key: 'ph', header: 'الصور', render: r => <PhotoProgress slots={r.stages.map(x => ({ key: x.kind, label: x.stage, done: !!x.photo }))} /> },
+    { key: 'st', header: 'حالة التوثيق', sm: 'full', render: r => <StatusCell chip={<Badge tone={statusTone[r.status]} dot>{r.statusLabel}</Badge>} reasons={reasonsOf(r)} tone={r.status === 'NeedsReview' ? 'crit' : 'muted'} /> },
   ]
 
   return (
     <>
-      <PageHeader title="توثيق التعبئة" icon={Camera} subtitle="الصور الأربع الإلزامية لكل عملية وسند التحميل في سجل واحد مرتبط بالطلب والرحلة."
-        actions={can(me, 'Export', 'Edit') && <Button icon={FileSpreadsheet} onClick={() => act.run(() => download(`/api/fill-reports/loading?format=xlsx&${xlsxQs}`, 'توثيق-التعبئة.xlsx'), 'نُزّل ملف Excel.')}>تصدير Excel</Button>} />
+      <PageHeader title="توثيق التعبئة" icon={Camera} subtitle="الصور الأربع الإلزامية وسند التحميل لكل عملية، مرتبطة بالطلب والرحلة."
+        actions={can(me, 'Export', 'Edit') && <Button variant="quiet" icon={FileSpreadsheet} onClick={() => act.run(() => download(`/api/fill-reports/loading?format=xlsx&${xlsxQs}`, 'توثيق-التعبئة.xlsx'), 'نُزّل ملف Excel.')}>تصدير Excel</Button>} />
       {act.banner}
-      <StatStrip min={200} label="الإجماليات (اضغط للتصفية)" className="ld-stats">
-        <StatTile className="stat" icon={Droplets} label="كل عمليات التعبئة" value={<span data-total="all">{fmt(t?.all)}</span>} active={f.status === ''} onClick={() => pick('')} />
-        <StatTile className="stat warn" tone="warn" icon={Clock} label="غير مكتملة (صور ما زالت مطلوبة)" value={<span data-total="awaiting">{fmt(t?.incomplete)}</span>} active={f.status === 'Incomplete'} onClick={() => pick('Incomplete')} />
-        <StatTile className="stat crit" tone="crit" icon={TriangleExclamationPoint} label="يحتاج مراجعة" value={<span data-total="review">{fmt(t?.needsReview)}</span>} active={f.status === 'NeedsReview'} onClick={() => pick('NeedsReview')} />
-        <StatTile className="stat ok" tone="ok" icon={CircleCheck} label="مكتملة" value={fmt(t?.complete)} active={f.status === 'Complete'} onClick={() => pick('Complete')} />
-      </StatStrip>
-
-      <form className="filter ord-filter ld-filter" onSubmit={search} key={JSON.stringify(f)} role="search">
-        <label className="ord-q"><span className="sr">بحث: اللوحة، السائق، رقم الطلب أو الرحلة</span><SearchInput name="q" defaultValue={f.q} maxLength={60} placeholder="ابحث باللوحة أو السائق أو رقم الطلب أو الرحلة" /></label>
-        <Field label="من تاريخ (أول صورة)"><input name="from" type="date" defaultValue={f.from} /></Field>
-        <Field label="إلى تاريخ"><input name="to" type="date" defaultValue={f.to} /></Field>
-        <Field label="مصدر التحميل"><select name="source" defaultValue={f.source}><option value="">الكل</option>{sourceOptions.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
-        <Field label="حالة التوثيق"><select name="status" defaultValue={f.status}><option value="">الكل</option>{statusOptions.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
-        <div className="ord-go"><Button type="submit" variant="primary" icon={Search}>بحث</Button>
-          {Object.values(f).some(Boolean) && <Button variant="quiet" icon={X} onClick={() => { setF({ q: '', from: '', to: '', source: '', status: '' }); setPage(1) }}>مسح</Button>}</div>
-      </form>
-
-      <Card flush title="العمليات" icon={ListFilter} actions={<span className="sub"><b className="num">{list.data?.total ?? 0}</b> عملية</span>}>
+      <ListCard className="ld-list"
+        tabs={<StatusTabs label="حالة التوثيق (اضغط للتصفية)" value={status} onChange={reset(setStatus)} items={[
+          { key: '', label: 'الكل', count: <span data-total="all">{fmt(t?.all)}</span>, className: 'stat' },
+          { key: 'NeedsReview', label: 'يحتاج مراجعة', count: <span data-total="review">{fmt(t?.needsReview)}</span>, tone: t?.needsReview ? 'crit' : undefined, className: 'stat crit' },
+          { key: 'Incomplete', label: 'غير مكتملة', count: <span data-total="awaiting">{fmt(t?.incomplete)}</span>, tone: t?.incomplete ? 'warn' : undefined, className: 'stat warn', title: 'صور ما زالت مطلوبة من السائق' },
+          { key: 'Complete', label: 'مكتملة', count: fmt(t?.complete), className: 'stat ok' },
+        ]} />}
+        toolbar={<Toolbar className="ld-filter" onSubmit={() => setPage(1)} end={<span className="sub"><b className="num">{fmt(list.data?.total ?? 0)}</b> عملية</span>}>
+          <SearchInput name="q" value={q} onChange={e => { setQ(e.target.value); setPage(1) }} maxLength={60} placeholder="ابحث باللوحة أو السائق أو رقم الطلب أو الرحلة" aria-label="بحث: اللوحة، السائق، رقم الطلب أو الرحلة" />
+          <DateFilter from={range.from} to={range.to} onChange={reset(setRange)} />
+          <select name="source" aria-label="مصدر التحميل" value={source} data-empty={source ? undefined : ''} onChange={e => reset(setSource)(e.target.value)}>
+            <option value="">كل المصادر</option>{sourceOptions.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+        </Toolbar>}
+        footer={list.data && list.data.total > 0 && <Pager page={page} size={list.data.size} total={list.data.total} onPage={setPage} unit="عملية" />}>
         <DataTable className="ld-table" columns={cols} rows={list.data?.items} loading={list.isLoading} error={list.error} rowKey={r => r.id}
-          onRowClick={r => nav(`/loading-docs/${r.id}`)} rowClass={r => r.status === 'NeedsReview' ? 'flag' : undefined} rowAttrs={r => ({ 'data-id': r.id })}
+          onRowClick={r => setPreview(r)} rowClass={r => r.status === 'NeedsReview' ? 'flag' : r.status === 'Incomplete' ? 'warnrow' : undefined} rowAttrs={r => ({ 'data-id': r.id })}
           empty={<EmptyState icon={Camera} title="لا توجد عمليات تعبئة مطابقة." text="تظهر العملية هنا بمجرد وصول أول صورة تعبئة من تطبيق السائق." />} />
-        {pages > 1 && <div className="ld-pager">
-          <Button size="sm" disabled={page <= 1} onClick={() => setPage(page - 1)}>السابق</Button><span className="num">{page} / {pages}</span>
-          <Button size="sm" disabled={page >= pages} onClick={() => setPage(page + 1)}>التالي</Button></div>}
-      </Card>
+      </ListCard>
+      {preview && <Preview r={preview} onClose={() => setPreview(null)} />}
     </>
   )
 }
 
-function PhotoCard({ slot, rec, canRetake, onZoom, children, title }: { slot: Slot; rec: Row; canRetake: boolean; onZoom: (url: string, label: string, id: string) => void; children?: ReactNode; title?: string }) {
-  const cur = slot.versions[slot.versions.length - 1]
-  const url = useBlob(cur?.id)
-  const act = useAction()
-  const qc = useQueryClient()
-  const [asking, setAsking] = useState(false)
-  function ask(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault()
-    const note = String(new FormData(e.currentTarget).get('note') ?? '').trim()
-    act.run(async () => { await post(`/api/fill-reports/${rec.id}/retakes`, { kind: slot.kind, note }); setAsking(false); await qc.invalidateQueries({ queryKey: ['loading-doc', rec.id] }); qc.invalidateQueries({ queryKey: ['loading-docs'] }) },
-      'أُرسل طلب إعادة التصوير إلى السائق.')
-  }
+/** Row preview: the four photos large enough to judge, the reasons and the key facts; the full record one click away. */
+function Preview({ r, onClose }: { r: Row; onClose: () => void }) {
+  const urls = useBlobs(r.stages.map(x => x.photo?.id))
+  const shots = r.stages.filter(x => x.photo)
+  const lb = useLightbox(shots.map(x => ({ src: urls[x.photo!.id] ?? '', label: `${x.order}. ${x.stage}` })))
   return (
-    <figure className={`ld-photo ${slot.openRetake ? 'retake' : ''} ${cur ? 'has' : 'none'}`} data-kind={slot.kind}>
-      <figcaption className="ld-photo-h"><b>{title ?? slot.label}</b>{cur ? (slot.versions.length > 1 ? <Badge tone="info">النسخة {slot.versions.length}</Badge> : <Badge tone="ok" icon={CircleCheck}>وصلت</Badge>) : <Badge tone={slot.kind === 'loading-doc' ? 'neutral' : 'warn'}>{slot.kind === 'loading-doc' ? 'اختياري' : 'مطلوبة'}</Badge>}</figcaption>
-      {cur ? (url ? <button className="frp-img" onClick={() => onZoom(url, slot.label, cur.id)} aria-label={`تكبير صورة ${slot.label}`}><img src={url} alt={slot.label} /></button> : <div className="frp-img empty"><Skeleton h={140} /></div>)
-        : <div className="frp-img empty missing"><FileImage size={22} aria-hidden />{slot.kind === 'loading-doc' ? 'لم يُرفق (اختياري)' : 'مطلوبة — لم تصل بعد'}</div>}
-      {cur && <div className="ld-meta">
-        <div><span className="sub">وقت الالتقاط (السعودية)</span> <b className="num">{ksa(cur.capturedAt ?? cur.uploadedAt)}</b></div>
-        <div><span className="sub">وصلت إلى النظام</span> <span className="num">{ksa(cur.uploadedAt)}</span>{cur.lateMinutes != null && <Badge tone="warn" className="ld-late">{lateText(cur.lateMinutes)}</Badge>}</div>
-        <div>{where(cur)}</div>
-        {cur.fromGallery && <Badge tone="crit">وقت الالتقاط أقدم من 48 ساعة عند الرفع أو غير مرسل</Badge>}
-        {cur.by && <div className="sub">بواسطة {cur.by}</div>}
-      </div>}
-      {children}
-      {slot.openRetake && <div className="ld-open"><RefreshCw size={14} aria-hidden /> طلب إعادة تصوير مفتوح: {slot.openRetake.note}<div className="sub">{slot.openRetake.by} · {ksa(slot.openRetake.requestedAt)}</div></div>}
-      {act.banner}
-      {(cur || (canRetake && !slot.openRetake)) && <div className="ld-btns">
-        {cur && <Button size="sm" icon={Download} onClick={() => act.run(() => download(`/api/attachments/${cur.id}`, `${rec.tripNo}-${slot.kind}-v${cur.version}.jpg`), 'نُزّلت الصورة.')}>تنزيل</Button>}
-        {canRetake && cur && !slot.openRetake && !asking && <Button size="sm" variant="ghost" icon={RefreshCw} onClick={() => setAsking(true)}>طلب إعادة التصوير</Button>}
-      </div>}
-      {asking && <form className="ld-ask" onSubmit={ask}>
-        <Field label="ملاحظة للسائق (مطلوبة)"><textarea name="note" required minLength={3} maxLength={500} rows={2} placeholder="مثال: الصورة مظلمة ولا يظهر مستوى الوقود" /></Field>
-        <div className="row" style={{ gap: 6 }}><Button type="submit" size="sm" variant="primary" icon={Send} disabled={act.busy}>إرسال الطلب</Button><Button size="sm" variant="quiet" onClick={() => setAsking(false)}>إلغاء</Button></div>
-      </form>}
-    </figure>
+    <Drawer open onClose={onClose} width={620} className="ld-preview" title={<span className="num">{r.orderNo ?? r.tripNo}</span>}
+      footer={<><Button variant="primary" icon={ExternalLink} to={`/loading-docs/${r.id}`}>فتح سجل التوثيق</Button><Button icon={FileText} to={`/fill-reports/${r.id}`}>تقرير التعبئة {r.no}</Button></>}>
+      <div className="ld-pv-h">
+        <Badge tone={statusTone[r.status]} dot>{r.statusLabel}</Badge>
+        <PhotoProgress slots={r.stages.map(x => ({ key: x.kind, label: x.stage, done: !!x.photo }))} />
+        <span className="sub">الرحلة <span className="num">{r.tripNo}</span> · {r.driverName} · <span className="num">{r.plate}</span></span>
+      </div>
+      {reasonsOf(r).length > 0 && <Alert tone={r.status === 'NeedsReview' ? 'crit' : 'warn'}><ul className="ld-reasons">{reasonsOf(r).map((x, i) => <li key={i}>{x}</li>)}</ul></Alert>}
+      <PhotoGallery min={240}>
+        {r.stages.map(x => {
+          const i = shots.indexOf(x)
+          return <PhotoTile key={x.kind} label={`${x.order}. ${x.stage}`} missing={!x.photo} missingText="لم تصل بعد" src={x.photo ? urls[x.photo.id] : undefined} onOpen={() => lb.open(i)}
+            meta={x.photo && <><Meta icon={Camera} title={fullDate(x.photo.capturedAt ?? x.photo.uploadedAt)}>{shortDate(x.photo.capturedAt ?? x.photo.uploadedAt)}</Meta>{x.photo.lat == null && <Meta icon={MapPinOff} tone="crit">بدون موقع</Meta>}{x.photo.lateMinutes != null && <Meta icon={CloudUpload} tone="warn">{lateText(x.photo.lateMinutes)}</Meta>}</>} />
+        })}
+      </PhotoGallery>
+      <FactList items={[
+        { k: 'مصدر التحميل', v: <>{r.sourceLabel} — {r.facility}{r.city && ` — ${r.city}`}</> },
+        { k: 'المطلوب / المحمّل', v: <span className="num">{fmt(r.qtyRequested)} / {fmt(r.loadedQty)} لتر</span> },
+        { k: r.loadingDocLabel, v: <span className="num">{r.loadingDocNo ?? '—'}</span> },
+        { k: 'أول صورة', v: <span className="num">{ksa(r.firstPhotoAt)}</span> },
+      ]} />
+      {lb.el}
+    </Drawer>
   )
 }
 
-function VersionThumb({ v, label, onZoom }: { v: Version; label: string; onZoom: (url: string, label: string, id: string) => void }) {
-  const url = useBlob(v.id)
-  return url ? <button className="ld-vthumb" onClick={() => onZoom(url, `${label} — النسخة ${v.version}`, v.id)}><img src={url} alt={`${label} النسخة ${v.version}`} /></button> : <span className="ld-vthumb" />
+/** One photo slot of the record: the current version, its capture facts in one compact row, download and «طلب إعادة التصوير» (a small dialog). */
+function PhotoCard({ slot, rec, src, canRetake, onOpen, title, extra }: { slot: Slot; rec: Row; src?: string; canRetake: boolean; onOpen: () => void; title?: string; extra?: ReactNode }) {
+  const cur = slot.versions[slot.versions.length - 1]
+  const qc = useQueryClient()
+  const toast = useToast()
+  const [asking, setAsking] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const optional = slot.kind === 'loading-doc'
+  async function ask(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    const note = String(new FormData(e.currentTarget).get('note') ?? '').trim()
+    setBusy(true); setErr(null)
+    try {
+      await post(`/api/fill-reports/${rec.id}/retakes`, { kind: slot.kind, note })
+      setAsking(false); toast({ tone: 'ok', text: 'أُرسل طلب إعادة التصوير إلى السائق.' })
+      await qc.invalidateQueries({ queryKey: ['loading-doc', rec.id] }); qc.invalidateQueries({ queryKey: ['loading-docs'] })
+    } catch (x) { setErr((x as Error).message) } finally { setBusy(false) }
+  }
+  const at = cur ? cur.capturedAt ?? cur.uploadedAt : undefined
+  return (
+    <PhotoTile data-kind={slot.kind} className={`ld-photo ${slot.openRetake ? 'retake attn' : ''} ${cur?.fromGallery || (cur && cur.lat == null) ? 'crit' : ''}`.trim()}
+      label={title ?? slot.label} src={src} onOpen={onOpen} missing={!cur} missingText={optional ? 'لم يُرفق (اختياري)' : 'مطلوبة — لم تصل بعد'}
+      badge={cur ? (slot.versions.length > 1 ? <Badge tone="info">النسخة {slot.versions.length}</Badge> : null) : <Badge tone={optional ? 'neutral' : 'warn'}>{optional ? 'اختياري' : 'مطلوبة'}</Badge>}
+      meta={cur && <>
+        <Meta icon={Camera} title={fullDate(at)}><span className="sr">وقت الالتقاط (السعودية)</span><span className="num">{shortDate(at)}</span></Meta>
+        {where(cur, true)}
+        {cur.lateMinutes != null ? <Meta icon={CloudUpload} tone="warn" title={`وصلت إلى النظام ${ksa(cur.uploadedAt)}`}>{lateText(cur.lateMinutes)}</Meta>
+          : <Meta icon={CloudUpload} title={`وصلت إلى النظام ${ksa(cur.uploadedAt)}`}>وصلت فورًا</Meta>}
+        {cur.by && <Meta icon={UserRound}>{cur.by}</Meta>}
+        {cur.fromGallery && <Meta icon={TriangleExclamationPoint} tone="crit" title="وقت الالتقاط أقدم من 48 ساعة عند الرفع أو غير مرسل">وقت الالتقاط غير موثوق</Meta>}
+      </>}
+      tools={cur && <>
+        <PhotoTool icon={Download} label="تنزيل" onClick={() => download(`/api/attachments/${cur.id}`, `${rec.tripNo}-${slot.kind}-v${cur.version}.jpg`).catch(x => toast({ tone: 'crit', text: (x as Error).message }))} />
+        {canRetake && !slot.openRetake && <PhotoTool icon={RefreshCw} label="طلب إعادة التصوير" onClick={() => setAsking(true)} />}
+      </>}>
+      {extra}
+      {slot.openRetake && <div className="ld-open"><RefreshCw size={13} aria-hidden /><div><b>طلب إعادة تصوير مفتوح:</b> {slot.openRetake.note}<div className="sub">{slot.openRetake.by} · <span className="num">{ksa(slot.openRetake.requestedAt)}</span></div></div></div>}
+      <Modal open={asking} onClose={() => setAsking(false)} title={`طلب إعادة تصوير: ${slot.label}`} width={440}>
+        <form className="ld-ask" onSubmit={ask}>
+          <Field label="ملاحظة للسائق (مطلوبة)" hint="يصل إشعار للسائق وتُفتح هذه الخانة وحدها للتصوير من جديد."><textarea name="note" required minLength={3} maxLength={500} rows={3} placeholder="مثال: الصورة مظلمة ولا يظهر مستوى الوقود" /></Field>
+          {err && <div className="err" role="alert">{err}</div>}
+          <div className="row" style={{ gap: 8 }}><Button type="submit" variant="primary" icon={Send} loading={busy}>إرسال الطلب</Button><Button variant="quiet" onClick={() => setAsking(false)}>إلغاء</Button></div>
+        </form>
+      </Modal>
+    </PhotoTile>
+  )
+}
+
+function VersionThumb({ src, label, onOpen }: { src?: string; label: string; onOpen: () => void }) {
+  return src ? <button className="ld-vthumb" onClick={onOpen} aria-label={`تكبير ${label}`}><img src={src} alt={label} /></button> : <span className="ld-vthumb" />
 }
 
 function LoadingRecord({ id }: { id: string }) {
   const { data: me } = useMe()
   const q = useQuery({ queryKey: ['loading-doc', id], queryFn: () => api<DetailResp>(`/api/fill-reports/${id}/loading`) })
-  const [zoom, setZoom] = useState<{ url: string; label: string; id: string } | null>(null)
   const act = useAction()
   const qc = useQueryClient()
-  if (q.error) return <><PageHeader crumbs={[{ label: 'توثيق التعبئة', to: '/loading-docs' }]} title="سجل التوثيق" icon={Camera} /><div className="err" role="alert">{(q.error as Error).message}</div></>
+  const [askOther, setAskOther] = useState(false)
   const d = q.data
+  const allVersions = d ? d.slots.flatMap(s => s.versions.map(v => ({ s, v }))) : []
+  const urls = useBlobs(allVersions.map(x => x.v.id))
+  // lightbox: current photos first (in slot order), then older versions
+  const cur = d ? d.slots.map(s => ({ s, v: s.versions[s.versions.length - 1] })).filter(x => x.v) : []
+  const old = allVersions.filter(x => !x.v.current && x.s.versions[x.s.versions.length - 1] !== x.v)
+  const lbList = [...cur, ...old]
+  const items: LightboxItem[] = lbList.map(x => ({ src: urls[x.v.id] ?? '', label: x.v === x.s.versions[x.s.versions.length - 1] ? x.s.label : `${x.s.label} — النسخة ${x.v.version}`,
+    onDownload: () => { download(`/api/attachments/${x.v.id}`, `${d?.record.tripNo}-${x.v.id.slice(0, 8)}.jpg`) } }))
+  const lb = useLightbox(items)
+  const openV = (vid: string) => lb.open(Math.max(0, lbList.findIndex(x => x.v.id === vid)))
+
+  if (q.error) return <><PageHeader crumbs={[{ label: 'توثيق التعبئة', to: '/loading-docs' }]} title="سجل التوثيق" icon={Camera} /><div className="err" role="alert">{(q.error as Error).message}</div></>
   if (!d) return <div className="ds-stack"><Skeleton w={240} h={28} /><Skeleton lines={6} h={18} gap={14} /></div>
   const r = d.record
   const slot = (k: string) => d.slots.find(s => s.kind === k)!
-  const onZoom = (url: string, label: string, pid: string) => setZoom({ url, label, id: pid })
   const history = d.slots.filter(s => s.versions.length > 1 || d.retakeRequests.some(x => x.kind === s.kind))
   const got = 4 - r.missing.length
+  const openRetakes = d.retakeRequests.filter(x => !x.resolvedAt).length
 
-  function askOther(e: FormEvent<HTMLFormElement>) {
+  function sendOther(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const f = new FormData(e.currentTarget)
-    const form = e.currentTarget
-    act.run(async () => { await post(`/api/fill-reports/${id}/retakes`, { kind: f.get('kind'), note: String(f.get('note') ?? '').trim() }); form.reset(); await qc.invalidateQueries({ queryKey: ['loading-doc', id] }) }, 'أُرسل طلب إعادة التصوير إلى السائق.')
+    act.run(async () => { await post(`/api/fill-reports/${id}/retakes`, { kind: f.get('kind'), note: String(f.get('note') ?? '').trim() }); setAskOther(false); await qc.invalidateQueries({ queryKey: ['loading-doc', id] }) }, 'أُرسل طلب إعادة التصوير إلى السائق.')
   }
   const orderEl = r.orderNo && r.orderId ? (can(me, 'Ops') ? <Link className="num" to={`/orders/${r.orderId}`}>{r.orderNo}</Link> : <span className="num">{r.orderNo}</span>) : '—'
+  const loadingDocSlot = slot('loading-doc')
+
+  const aside = <>
+    <AsidePanel title="حالة التوثيق" className="ld-a-status">
+      <div className="ld-a-st"><Badge tone={statusTone[r.status]} dot>{r.statusLabel}</Badge><PhotoProgress slots={r.stages.map(x => ({ key: x.kind, label: x.stage, done: !!x.photo }))} /></div>
+      <div className="sub">{got === 4 ? 'وصلت الصور الأربع الإلزامية.' : <>وصلت <b className="num">{got}</b> من 4 — ما زالت مطلوبة من السائق: <b>{r.missing.join('، ')}</b></>}</div>
+      {openRetakes > 0 && <Badge tone="warn" icon={RefreshCw}>{openRetakes} طلب إعادة تصوير مفتوح</Badge>}
+    </AsidePanel>
+    <AsidePanel title="العملية">
+      <div className="fr-plate"><Truck size={16} aria-hidden /> <span className="num">{r.plate}</span>{r.trailerPlate && <small> · مقطورة <span className="num">{r.trailerPlate}</span></small>}</div>
+      <FactList items={[
+        { k: 'طلب العميل', v: orderEl }, { k: 'الرحلة', v: <span className="num">{r.tripNo}</span> },
+        { k: 'السائق', v: r.driverName }, { k: 'العميل', v: <>{d.report.customerName}<span className="sub">{d.report.deliverySite}</span></> },
+        { k: 'مصدر التحميل', v: <>{r.sourceLabel}<span className="sub">{r.facility}{r.city && ` — ${r.city}`}</span></> },
+        { k: r.loadingDocLabel, v: <><span className="num">{r.loadingDocNo ?? '—'}</span>{r.loadingDocNoFrom && <span className="sub">{docFrom[r.loadingDocNoFrom]}</span>}</> },
+      ]} />
+    </AsidePanel>
+    <AsidePanel title={`الكمية · ${r.product}`}>
+      <QtyChain steps={[{ label: 'المطلوب', value: fmt(r.qtyRequested) }, { label: 'المحمّل فعليًا', value: fmt(r.loadedQty), tone: r.loadedQty != null ? 'ok' : undefined }]} />
+    </AsidePanel>
+  </>
+
+  const main = <>
+    {r.reasons.length > 0 && <Alert tone="crit"><b>أسباب المراجعة</b><ul className="ld-reasons">{r.reasons.map((x, i) => <li key={i}>{x}</li>)}</ul></Alert>}
+    <section className="ds-card ld-card">
+      <div className="ds-card-h"><div className="ds-card-t"><Camera size={18} aria-hidden /><h2>الصور الإلزامية</h2><span className={`ds-count num${got === 4 ? '' : ' crit'}`}>{got}/4</span></div>
+        <span className="sub">التاريخ والوقت والموقع مطبوعة على كل صورة لحظة الالتقاط (الكاميرا فقط).</span></div>
+      <PhotoGallery className="ld-photos ld-four" min={170}>
+        {r.stages.map(x => { const s = slot(x.kind); const v = s.versions[s.versions.length - 1]
+          return <PhotoCard key={x.kind} slot={s} title={`${x.order}. ${x.stage}`} rec={r} canRetake={d.canRequestRetake} src={v ? urls[v.id] : undefined} onOpen={() => v && openV(v.id)} /> })}
+      </PhotoGallery>
+    </section>
+    <section className="ds-card ld-card ld-doc">
+      <div className="ds-card-h"><div className="ds-card-t"><FileImage size={18} aria-hidden /><h2>سند التحميل</h2></div></div>
+      <div className="ld-doc-b">
+        <div className="ld-photos ld-one">
+          <PhotoCard slot={loadingDocSlot} rec={r} canRetake={d.canRequestRetake} src={loadingDocSlot.versions.length ? urls[loadingDocSlot.versions[loadingDocSlot.versions.length - 1].id] : undefined}
+            onOpen={() => { const v = loadingDocSlot.versions[loadingDocSlot.versions.length - 1]; if (v) openV(v.id) }} />
+        </div>
+        <FactList items={[
+          { k: r.loadingDocLabel, v: <span className="num">{r.loadingDocNo ?? '—'}</span> },
+          r.loadingDocNoFrom && { k: 'مصدر الرقم', v: docFrom[r.loadingDocNoFrom] },
+          { k: 'المحمّل فعليًا', v: <span className="num">{fmt(r.loadedQty)} لتر</span> },
+          { k: 'صورة السند', v: loadingDocSlot.versions.length ? 'مرفقة' : 'لم تُرفق (اختيارية)' },
+        ]} />
+      </div>
+    </section>
+    {d.retakeRequests.length > 0 && (
+      <Collapsible title="طلبات إعادة التصوير" icon={RefreshCw} count={d.retakeRequests.length} open={openRetakes > 0}>
+        <DataTable rows={d.retakeRequests} rowKey={x => x.id} columns={[
+          { key: 'l', header: 'الصورة', sm: 'lead', render: x => <b>{x.label}</b> },
+          { key: 'n', header: 'الملاحظة', wrap: true, render: x => x.note },
+          { key: 'by', header: 'طلبها', render: x => x.by ?? '—' },
+          { key: 'at', header: 'الوقت', render: x => <DateCell iso={x.requestedAt} /> },
+          { key: 'st', header: 'الحالة', render: x => x.resolvedAt ? <Badge tone="ok" dot>أُعيد التصوير <span className="num">{shortDate(x.resolvedAt)}</span></Badge> : <Badge tone="warn" dot>بانتظار السائق</Badge> },
+        ]} />
+      </Collapsible>)}
+    {history.length > 0 && (
+      <Collapsible title="سجل نسخ الصور" icon={History} count={history.reduce((a, s) => a + s.versions.length, 0)}>
+        <DataTable rows={history.flatMap(s => s.versions.map(v => ({ s, v })))} rowKey={x => x.v.id} rowAttrs={x => ({ 'data-version': `${x.s.kind}-${x.v.version}` })} columns={[
+          { key: 't', header: 'معاينة', render: x => <VersionThumb src={urls[x.v.id]} label={`${x.s.label} النسخة ${x.v.version}`} onOpen={() => openV(x.v.id)} /> },
+          { key: 'l', header: 'الصورة', sm: 'lead', render: x => <CellText main={x.s.label} sub={<>النسخة <span className="num">{x.v.version}</span>{x.v.current && ' · الحالية'}</>} strong /> },
+          { key: 'by', header: 'التقطها', render: x => x.v.by ?? '—' },
+          { key: 'c', header: 'الالتقاط', render: x => <DateCell iso={x.v.capturedAt} /> },
+          { key: 'u', header: 'وصلت', render: x => <CellText main={<DateCell iso={x.v.uploadedAt} />} sub={lateText(x.v.lateMinutes) ?? undefined} /> },
+          { key: 'w', header: 'الموقع', sm: 'hide', render: x => where(x.v) },
+          { key: 'n', header: 'بطلب', wrap: true, render: x => x.v.retakeNote ?? '' },
+        ]} />
+      </Collapsible>)}
+  </>
 
   return (
     <>
       <PageHeader crumbs={[{ label: 'توثيق التعبئة', to: '/loading-docs' }]} icon={Camera} title={<span className="num">{r.orderNo ?? r.tripNo}</span>}
-        chips={<Badge tone={statusTone[r.status]} data-status={r.status}>{r.statusLabel}</Badge>}
-        subtitle={<>الرحلة <span className="num">{r.tripNo}</span> · {d.report.customerName} — {d.report.deliverySite}</>}
-        actions={<Button icon={FileText} to={`/fill-reports/${r.id}`}>تقرير التعبئة الكامل {r.no}</Button>} />
-
-      <div className="ld-sum">
-        <Card className="ld-sum-who" title="العملية" icon={Truck} headingLevel={3}>
-          <div className="fr-plate"><span className="num">{r.plate}</span>{r.trailerPlate && <small> · مقطورة <span className="num">{r.trailerPlate}</span></small>}</div>
-          <KeyValue min={140} items={[
-            { k: 'طلب العميل', v: orderEl }, { k: 'الرحلة', v: <span className="num">{r.tripNo}</span> },
-            { k: 'السائق', v: r.driverName }, { k: 'العميل والموقع', v: <>{d.report.customerName} — {d.report.deliverySite}</> },
-          ]} />
-        </Card>
-        <StatStrip min={180} className="ld-sum-tiles">
-          <StatTile compact icon={Fuel} label="مصدر التحميل" value={r.sourceLabel} sub={<>{r.facility}{r.city && ` — ${r.city}`}</>} />
-          <StatTile compact icon={Droplets} label={`${r.product} · المطلوب / المحمّل فعليًا`} value={`${fmt(r.qtyRequested)} / ${fmt(r.loadedQty)}`} unit="لتر" />
-          <StatTile compact icon={FileText} label={r.loadingDocLabel} value={r.loadingDocNo ?? '—'} sub={r.loadingDocNoFrom && docFrom[r.loadingDocNoFrom]} />
-          <StatTile compact icon={Camera} tone={got === 4 ? 'ok' : 'warn'} label="الصور الإلزامية" value={`${got} من 4`} sub={got === 4 ? 'اكتملت' : 'ما زالت مطلوبة من السائق'} />
-        </StatStrip>
-      </div>
-
-      {(r.reasons.length > 0 || r.missing.length > 0) && <div className="ds-stack fr-notes">
-        {r.reasons.length > 0 && <Alert tone="crit"><b>أسباب المراجعة:</b><ul className="ld-reasons">{r.reasons.map((x, i) => <li key={i}>{x}</li>)}</ul></Alert>}
-        {r.missing.length > 0 && <Alert tone="warn">وصلت {got} من 4 صور. ما زالت مطلوبة من السائق: <b>{r.missing.join('، ')}</b>.</Alert>}
-      </div>}
-
-      <Card title={`صور التوثيق الإلزامية (${got} من 4)`} icon={Camera} flush className="ld-card">
-        <div className="ld-photos ld-four">
-          {r.stages.map(x => <PhotoCard key={x.kind} slot={slot(x.kind)} title={`${x.order}. ${x.stage}`} rec={r} canRetake={d.canRequestRetake} onZoom={onZoom} />)}
-        </div>
-      </Card>
-
-      <div className="ld-under">
-        <Card title="سند التحميل" icon={FileImage} flush className="ld-card">
-          <div className="ld-photos ld-one">
-            <PhotoCard slot={slot('loading-doc')} rec={r} canRetake={d.canRequestRetake} onZoom={onZoom}>
-              <div className="sub" style={{ marginTop: 4 }}>{r.loadingDocLabel}: <b className="num">{r.loadingDocNo ?? '—'}</b></div>
-            </PhotoCard>
-          </div>
-          <div className="sub ld-foot">التاريخ والوقت والموقع مطبوعة أيضًا على كل صورة من تطبيق السائق لحظة الالتقاط (الكاميرا فقط، لا يُسمح بالمعرض).</div>
-        </Card>
-        {d.canRequestRetake && (
-          <Card title="طلب إعادة تصوير صورة أخرى من التقرير" icon={RefreshCw}>
-            {act.banner}
-            <form onSubmit={askOther}>
-              <div className="ds-form-grid">
-                <Field label="الصورة"><select name="kind" required>{d.slots.filter(s => !s.openRetake).map(s => <option key={s.kind} value={s.kind}>{s.label}</option>)}</select></Field>
-                <Field label="ملاحظة للسائق (مطلوبة)"><input name="note" required minLength={3} maxLength={500} /></Field>
-              </div>
-              <div className="tr-actions"><Button type="submit" icon={RefreshCw} disabled={act.busy}>طلب إعادة التصوير</Button></div>
-            </form>
-          </Card>)}
-      </div>
-
-      {history.length > 0 && (
-        <Card title="سجل نسخ الصور (من الأقدم إلى الأحدث)" icon={History} flush className="ld-card">
-          <DataTable rows={history.flatMap(s => s.versions.map(v => ({ s, v })))} rowKey={x => x.v.id} rowAttrs={x => ({ 'data-version': `${x.s.kind}-${x.v.version}` })} columns={[
-            { key: 'l', header: 'الصورة', sm: 'lead', render: x => <b>{x.s.label}</b> },
-            { key: 'v', header: 'النسخة', render: x => <span className="num">{x.v.version}{x.v.current && <Badge tone="ok" className="ld-cur">الحالية</Badge>}</span> },
-            { key: 't', header: 'معاينة', render: x => <VersionThumb v={x.v} label={x.s.label} onZoom={onZoom} /> },
-            { key: 'by', header: 'التقطها', render: x => x.v.by ?? '—' },
-            { key: 'c', header: 'وقت الالتقاط', render: x => <span className="num">{ksa(x.v.capturedAt)}</span> },
-            { key: 'u', header: 'وصلت', render: x => <><span className="num">{ksa(x.v.uploadedAt)}</span>{x.v.lateMinutes != null && <div className="sub">{lateText(x.v.lateMinutes)}</div>}</> },
-            { key: 'w', header: 'الموقع', sm: 'hide', render: x => where(x.v) },
-            { key: 'n', header: 'بطلب', wrap: true, render: x => x.v.retakeNote ?? '' },
-          ]} />
-        </Card>)}
-
-      {d.retakeRequests.length > 0 && (
-        <Card title="طلبات إعادة التصوير" icon={RefreshCw} flush className="ld-card">
-          <DataTable rows={d.retakeRequests} rowKey={x => x.id} columns={[
-            { key: 'l', header: 'الصورة', sm: 'lead', render: x => <b>{x.label}</b> },
-            { key: 'n', header: 'الملاحظة', wrap: true, render: x => x.note },
-            { key: 'by', header: 'طلبها', render: x => x.by ?? '—' },
-            { key: 'at', header: 'الوقت', render: x => <span className="num">{ksa(x.requestedAt)}</span> },
-            { key: 'st', header: 'الحالة', render: x => x.resolvedAt ? <Badge tone="ok">أُعيد التصوير {ksa(x.resolvedAt)}</Badge> : <Badge tone="crit">مفتوح — بانتظار السائق</Badge> },
-          ]} />
-        </Card>)}
-
-      {zoom && (
-        <div className="lightbox" role="dialog" aria-label={zoom.label} onClick={() => setZoom(null)}>
-          <img src={zoom.url} alt={zoom.label} />
-          <div className="lightbox-cap">{zoom.label} — اضغط للإغلاق{' '}
-            <button className="btn" onClick={e => { e.stopPropagation(); download(`/api/attachments/${zoom.id}`, `${r.tripNo}-${zoom.id.slice(0, 8)}.jpg`) }}><Download size={15} aria-hidden />تنزيل</button></div>
-        </div>)}
+        chips={<Badge tone={statusTone[r.status]} dot data-status={r.status}>{r.statusLabel}</Badge>}
+        subtitle={<>الرحلة <span className="num">{r.tripNo}</span> · {r.driverName} · {d.report.customerName} — {d.report.deliverySite}</>}
+        actions={<>
+          <Button icon={FileText} to={`/fill-reports/${r.id}`}>تقرير التعبئة الكامل {r.no}</Button>
+          <ActionMenu items={[{ label: 'طلب إعادة تصوير صورة…', icon: RefreshCw, onClick: () => { act.clear(); setAskOther(true) }, hidden: !d.canRequestRetake }]} />
+        </>} />
+      {act.banner}
+      <DetailLayout className="ld-detail" main={main} aside={aside} />
+      <Modal open={askOther} onClose={() => setAskOther(false)} title="طلب إعادة تصوير صورة من التقرير" width={460}>
+        <form className="ld-ask" onSubmit={sendOther}>
+          <Field label="الصورة"><select name="kind" required>{d.slots.filter(s => !s.openRetake).map(s => <option key={s.kind} value={s.kind}>{s.label}</option>)}</select></Field>
+          <Field label="ملاحظة للسائق (مطلوبة)"><textarea name="note" required minLength={3} maxLength={500} rows={3} /></Field>
+          <div className="row" style={{ gap: 8 }}><Button type="submit" variant="primary" icon={RefreshCw} loading={act.busy}>طلب إعادة التصوير</Button><Button variant="quiet" onClick={() => setAskOther(false)}>إلغاء</Button></div>
+        </form>
+      </Modal>
+      {lb.el}
     </>
   )
 }

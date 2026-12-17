@@ -31,7 +31,7 @@
   --fs-xs: 12px; --fs-sm: 13px; --fs-md: 14px; --fs-lg: 16px; --fs-xl: 18px; --fs-2xl: 24px; --fs-3xl: 28px;
   --f-body: "IBM Plex Sans Arabic", system-ui, "Segoe UI", Tahoma, sans-serif; --f-num: var(--f-body);
   --focus: 0 0 0 3px color-mix(in srgb, var(--brand) 35%, transparent);
-  --side-w: 256px; --side-rail: 72px; --top-h: 64px;
+  --side-w: 236px; --side-rail: 72px; --top-h: 64px;
   color-scheme: light;
 }
 /* dark: by the OS unless the user chose light, or chosen explicitly */

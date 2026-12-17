@@ -1,7 +1,7 @@
 // App shell: the grouped side menu (dark navy, icons, badges, icon rail on desktop, drawer ≤900px) and the sticky top bar
 // (page context, unified search, notifications, theme, user menu). Who sees which link is decided in App.tsx (`navLinks`).
 import { useEffect, useRef, useState } from 'react'
-import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
+import { Link, NavLink, useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Bell as BellIcon, ChevronDown, LogOut, Menu, Moon, PanelRightClose, PanelRightOpen, Search, ShieldCheck, Sun, Monitor, type LucideIcon } from 'lucide-react'
 import { api, ksa, logout, post, type Me } from './api'
@@ -15,10 +15,6 @@ const PREFIX = ['/custody', '/orders', '/documents', '/fill-reports', '/loading-
 const ROLE_LABEL: Record<string, string> = { Admin: 'مدير النظام', OpsSupervisor: 'مشرف تشغيل', Driver: 'سائق', Storekeeper: 'أمين مستودع', Viewer: 'اطلاع' }
 export const roleLabel = (r?: string) => (r ? ROLE_LABEL[r] ?? r : '')
 
-const store = {
-  get<T>(k: string, d: T): T { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) as T : d } catch { return d } },
-  set(k: string, v: unknown) { try { localStorage.setItem(k, JSON.stringify(v)) } catch { /* private mode */ } },
-}
 
 /** Open disruptions not accepted yet, refreshed every two minutes. */
 function DisruptionBadge() {
@@ -34,10 +30,6 @@ function InboxBadge() {
 }
 
 export function Sidebar({ links, open, onNavigate, rail, setRail }: { links: NavItem[]; open: boolean; onNavigate: () => void; rail: boolean; setRail: (v: boolean) => void }) {
-  const { pathname } = useLocation()
-  const [closed, setClosed] = useState<string[]>(() => store.get('fuelup:nav-closed', []))
-  const toggle = (g: string) => { const n = closed.includes(g) ? closed.filter(x => x !== g) : [...closed, g]; setClosed(n); store.set('fuelup:nav-closed', n) }
-  const isActive = (to: string) => to === '/' ? pathname === '/' : PREFIX.includes(to) ? pathname === to || pathname.startsWith(to + '/') : pathname === to
   const groups = NAV_GROUPS.map(g => ({ g, items: links.filter(l => l.group === g) })).filter(x => x.items.length > 0)
   return (
     <aside id="side-menu" className={`side${open ? ' open' : ''}`} aria-label="القائمة الرئيسية">
@@ -45,16 +37,14 @@ export function Sidebar({ links, open, onNavigate, rail, setRail }: { links: Nav
       <Link to="/" className="side-brand" onClick={onNavigate}><img src="/logo_mark.png" alt="" /><div><b>فيول آب</b><small>FULL APP</small></div></Link>
       <nav onClick={e => { if ((e.target as HTMLElement).closest('a')) onNavigate() }}>
         {groups.map(({ g, items }) => {
-          // a group holding the current page never hides it
-          const shut = closed.includes(g) && !items.some(i => isActive(i.to))
           const id = `nav-g-${NAV_GROUPS.indexOf(g as typeof NAV_GROUPS[number])}`
           return (
-            <div className="nav-g" key={g}>
-              <button type="button" className="nav-gh" aria-expanded={!shut} aria-controls={id} onClick={() => toggle(g)}>{g}<ChevronDown size={14} aria-hidden /></button>
-              <div className="nav-gl" id={id} hidden={shut}>
+            <div className="nav-g" key={g} role="group" aria-labelledby={id}>
+              <div className="nav-gh" id={id}>{g}</div>
+              <div className="nav-gl">
                 {items.map(l => (
                   <NavLink key={l.to} to={l.to} end={!PREFIX.includes(l.to)} title={rail ? l.label : undefined}>
-                    <l.icon size={18} aria-hidden /><span className="nav-l">{l.label}</span>
+                    <l.icon size={17} aria-hidden /><span className="nav-l">{l.label}</span>
                     {l.badge === 'disruptions' && <DisruptionBadge />}{l.badge === 'inbox' && <InboxBadge />}
                   </NavLink>))}
               </div>
