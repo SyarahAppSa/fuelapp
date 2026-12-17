@@ -3,13 +3,16 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowRight, BellRing, CalendarClock, CalendarX2, Download, FileCheck, FilePen, FilePlus2, FileText, History, IdCard, Layers, Paperclip, Plus, RefreshCw, Save, Search, Truck, UserRound } from 'lucide-react'
-import { api, blobUrl, can, download, fmt, ksa, post, upload } from '../api'
+import { BellRing, CalendarClock, Download, ExternalLink, FileImage, FilePen, FilePlus2, FileText, History, IdCard, Layers, Paperclip, Plus, Printer, RefreshCw, Save, Truck, UserRound } from 'lucide-react'
+import { api, blobUrl, can, download, ksa, post, upload } from '../api'
 import { useMe } from '../App'
 import { useAction, useDrivers, useVehicles } from '../ui'
 import { dateOnly, fieldKeys, useDocMeta, type DocField, type DocMeta, type DocRow, type DocType, type History as Hist } from '../orders'
-import { Alert, Badge, Button, Card, DataTable, Drawer, EmptyState, Field, KeyValue, PageHeader, SearchInput, Skeleton, StatStrip, StatTile, StatusChip, Tabs, type Column } from '../ds'
-import { Count } from './adminKit'
+import {
+  ActionMenu, Alert, AsidePanel, Badge, Button, Card, CellText, Collapsible, DataTable, DetailLayout, Drawer, EmptyState, FactList, Field, FilterPopover, FormSection, ListCard,
+  PageHeader, Pager, SaveBar, SearchInput, Skeleton, StatusCell, StatusChip, StatusTabs, Tabs, Toolbar, useDebounced, type Column,
+} from '../ds'
+import { daysText, usePaged } from './adminKit'
 
 async function attach(versionId: string, file: File | null) {
   if (!file || file.size === 0) return
@@ -40,11 +43,15 @@ function values(form: HTMLFormElement) {
   return { body: { number: v('number'), category: v('category'), issuer: v('issuer'), issueDate: v('issueDate'), expiry: v('expiry'), note: v('note'), reason: v('reason') }, file: f.get('file') as File | null }
 }
 
-/** Days left as a number with its tone (expired red, soon amber). */
-function DaysLeft({ r }: { r: Pick<DocRow, 'daysLeft' | 'status'> }) {
-  if (r.daysLeft == null) return <span className="sub">—</span>
-  return <span className={`num doc-days ${r.status}`}>{r.daysLeft < 0 ? `منذ ${Math.abs(r.daysLeft)}` : r.daysLeft}<small>{r.daysLeft < 0 ? ' يومًا' : ' يوم'}</small></span>
+/** One short reason under the status chip («تنتهي خلال 5 أيام», «انتهت منذ 4 أيام · تمنع الإسناد»). */
+export function docReason(r: Pick<DocRow, 'daysLeft' | 'status' | 'mandatory'>): string | undefined {
+  if (r.status === 'nodate' || r.daysLeft == null) return 'تاريخ الانتهاء غير مسجّل'
+  if (r.status === 'expired') return `انتهت منذ ${daysText(Math.abs(r.daysLeft))}${r.mandatory ? ' · تمنع الإسناد' : ''}`
+  if (r.status === 'soon') return r.daysLeft === 0 ? 'تنتهي اليوم' : `تنتهي خلال ${daysText(r.daysLeft)}`
+  return undefined
 }
+const reasonTone = (s: DocRow['status']) => s === 'expired' ? 'crit' : s === 'soon' ? 'warn' : 'muted'
+const OwnerIcon = ({ kind, size = 14 }: { kind: 'vehicle' | 'driver'; size?: number }) => kind === 'driver' ? <UserRound size={size} aria-hidden /> : <Truck size={size} aria-hidden />
 
 /** Register a document; with `ownerKind`/`ownerId` fixed when opened from a truck file or a driver. */
 export function RegisterDoc({ meta, ownerKind, ownerId, onDone }: { meta: DocMeta; ownerKind?: 'vehicle' | 'driver'; ownerId?: string; onDone?: () => void }) {
@@ -76,87 +83,144 @@ export function RegisterDoc({ meta, ownerKind, ownerId, onDone }: { meta: DocMet
   )
 }
 
-function DocTable({ rows, showOwner = true, loading, error, empty }: { rows?: DocRow[]; showOwner?: boolean; loading?: boolean; error?: unknown; empty?: string }) {
-  const nav = useNavigate()
-  const cols: Column<DocRow>[] = [
-    { key: 't', header: 'الوثيقة', sm: 'lead', render: r => <span className="doc-name"><span className={`doc-ic ${r.status}`}><FileText size={16} aria-hidden /></span><span><b>{r.typeName}</b>{r.mandatory && <span className="sub">إلزامية للتشغيل</span>}</span></span> },
-    ...(showOwner ? [{ key: 'o', header: 'اللوحة / السائق', render: (r: DocRow) => <span className="doc-owner">{r.ownerKind === 'driver' ? <UserRound size={14} aria-hidden /> : <Truck size={14} aria-hidden />}<b className={r.ownerKind === 'vehicle' ? 'num' : undefined}>{r.ownerName}</b></span> }] : []),
-    { key: 'n', header: 'الرقم', render: r => <span className="num">{r.number ?? '—'}{(r.category || r.issuer) && <span className="sub doc-sub">{r.category ?? r.issuer}</span>}</span> },
-    { key: 'e', header: 'تاريخ الانتهاء', render: r => <span className="num">{r.expiry ?? '—'}</span> },
-    { key: 'd', header: 'الأيام المتبقية', num: true, render: r => <DaysLeft r={r} /> },
-    { key: 's', header: 'الحالة', render: r => <StatusChip kind="doc" value={r.status} label={r.statusLabel} /> },
-    { key: 'c', header: 'نسخة', sm: 'hide', render: r => <span className="row" style={{ gap: 6 }}>{r.hasCopy ? <Badge tone="neutral" icon={Paperclip}>مرفقة</Badge> : <span className="sub">—</span>}{r.version > 1 && <span className="sub">الإصدار {r.version}</span>}</span> },
+function docColumns(showOwner: boolean): Column<DocRow>[] {
+  return [
+    { key: 't', header: 'الوثيقة', sm: 'lead', render: r => <span className="doc-name"><span className={`doc-ic ${r.status}`}><FileText size={16} aria-hidden /></span><CellText main={r.typeName} sub={r.mandatory ? 'إلزامية للتشغيل' : undefined} strong /></span> },
+    ...(showOwner ? [{ key: 'o', header: 'المركبة / السائق', render: (r: DocRow) => <span className="doc-owner"><OwnerIcon kind={r.ownerKind} /><b className={r.ownerKind === 'vehicle' ? 'num' : undefined}>{r.ownerName}</b></span> }] : []),
+    { key: 'n', header: 'الرقم', sm: 'hide' as const, render: (r: DocRow) => <CellText main={r.number ?? '—'} sub={r.category ?? r.issuer} mainNum /> },
+    { key: 'e', header: 'الانتهاء', render: (r: DocRow) => <CellText main={r.expiry ?? '—'} mainNum sub={r.version > 1 ? `الإصدار ${r.version}` : undefined} /> },
+    { key: 's', header: 'الحالة', sm: 'full' as const, render: (r: DocRow) => <StatusCell chip={<StatusChip kind="doc" value={r.status} label={r.statusLabel} />} reasons={[docReason(r)]} tone={reasonTone(r.status)} /> },
+    { key: 'c', header: <span className="sr">نسخة</span>, smLabel: 'نسخة', sm: 'hide' as const, render: (r: DocRow) => r.hasCopy ? <span className="doc-clip" title="النسخة مرفقة"><Paperclip size={15} aria-label="النسخة مرفقة" /></span> : null },
   ]
-  return <DataTable columns={cols} rows={rows} rowKey={r => r.id} loading={loading} error={error} empty={empty ?? 'لا توجد وثائق مطابقة.'}
-    onRowClick={r => nav(`/documents/${r.id}`)} rowClass={r => r.status === 'expired' ? 'flag' : undefined} />
 }
+const rowClass = (r: DocRow) => r.status === 'expired' ? 'flag' : r.status === 'soon' ? 'warnrow' : undefined
 
 /** «الوثائق» tab of a truck file or a driver: the owner's documents and a form for the ones not registered yet. */
 export function DocsPanel({ ownerKind, ownerId }: { ownerKind: 'vehicle' | 'driver'; ownerId: string }) {
   const meta = useDocMeta()
+  const nav = useNavigate()
   const q = useQuery({ queryKey: ['documents', 'owner', ownerId], queryFn: () => api<{ rows: DocRow[] }>(`/api/documents?ownerId=${ownerId}`) })
   const [adding, setAdding] = useState(false)
   if (meta.isError || q.isError) return <div className="err">{((meta.error ?? q.error) as Error).message}</div>
   const have = new Set(q.data?.rows.map(r => r.typeId))
   const missing = meta.data?.types.filter(t => t.isActive && t.appliesTo === ownerKind && !have.has(t.id)) ?? []
   return (
-    <Card flush title="الوثائق" icon={IdCard} actions={meta.data?.canEdit && <Button size="sm" variant={adding ? 'secondary' : 'ghost'} icon={adding ? undefined : Plus} onClick={() => setAdding(!adding)}>{adding ? 'إغلاق' : 'تسجيل وثيقة'}</Button>}
+    <Card flush title="الوثائق" icon={IdCard} className="ds-list" actions={meta.data?.canEdit && <Button size="sm" variant={adding ? 'secondary' : 'ghost'} icon={adding ? undefined : Plus} onClick={() => setAdding(!adding)}>{adding ? 'إغلاق' : 'تسجيل وثيقة'}</Button>}
       footer={missing.length > 0 ? <span className="sub">غير مسجّلة: {missing.map(t => t.name + (t.mandatoryForDispatch ? ' (إلزامية)' : '')).join('، ')}</span> : undefined}>
       {adding && meta.data && <div className="doc-inline"><RegisterDoc meta={meta.data} ownerKind={ownerKind} ownerId={ownerId} onDone={() => setAdding(false)} /></div>}
-      <DocTable rows={q.data?.rows} showOwner={false} loading={q.isLoading} empty="لا توجد وثائق مسجّلة." />
+      <DataTable className="doc-table" columns={docColumns(false)} rows={q.data?.rows} rowKey={r => r.id} loading={q.isLoading} rowClass={rowClass}
+        onRowClick={r => nav(`/documents/${r.id}`)} empty={<EmptyState icon={IdCard} title="لا توجد وثائق مسجّلة." />} />
     </Card>
   )
 }
 
+type Tab = 'report' | 'settings'
 export default function Documents() {
   const meta = useDocMeta()
   const { data: me } = useMe()
-  const [tab, setTab] = useState<'report' | 'settings'>('report')
-  const [filters, setFilters] = useState<Record<string, string>>({})
+  const [tab, setTab] = useState<Tab>('report')
+  const [status, setStatus] = useState('')
+  const [q, setQ] = useState('')
+  const [typeId, setTypeId] = useState('')
+  const [ownerKind, setOwnerKind] = useState('')
   const [adding, setAdding] = useState(false)
+  const [preview, setPreview] = useState<DocRow | null>(null)
   const act = useAction()
-  const qs = new URLSearchParams(Object.entries(filters).filter(([, v]) => v)).toString()
-  const list = useQuery({ queryKey: ['documents', 'list', qs], queryFn: () => api<{ summary: { total: number; expired: number; soon: number; noDate: number }; rows: DocRow[] }>(`/api/documents?${qs}`) })
+  const dq = useDebounced(q.trim(), 350)
+  const base = new URLSearchParams(Object.entries({ q: dq, typeId, ownerKind }).filter(([, v]) => v)).toString()
+  const list = useQuery({ queryKey: ['documents', 'list', base], queryFn: () => api<{ summary: { total: number; expired: number; soon: number; noDate: number }; rows: DocRow[] }>(`/api/documents?${base}`), placeholderData: p => p })
+  const all = list.data?.rows
+  const n = (s: string) => all?.filter(r => r.status === s).length ?? 0
+  const rows = status ? all?.filter(r => r.status === status) : all
+  const pg = usePaged(rows, 25, base + status)
   if (meta.isError) return <div className="err">{(meta.error as Error).message}</div>
   const m = meta.data
-  function search(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault()
-    const f = new FormData(e.currentTarget)
-    setFilters({ q: String(f.get('q') ?? ''), typeId: String(f.get('typeId') ?? ''), status: String(f.get('status') ?? ''), ownerKind: String(f.get('ownerKind') ?? '') })
-  }
-  const byStatus = (status: string) => setFilters(f => ({ ...f, status: f.status === status ? '' : status }))
-  const s = list.data?.summary
+  const xlsx = new URLSearchParams(Object.entries({ q: dq, typeId, ownerKind, status }).filter(([, v]) => v)).toString()
+  const extra = (typeId ? 1 : 0)
   return (
     <>
       <PageHeader title="وثائق المركبات والسائقين" icon={IdCard} subtitle="الاستمارة والتأمين وكرت التشغيل والرخص: الأقرب انتهاءً أولًا، والتجديد يحفظ الإصدار السابق."
         actions={<>
+          {can(me, 'Export', 'Edit') && tab === 'report' && <Button variant="quiet" icon={Download} onClick={() => act.run(() => download(`/api/documents?format=xlsx&${xlsx}`, 'fleet-documents.xlsx'), 'نُزّل ملف Excel.')}>تصدير Excel</Button>}
           {m?.canEdit && tab === 'report' && <Button variant="primary" icon={FilePlus2} onClick={() => setAdding(true)}>تسجيل وثيقة</Button>}
-          {can(me, 'Export', 'Edit') && <Button icon={Download} onClick={() => act.run(() => download(`/api/documents?format=xlsx&${qs}`, 'fleet-documents.xlsx'), 'نُزّل ملف Excel.')}>تصدير Excel</Button>}
         </>} />
       {act.banner}
-      {m?.canEdit && <Tabs label="الوثائق" value={tab} onChange={k => setTab(k as 'report' | 'settings')} items={[{ key: 'report', label: 'التقرير', count: s?.total }, { key: 'settings', label: 'الأنواع والتنبيهات', count: m.types.length }]} />}
-      {tab === 'settings' && m ? <div className="adm-body"><DocSettings meta={m} /></div> : <div className="adm-body">
-        <StatStrip min={180} label="ملخص الوثائق">
-          <StatTile icon={Layers} label="كل الوثائق" value={s?.total ?? '—'} active={!filters.status} onClick={() => setFilters(f => ({ ...f, status: '' }))} />
-          <StatTile icon={CalendarX2} tone={s?.expired ? 'crit' : ''} label="منتهية" value={s?.expired ?? '—'} sub="تمنع الإسناد إن كانت إلزامية" active={filters.status === 'expired'} onClick={() => byStatus('expired')} />
-          <StatTile icon={CalendarClock} tone={s?.soon ? 'warn' : ''} label="قريبة من الانتهاء" value={s?.soon ?? '—'} sub={`خلال ${m?.warnDays ?? 30} يومًا`} active={filters.status === 'soon'} onClick={() => byStatus('soon')} />
-          <StatTile icon={FileText} label="تاريخ الانتهاء غير مسجّل" value={s?.noDate ?? '—'} active={filters.status === 'nodate'} onClick={() => byStatus('nodate')} />
-        </StatStrip>
-        <form className="adm-filter" onSubmit={search} role="search" key={filters.status ?? ''}>
-          <label className="adm-q"><span className="sr">بحث: اللوحة أو اسم السائق أو رقم الوثيقة</span><SearchInput name="q" maxLength={60} defaultValue={filters.q} placeholder="ابحث باللوحة أو اسم السائق أو رقم الوثيقة" /></label>
-          <Field label="نوع الوثيقة"><select name="typeId" defaultValue={filters.typeId}><option value="">الكل</option>{m?.types.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select></Field>
-          <Field label="الحالة"><select name="status" defaultValue={filters.status}><option value="">الكل</option>{m?.statuses.map(x => <option key={x.value} value={x.value}>{x.label}</option>)}</select></Field>
-          <Field label="يخص"><select name="ownerKind" defaultValue={filters.ownerKind}><option value="">المركبات والسائقين</option><option value="vehicle">المركبات</option><option value="driver">السائقين</option></select></Field>
-          <Button type="submit" variant="primary" icon={Search}>بحث</Button>
-        </form>
-        <Card flush title="الوثائق — الأقرب انتهاءً أولًا" icon={FileCheck} actions={<Count n={list.data?.rows.length} unit="وثيقة" />}>
-          <DocTable rows={list.data?.rows} loading={list.isLoading} error={list.error} />
-        </Card>
-      </div>}
+      {m?.canEdit && <div className="adm-pagetabs"><Tabs label="الوثائق" value={tab} onChange={k => setTab(k as Tab)} items={[{ key: 'report', label: 'الوثائق', count: list.data?.summary.total }, { key: 'settings', label: 'الأنواع والتنبيهات', count: m.types.length }]} /></div>}
+      {tab === 'settings' && m ? <DocSettings meta={m} /> : (
+        <ListCard className="doc-list"
+          tabs={<StatusTabs label="حالة الوثيقة (اضغط للتصفية)" value={status} onChange={setStatus} items={[
+            { key: '', label: 'الكل', count: all?.length ?? '—' },
+            { key: 'expired', label: 'منتهية', count: n('expired'), tone: n('expired') ? 'crit' : undefined, title: 'الإلزامية منها تمنع الإسناد' },
+            { key: 'soon', label: 'قريبة من الانتهاء', count: n('soon'), tone: n('soon') ? 'warn' : undefined, title: `خلال ${m?.warnDays ?? 30} يومًا` },
+            { key: 'valid', label: 'سارية', count: n('valid') },
+            { key: 'nodate', label: 'بلا تاريخ', count: n('nodate') },
+          ]} />}
+          toolbar={<Toolbar end={<span className="sub"><b className="num">{rows?.length ?? 0}</b> وثيقة</span>}>
+            <SearchInput name="q" value={q} onChange={e => setQ(e.target.value)} maxLength={60} placeholder="ابحث باللوحة أو اسم السائق أو رقم الوثيقة" aria-label="بحث: اللوحة أو اسم السائق أو رقم الوثيقة" />
+            <select name="ownerKind" aria-label="يخص" value={ownerKind} data-empty={ownerKind ? undefined : ''} onChange={e => setOwnerKind(e.target.value)}>
+              <option value="">المركبات والسائقون</option><option value="vehicle">المركبات</option><option value="driver">السائقون</option></select>
+            <FilterPopover count={extra} onClear={() => setTypeId('')}>
+              <Field label="نوع الوثيقة"><select name="typeId" value={typeId} onChange={e => setTypeId(e.target.value)}><option value="">كل الأنواع</option>{m?.types.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select></Field>
+            </FilterPopover>
+          </Toolbar>}
+          footer={pg.total > 0 && <Pager page={pg.page} size={pg.size} total={pg.total} onPage={pg.setPage} unit="وثيقة" />}>
+          <DataTable className="doc-table" columns={docColumns(true)} rows={pg.rows} rowKey={r => r.id} loading={list.isLoading} error={list.error} rowClass={rowClass}
+            onRowClick={setPreview} rowAttrs={r => ({ 'data-id': r.id, 'data-status': r.status })}
+            empty={<EmptyState icon={IdCard} title="لا توجد وثائق مطابقة." text="غيّر التصفية أو سجّل وثيقة جديدة." />} />
+        </ListCard>
+      )}
       <Drawer open={adding && !!m} onClose={() => setAdding(false)} title="تسجيل وثيقة" width={620}>
         {m && <RegisterDoc meta={m} onDone={() => setAdding(false)} />}
       </Drawer>
+      {preview && <DocPreview r={preview} onClose={() => setPreview(null)} />}
     </>
+  )
+}
+
+/** Row preview: status and reason, the facts, the copy; the full record one click away. */
+function DocPreview({ r, onClose }: { r: DocRow; onClose: () => void }) {
+  const d = useQuery({ queryKey: ['documents', 'one', r.id], queryFn: () => api<DocDetail>(`/api/documents/${r.id}`) })
+  const cur = d.data?.versions.find(v => v.current)
+  return (
+    <Drawer open onClose={onClose} width={560} className="doc-preview" title={r.typeName}
+      footer={<><Button variant="primary" icon={ExternalLink} to={`/documents/${r.id}`}>فتح الوثيقة</Button>{r.ownerKind === 'vehicle' && <Button icon={Truck} to={`/custody/truck/${r.ownerId}?tab=docs`}>ملف الشاحنة</Button>}</>}>
+      <div className="doc-pv-h">
+        <StatusChip kind="doc" value={r.status} label={r.statusLabel} />
+        {r.mandatory && <Badge tone="neutral">إلزامية للتشغيل</Badge>}
+        <span className="doc-owner sub"><OwnerIcon kind={r.ownerKind} /><b className={r.ownerKind === 'vehicle' ? 'num' : undefined}>{r.ownerName}</b></span>
+      </div>
+      {docReason(r) && <Alert tone={r.status === 'expired' ? 'crit' : r.status === 'soon' ? 'warn' : 'info'}>{docReason(r)}</Alert>}
+      <FactList items={[
+        { k: 'الرقم', v: <span className="num">{r.number ?? '—'}</span> },
+        !!(r.issuer || r.category) && { k: r.issuer ? 'الجهة' : 'الفئة', v: r.issuer ?? r.category },
+        !!r.issueDate && { k: 'الإصدار', v: <span className="num">{r.issueDate}</span> },
+        { k: 'الانتهاء', v: <span className="num">{r.expiry ?? '—'}</span> },
+        { k: 'الإصدار الحالي', v: <span className="num">{r.version}</span> },
+        { k: 'آخر تحديث', v: <span className="num">{dateOnly(r.updatedAt)}</span> },
+      ]} />
+      {d.data?.canSeeCopies && <DocCopy files={cur?.files ?? []} />}
+    </Drawer>
+  )
+}
+
+/** The copy of the current version: the image large (click to open), or a file tile for PDFs; an empty frame when none. */
+function DocCopy({ files, large }: { files: { id: string; fileName: string; contentType: string }[]; large?: boolean }) {
+  const f = files[0]
+  const [url, setUrl] = useState<string | null>(null)
+  useEffect(() => {
+    if (!f || !f.contentType.startsWith('image/')) { setUrl(null); return }
+    let u: string | null = null, live = true
+    blobUrl(`/api/attachments/${f.id}`).then(x => { u = x; if (live) setUrl(x) }).catch(() => setUrl(null))
+    return () => { live = false; if (u) URL.revokeObjectURL(u) }
+  }, [f?.id, f?.contentType])
+  const open = async (id: string) => window.open(await blobUrl(`/api/attachments/${id}`), '_blank', 'noopener')
+  if (!f) return <div className={`doc-file empty${large ? ' lg' : ''}`}><FileImage size={26} aria-hidden /><b>لا توجد نسخة مرفقة</b><span className="sub">أرفق صورة الوثيقة أو ملف PDF ليظهر هنا.</span></div>
+  return (
+    <div className="doc-files">
+      {url ? <button type="button" className={`doc-file img${large ? ' lg' : ''}`} onClick={() => open(f.id)} title={f.fileName}><img src={url} alt={f.fileName} /></button>
+        : <button type="button" className={`doc-file pdf${large ? ' lg' : ''}`} onClick={() => open(f.id)} title={f.fileName}><FileText size={30} aria-hidden /><b>{f.fileName || 'نسخة الوثيقة'}</b><span className="sub">اضغط للفتح</span></button>}
+      {files.length > 1 && <div className="doc-more">{files.slice(1).map(x => <button key={x.id} type="button" className="btn sm" onClick={() => open(x.id)}><Paperclip size={14} aria-hidden />{x.fileName}</button>)}</div>}
+    </div>
   )
 }
 
@@ -180,34 +244,32 @@ function DocSettings({ meta }: { meta: DocMeta }) {
   }
   const t = editing === 'new' ? null : editing
   const typeCols: Column<DocType>[] = [
-    { key: 'n', header: 'النوع', sm: 'lead', render: x => <b>{x.name}</b> },
-    { key: 'a', header: 'يخص', render: x => <span className="row" style={{ gap: 4 }}>{x.appliesTo === 'driver' ? <UserRound size={14} aria-hidden /> : <Truck size={14} aria-hidden />}{x.appliesTo === 'driver' ? 'السائق' : 'المركبة'}</span> },
-    { key: 'f', header: 'الحقول', wrap: true, render: x => <span className="sub">{x.fields.map(f => f.label + (f.required ? '*' : '')).join('، ')}</span> },
-    { key: 'm', header: 'إلزامية للتشغيل', render: x => x.mandatoryForDispatch ? <Badge tone="warn">نعم</Badge> : <span className="sub">لا</span> },
+    { key: 'n', header: 'النوع', sm: 'lead', render: x => <CellText main={x.name} sub={x.fields.map(f => f.label + (f.required ? '*' : '')).join('، ')} strong /> },
+    { key: 'a', header: 'يخص', render: x => <span className="doc-owner"><OwnerIcon kind={x.appliesTo} />{x.appliesTo === 'driver' ? 'السائق' : 'المركبة'}</span> },
+    { key: 'm', header: 'إلزامية للتشغيل', render: x => x.mandatoryForDispatch ? <Badge tone="warn">تمنع الإسناد عند الانتهاء</Badge> : <span className="sub">لا</span> },
     { key: 's', header: 'الحالة', render: x => x.isActive ? <Badge tone="ok" dot>مفعّلة</Badge> : <Badge tone="muted" dot>موقوفة</Badge> },
-    { key: 'e', header: '', render: x => <Button size="sm" variant="quiet" icon={FilePen} onClick={() => setEditing(x)}>تعديل</Button> },
+    { key: 'e', header: <span className="sr">تعديل</span>, smLabel: 'تعديل', render: x => <Button size="sm" variant="quiet" icon={FilePen} onClick={e => { e.stopPropagation(); setEditing(x) }}>تعديل</Button> },
   ]
   return (
-    <>
+    <div className="ds-stack">
       {!editing && act.banner}
-      <div className="ds-grid-main">
-        <Card flush title="أنواع الوثائق" icon={Layers} actions={<Button size="sm" variant="ghost" icon={Plus} onClick={() => setEditing('new')}>إضافة نوع</Button>}>
-          <DataTable columns={typeCols} rows={meta.types} rowKey={x => x.id} />
-        </Card>
-        <Card title="مواعيد التنبيه والمستلمون" icon={BellRing} sub="يجري الفحص يوميًا الساعة 06:00 بتوقيت السعودية. يُرسل كل تنبيه مرة واحدة لكل وثيقة وتاريخ انتهاء وموعد، ويبدأ الجدول من جديد عند تجديد الوثيقة.">
-          <form className="adm-form" onSubmit={saveSettings}>
-            <div className="adm-grid one">
-              <Field label="أيام التنبيه قبل الانتهاء" hint="مفصولة بفواصل؛ 0 = يوم الانتهاء"><input name="offsets" defaultValue={meta.offsets.join(', ')} dir="ltr" /></Field>
-              <Field label="مسؤول الأسطول" hint="يستلم التنبيهات مع مدير المنظومة"><select name="fleetManagerUserId" defaultValue={meta.fleetManagerUserId ?? ''}><option value="">— لا أحد —</option>
-                {meta.users?.map(u => <option key={u.id} value={u.id}>{u.displayName} ({u.username})</option>)}</select></Field>
-            </div>
-            <div className="adm-actions">
-              <Button type="submit" variant="primary" icon={Save} loading={act.busy}>حفظ</Button>
-              {meta.isAdmin && <Button variant="quiet" icon={RefreshCw} onClick={() => act.run(async () => { const r = await post<{ sent: number }>('/api/documents/run-alerts'); return r }, 'جرى فحص الانتهاء الآن.')}>تشغيل الفحص الآن</Button>}
-            </div>
-          </form>
-        </Card>
-      </div>
+      <ListCard toolbar={<Toolbar end={<Button size="sm" variant="ghost" icon={Plus} onClick={() => setEditing('new')}>إضافة نوع</Button>}><span className="ds-list-t"><Layers size={17} aria-hidden />أنواع الوثائق <span className="ds-count num">{meta.types.length}</span></span></Toolbar>}>
+        <DataTable columns={typeCols} rows={meta.types} rowKey={x => x.id} onRowClick={setEditing} />
+      </ListCard>
+      <form className="ds-card adm-formcard" onSubmit={saveSettings} aria-label="مواعيد التنبيه والمستلمون">
+        <FormSection title="مواعيد التنبيه" icon={BellRing} desc="يجري الفحص يوميًا الساعة 06:00 بتوقيت السعودية. يُرسل كل تنبيه مرة واحدة لكل وثيقة وموعد، ويبدأ الجدول من جديد عند التجديد.">
+          <Field label="أيام التنبيه قبل الانتهاء" hint="مفصولة بفواصل؛ 0 = يوم الانتهاء"><input name="offsets" defaultValue={meta.offsets.join(', ')} dir="ltr" /></Field>
+        </FormSection>
+        <FormSection title="المستلمون" icon={UserRound} desc="مدير المنظومة يستلم التنبيهات دائمًا؛ أضف مسؤول الأسطول ليستلمها معه.">
+          <Field label="مسؤول الأسطول"><select name="fleetManagerUserId" defaultValue={meta.fleetManagerUserId ?? ''}><option value="">— لا أحد —</option>
+            {meta.users?.map(u => <option key={u.id} value={u.id}>{u.displayName} ({u.username})</option>)}</select></Field>
+        </FormSection>
+        <SaveBar actions={<>
+          {meta.isAdmin && <Button variant="quiet" icon={RefreshCw} onClick={() => act.run(async () => { const r = await post<{ sent: number }>('/api/documents/run-alerts'); return r }, 'جرى فحص الانتهاء الآن.')}>تشغيل الفحص الآن</Button>}
+          <Button type="submit" variant="primary" icon={Save} loading={act.busy}>حفظ</Button></>}>
+          <CalendarClock size={15} aria-hidden /> التنبيهات تصل إلى الجرس وإلى البريد إن كان مفعّلًا.
+        </SaveBar>
+      </form>
       <Drawer open={!!editing} onClose={() => setEditing(null)} width={640} title={editing === 'new' ? 'نوع وثيقة جديد' : `تعديل النوع: ${t?.name ?? ''}`}>
         {editing && (
           <form className="adm-form" onSubmit={saveType} key={t?.id ?? 'new'}>
@@ -228,7 +290,7 @@ function DocSettings({ meta }: { meta: DocMeta }) {
             <div className="adm-actions"><Button type="submit" variant="primary" icon={Save} loading={act.busy}>حفظ النوع</Button><Button onClick={() => setEditing(null)}>إلغاء</Button></div>
           </form>)}
       </Drawer>
-    </>
+    </div>
   )
 }
 
@@ -256,7 +318,6 @@ const MODE_TITLE: Record<Exclude<Mode, ''>, string> = { renew: 'تجديد', cor
 
 export function DocumentView() {
   const { id = '' } = useParams()
-  const nav = useNavigate()
   const act = useAction()
   const [mode, setMode] = useState<Mode>('')
   const q = useQuery({ queryKey: ['documents', 'one', id], queryFn: () => api<DocDetail>(`/api/documents/${id}`) })
@@ -273,61 +334,75 @@ export function DocumentView() {
     else if (mode === 'copy') act.run(async () => { await attach(d!.currentVersionId, file); setMode('') }, 'أُرفقت النسخة.')
   }
   const fieldVal = (k: string) => k === 'number' ? r.number : k === 'category' ? r.category : k === 'issuer' ? r.issuer : k === 'issueDate' ? r.issueDate : r.expiry
+  const cur = d.versions.find(v => v.current)
   const versionCols: Column<DocDetail['versions'][number]>[] = [
     { key: 'v', header: 'الإصدار', sm: 'lead', render: v => <span className="row" style={{ gap: 6 }}><b className="num">#{v.version}</b>{v.current && <Badge tone="brand">الحالي</Badge>}</span> },
-    { key: 'k', header: 'النوع', render: v => <>{v.kind}{v.note && <span className="sub doc-sub">{v.note}</span>}</> },
-    { key: 'n', header: 'الرقم', render: v => <span className="num">{v.number ?? '—'}<span className="sub doc-sub">{v.category ?? v.issuer ?? ''}</span></span> },
-    { key: 'i', header: 'الإصدار / البداية', render: v => <span className="num">{v.issueDate ?? '—'}</span> },
-    { key: 'e', header: 'الانتهاء', render: v => <span className="num">{v.expiry ?? '—'}</span> },
-    { key: 'a', header: 'سُجّل', render: v => <span className="num">{ksa(v.at)}<span className="sub doc-sub">{v.by}</span></span> },
+    { key: 'k', header: 'النوع', render: v => <CellText main={v.kind} sub={v.note} /> },
+    { key: 'n', header: 'الرقم', render: v => <CellText main={v.number ?? '—'} sub={v.category ?? v.issuer} mainNum /> },
+    { key: 'e', header: 'الصلاحية', render: v => <CellText main={v.expiry ?? '—'} sub={v.issueDate ? `من ${v.issueDate}` : undefined} mainNum subNum /> },
+    { key: 'a', header: 'سُجّل', render: v => <CellText main={ksa(v.at)} sub={v.by} mainNum /> },
     ...(d.canSeeCopies ? [{ key: 'f', header: 'النسخ', render: (v: DocDetail['versions'][number]) => <div className="row" style={{ gap: 6 }}>{v.files?.map(f => <CopyLink key={f.id} id={f.id} name={f.fileName} type={f.contentType} />)}{v.files?.length === 0 && <span className="sub">لا توجد</span>}</div> }] : []),
   ]
+  const days = r.daysLeft
+  const reason = docReason(r)
+
+  const main = <>
+    {d.canSeeCopies ? (
+      <Card title="نسخة الوثيقة" icon={FileImage} sub={cur ? `الإصدار الحالي #${cur.version} · سُجّل ${ksa(cur.at)}` : undefined}
+        actions={d.canEdit && <Button size="sm" variant="ghost" icon={Paperclip} onClick={() => setMode('copy')}>{cur?.files?.length ? 'إرفاق نسخة أخرى' : 'إرفاق نسخة'}</Button>}>
+        <DocCopy files={cur?.files ?? []} large />
+      </Card>) : <Alert tone="info">نسخ الوثيقة لا تظهر لصلاحيتك.</Alert>}
+    <Card flush title="الإصدارات" icon={Layers} sub="لا يُحذف أي إصدار؛ التجديد يضيف إصدارًا جديدًا." actions={<span className="ds-count num">{d.versions.length}</span>}>
+      <DataTable columns={versionCols} rows={d.versions} rowKey={v => v.id} />
+    </Card>
+    <Collapsible title="سجل الوثيقة" icon={History} count={d.history.length}>
+      {d.history.length === 0 ? <EmptyState title="لا يوجد سجل." /> : <ol className="doc-tl">{d.history.slice().reverse().map((h, i) => (
+        <li key={i}><span className="doc-tl-dot" aria-hidden />
+          <div className="doc-tl-h"><b>{h.action}</b><span className="sub num">{ksa(h.at)}</span><span className="sub">{h.by ?? '—'}</span></div>
+          {h.detail && <div className="doc-tl-d">{h.detail}</div>}
+          {(h.oldValue || h.newValue) && <div className="doc-tl-v num"><span className="old">{h.oldValue ?? ''}</span>{h.oldValue && h.newValue && ' ← '}<span className="new">{h.newValue ?? ''}</span></div>}
+        </li>))}</ol>}
+    </Collapsible>
+  </>
+  const aside = <>
+    <AsidePanel title="الصلاحية" className={`doc-a-status ${r.status}`}>
+      <div className="doc-days-big">
+        <b className="num">{days == null ? '—' : Math.abs(days)}</b>
+        <span>{days == null ? 'لا يوجد تاريخ انتهاء' : days < 0 ? 'يومًا منذ الانتهاء' : 'يومًا حتى الانتهاء'}</span>
+      </div>
+      <div className="doc-a-chip"><StatusChip kind="doc" value={r.status} label={r.statusLabel} />{reason && <span className={`ds-reason t-${reasonTone(r.status)}`}><span className="ds-reason-t">{reason}</span></span>}</div>
+    </AsidePanel>
+    <AsidePanel title="بيانات الوثيقة">
+      <FactList items={[
+        ...d.type.fields.filter(f => f.key !== 'image').map(f => ({ key: f.key, k: f.label, v: <span className="num">{fieldVal(f.key) ?? '—'}</span> })),
+        { key: 'man', k: 'إلزامية للتشغيل', v: r.mandatory ? 'نعم' : 'لا', title: r.mandatory ? 'تمنع إسناد الرحلات عند انتهائها' : undefined },
+        { key: 'ver', k: 'الإصدار الحالي', v: <span className="num">{r.version}</span> },
+        { key: 'upd', k: 'آخر تحديث', v: <span className="num">{dateOnly(r.updatedAt)}</span> },
+      ]} />
+    </AsidePanel>
+    <AsidePanel title={r.ownerKind === 'driver' ? 'السائق' : 'المركبة'}>
+      <div className="doc-a-owner"><span className="adm-dev"><OwnerIcon kind={r.ownerKind} size={17} /></span><b className={r.ownerKind === 'vehicle' ? 'num' : undefined}>{r.ownerName}</b></div>
+      {r.ownerKind === 'vehicle' && <Button size="sm" icon={Truck} to={`/custody/truck/${r.ownerId}?tab=docs`}>ملف الشاحنة ووثائقها</Button>}
+    </AsidePanel>
+  </>
   return (
     <>
       <PageHeader className="noprint" icon={FileText} crumbs={[{ label: 'وثائق المركبات والسائقين', to: '/documents' }]} title={r.typeName}
-        chips={<><StatusChip kind="doc" value={r.status} label={r.statusLabel} />{r.mandatory && <Badge tone="warn">إلزامية للتشغيل</Badge>}</>}
-        subtitle={<span className="doc-owner">{r.ownerKind === 'driver' ? <UserRound size={15} aria-hidden /> : <Truck size={15} aria-hidden />}{r.ownerKind === 'driver' ? 'السائق' : 'المركبة'}: <b className={r.ownerKind === 'vehicle' ? 'num' : undefined}>{r.ownerName}</b></span>}
-        actions={d.canEdit && <>
-          <Button variant="primary" icon={RefreshCw} onClick={() => setMode('renew')}>تجديد الوثيقة</Button>
-          <Button icon={FilePen} onClick={() => setMode('correct')}>تصحيح البيانات</Button>
-          {d.canSeeCopies && <Button icon={Paperclip} onClick={() => setMode('copy')}>إرفاق نسخة</Button>}
+        chips={<><StatusChip kind="doc" value={r.status} label={r.statusLabel} />{r.mandatory && <Badge tone="neutral">إلزامية للتشغيل</Badge>}</>}
+        subtitle={<span className="doc-owner"><OwnerIcon kind={r.ownerKind} size={15} />{r.ownerKind === 'driver' ? 'السائق' : 'المركبة'}: <b className={r.ownerKind === 'vehicle' ? 'num' : undefined}>{r.ownerName}</b>
+          {r.number && <> · الرقم <span className="num">{r.number}</span></>}</span>}
+        actions={<>
+          {d.canEdit && <Button variant="primary" icon={RefreshCw} onClick={() => setMode('renew')}>تجديد الوثيقة</Button>}
+          <ActionMenu items={[
+            { label: 'تصحيح البيانات', icon: FilePen, onClick: () => setMode('correct'), hidden: !d.canEdit },
+            { label: 'إرفاق نسخة', icon: Paperclip, onClick: () => setMode('copy'), hidden: !d.canEdit || !d.canSeeCopies },
+            { label: 'ملف الشاحنة', icon: Truck, to: `/custody/truck/${r.ownerId}`, hidden: r.ownerKind !== 'vehicle' },
+            { label: 'كل الوثائق', icon: Layers, to: '/documents' },
+            { label: 'طباعة', icon: Printer, onClick: () => window.print() },
+          ]} />
         </>} />
-      <div className="hub-tools noprint">
-        <Button variant="quiet" size="sm" icon={ArrowRight} onClick={() => nav(-1)}>رجوع</Button>
-        {r.ownerKind === 'vehicle' && <Button variant="quiet" size="sm" icon={Truck} to={`/custody/truck/${r.ownerId}`}>ملف الشاحنة</Button>}
-        <Button variant="quiet" size="sm" icon={Layers} to="/documents">كل الوثائق</Button>
-      </div>
       {!mode && act.banner}
-
-      <div className={`doc-hero ${r.status}`}>
-        <div className="doc-hero-d">
-          <span className="sub">الأيام المتبقية</span>
-          <b className="num">{r.daysLeft == null ? '—' : r.daysLeft < 0 ? `−${Math.abs(r.daysLeft)}` : r.daysLeft}</b>
-          <span className="sub">{r.daysLeft == null ? 'لا يوجد تاريخ انتهاء' : r.daysLeft < 0 ? 'انتهت الوثيقة' : 'يوم حتى الانتهاء'}</span>
-        </div>
-        <KeyValue min={170} items={[
-          ...d.type.fields.filter(f => f.key !== 'image').map(f => ({ key: f.key, k: f.label, v: <span className="num">{fieldVal(f.key) ?? '—'}</span> })),
-          { key: 'man', k: 'إلزامية للتشغيل', v: r.mandatory ? 'نعم — تمنع إسناد الرحلات عند انتهائها' : 'لا' },
-          { key: 'ver', k: 'الإصدار الحالي', v: <span className="num">{r.version}</span> },
-          { key: 'upd', k: 'آخر تحديث', v: <span className="num">{dateOnly(r.updatedAt)}</span> },
-        ]} />
-      </div>
-      {!d.canSeeCopies && <Alert tone="info">نسخ الوثيقة لا تظهر لصلاحيتك.</Alert>}
-
-      <div className="ds-stack adm-gap">
-        <Card flush title="الإصدارات (لا يُحذف أي إصدار)" icon={Layers} actions={<Count n={d.versions.length} unit="إصدار" />}>
-          <DataTable columns={versionCols} rows={d.versions} rowKey={v => v.id} />
-        </Card>
-        <Card title="سجل الوثيقة" icon={History}>
-          {d.history.length === 0 ? <EmptyState title="لا يوجد سجل." /> : <ol className="doc-tl">{d.history.slice().reverse().map((h, i) => (
-            <li key={i}><span className="doc-tl-dot" aria-hidden />
-              <div className="doc-tl-h"><b>{h.action}</b><span className="sub num">{ksa(h.at)}</span><span className="sub">{h.by ?? '—'}</span></div>
-              {h.detail && <div className="doc-tl-d">{h.detail}</div>}
-              {(h.oldValue || h.newValue) && <div className="doc-tl-v num"><span className="old">{h.oldValue ?? ''}</span>{h.oldValue && h.newValue && ' ← '}<span className="new">{h.newValue ?? ''}</span></div>}
-            </li>))}</ol>}
-        </Card>
-      </div>
-      <div className="sub adm-gap">{fmt(d.versions.length)} إصدار · آخر تحديث {dateOnly(r.updatedAt)}</div>
+      <DetailLayout className="doc-detail" main={main} aside={aside} />
 
       <Drawer open={!!mode} onClose={() => setMode('')} width={560} title={mode ? `${MODE_TITLE[mode]} — ${r.typeName}` : ''}>
         {mode && (
