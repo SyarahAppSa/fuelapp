@@ -11,6 +11,7 @@
 import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { call as rawCall, token, B } from './fuauth.mjs';
+import { attachRequiredDocs } from './order-docs.mjs';
 async function call(...args) { for (let i = 0; ; i++) { const r = await rawCall(...args); if (r.s !== 429 || i > 30) return r; await new Promise(res => setTimeout(res, 3000)); } }
 let fails = 0;
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) { fails++; process.exitCode = 1 } };
@@ -106,7 +107,11 @@ const ledgerOf = async (v) => (await G(admin, `/api/meters/${v.meterId}/ledger`)
 let m2 = await ledgerOf(V2);
 if (m2.last == null) { await P(admin, `/api/meters/${V2.meterId}/baseline`, { reading: 50000 }); await P(sup, `/api/meters/${V2.meterId}/approve-baseline`); m2 = await ledgerOf(V2); }
 const meter = { [V1.id]: (await ledgerOf(V1)).last ?? 0, [V2.id]: m2.last };
-async function newOrder(note) { return (await P(sup, '/api/orders', { customerId: C1.id, type: 'TransportAndSupply', product: 'ديزل', qtyRequested: 20000, priority: 'Scheduled', customerRef: `PO-${tag}-${note}`, transportRatePerLiter: 0.12, fuelPricePerLiter: 1.7 })).j.order; }
+async function newOrder(note) {
+  const o = (await P(sup, '/api/orders', { customerId: C1.id, type: 'TransportAndSupply', product: 'ديزل', qtyRequested: 20000, priority: 'Scheduled', customerRef: `PO-${tag}-${note}`, transportRatePerLiter: 0.12, fuelPricePerLiter: 1.7 })).j.order;
+  await attachRequiredDocs(sup, o.id);   // «أمر الشراء من العميل» is required before dispatch
+  return o;
+}
 async function dispatch(o, v, n) { const r = await P(sup, `/api/orders/${o.id}/trips`, { vehicleId: v.id, stationId: aramco.id, sourceRef: `AR-${tag}-${n}`, qty: 10000 }); if (!r.j?.tripId) console.log('dispatch', r.s, JSON.stringify(r.j)); return r.j; }
 const receipts = async (tripId) => (await G(sup, `/api/sites/${C1.id}/tanks/${T1.id}/movements`)).j.movements.concat((await G(sup, `/api/sites/${C1.id}/tanks/${T2.id}/movements`)).j.movements)
   .filter(m => m.tripId === tripId && m.kind === 'Receipt');

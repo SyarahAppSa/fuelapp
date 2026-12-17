@@ -80,7 +80,8 @@ public static class WorkBoardDemo
         foreach (var o in marked) if ((await OrderDocs.MissingAsync(db, o)).Count > 0) { missing = o; break; }
         if (missing is null)
         {
-            var customer = await db.Customers.OrderBy(c => c.Name).FirstOrDefaultAsync() ?? db.Customers.Add(new Customer { Name = "مقاولات الشرقية (تجريبي)", Project = "مشروع الطريق", Site = "الدمام — موقع 4" }).Entity;
+            // not the ops-cycle demo site (Seed__OpsScenario): its order, tanks and disruption tell their own story
+            var customer = await db.Customers.OrderBy(c => c.Site == OpsScenario.SiteName).ThenBy(c => c.Name).FirstOrDefaultAsync() ?? db.Customers.Add(new Customer { Name = "مقاولات الشرقية (تجريبي)", Project = "مشروع الطريق", Site = "الدمام — موقع 4" }).Entity;
             await db.SaveChangesAsync();
             var orders = new OrderService(db, new TripService(db, new MeterLedger(db), new AssignmentService(db, audit), audit), audit, new ReadinessService(db, new DocumentService(db), audit));
             var n = await db.Orders.CountAsync(o => o.Notes != null && o.Notes.StartsWith(ScenarioNote)) + 1;

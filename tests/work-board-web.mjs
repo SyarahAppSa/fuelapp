@@ -50,7 +50,9 @@ const item = (page, kind, text) => page.locator(`[data-kind="${kind}"]`, text ? 
   await shot(page, '1-ops-1440-before');
   // drill-down tile
   await page.click('[data-tile="truck-not-ready"]'); await page.waitForTimeout(400);
-  ok(await page.locator('[data-kind]').count() === 1 && new URL(page.url()).searchParams.get('kind') === 'truck-not-ready', 'count tile filters the inbox (?kind=truck-not-ready)');
+  // only that kind remains (one truck in the work-board scenario; the ops-cycle scenario, when loaded too, adds its out-of-service demo truck)
+  const shown = await page.locator('[data-kind]').count();
+  ok(shown >= 1 && shown === await page.locator('[data-kind="truck-not-ready"]').count() && new URL(page.url()).searchParams.get('kind') === 'truck-not-ready', `count tile filters the inbox (?kind=truck-not-ready: ${shown})`);
   await page.click('[data-tile="truck-not-ready"]');
   // open the order from the board: hub shows the flag, the documents panel and the next actor
   const orderNo = await item(page, 'order-doc-missing').getAttribute('data-record');

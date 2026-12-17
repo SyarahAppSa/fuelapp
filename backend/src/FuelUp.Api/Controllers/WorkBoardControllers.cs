@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.ComponentModel.DataAnnotations;
 using FuelUp.Api.Security;
 using FuelUp.Domain;
@@ -65,7 +66,7 @@ public class WorkController(ActorAccessor actor, WorkService work) : ControllerB
 }
 
 /// <summary>
-/// Unified search (Ctrl/⌘+K): orders, trips, fill reports, trucks, drivers, customers, fleet documents, custody parts and users,
+/// Unified search (Ctrl/⌘+K): orders, trips, fill reports, trucks, drivers, customers, fleet documents, custody parts, site tanks, invoices and users,
 /// each type only for callers allowed to open it, top results per type, inside the caller's company (explicit company filter and
 /// row-level security). Arabic is folded the same way on both sides (<see cref="ArabicText"/>).
 /// </summary>
@@ -148,6 +149,28 @@ public class SearchController(FuelUpDb db, ActorAccessor actor) : ControllerBase
             var parts = await db.Parts.AsNoTracking().Where(x => ids.Contains(x.Id) || catIds.Contains(x.CatalogId)).OrderBy(x => x.InternalNo).Take(take).ToListAsync();
             var names = await db.PartCatalog.AsNoTracking().ToDictionaryAsync(c => c.Id, c => new { c.Name, c.Code });
             hits.AddRange(parts.Select(x => new Hit("part", "قطع الغيار والعُهد", x.Id, x.InternalNo, $"{names.GetValueOrDefault(x.CatalogId)?.Name} ({names.GetValueOrDefault(x.CatalogId)?.Code})" + (x.Serial is null ? "" : $" · {x.Serial}") + (x.HolderRef is null ? "" : $" · عهدة {x.HolderRef}"), $"/custody/part/{x.Id}")));
+        }
+        if (a.Can(Section.Sites))
+        {
+            // sites (customers with tanks) and their tanks: «تشغيل الموقع»
+            var ids = await IdsAsync("site_tanks", ["name", "sensor_id"], p, take);
+            var siteIds = await IdsAsync("customers", ["name", "site", "project"], p, take * 3);
+            var tanks = await db.SiteTanks.AsNoTracking().Where(t => ids.Contains(t.Id) || siteIds.Contains(t.CustomerId)).OrderBy(t => t.Name).Take(take * 2).ToListAsync();
+            var cids = tanks.Select(t => t.CustomerId).Distinct().ToList();
+            var custs = await db.Customers.AsNoTracking().Where(c => cids.Contains(c.Id)).ToDictionaryAsync(c => c.Id);
+            hits.AddRange(tanks.Where(t => custs.ContainsKey(t.CustomerId)).Take(take).Select(t => new Hit("tank", "المواقع والخزانات", t.Id, $"«{t.Name}» — {custs[t.CustomerId].Site ?? custs[t.CustomerId].Name}",
+                $"{custs[t.CustomerId].Name} · الرصيد {t.Balance.ToString("#,0", CultureInfo.InvariantCulture)} من {t.Capacity.ToString("#,0", CultureInfo.InvariantCulture)} · حد الأمان {t.SafetyLevel.ToString("#,0", CultureInfo.InvariantCulture)}" + (t.IsActive ? "" : " · موقوف"),
+                $"/sites/{t.CustomerId}")));
+        }
+        if (a.Can(Section.Costs))
+        {
+            var ids = await IdsAsync("invoices", ["no", "customer_name"], p, take);
+            var invs = await db.Invoices.AsNoTracking().Where(i => ids.Contains(i.Id)).OrderByDescending(i => i.CreatedAt).ToListAsync();
+            var oids = invs.Select(i => i.OrderId).Distinct().ToList();
+            var onos = await db.Orders.AsNoTracking().Where(o => oids.Contains(o.Id)).ToDictionaryAsync(o => o.Id, o => o.No);
+            hits.AddRange(invs.Select(i => new Hit("invoice", "الفواتير", i.Id, i.No,
+                $"{i.CustomerName} · الطلب {onos.GetValueOrDefault(i.OrderId)} · {(i.Status == InvoiceStatus.Draft ? "مسودة" : "صادرة")} · {i.Total.ToString("#,0.00", CultureInfo.InvariantCulture)} {i.Currency}",
+                $"/orders/{i.OrderId}/reconciliation")));
         }
         if (a.Can(Section.Users))
         {

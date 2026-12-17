@@ -167,6 +167,9 @@ public static class OpsScenario
         var order = await orders.CreateAsync(boss, new CreateOrderInput(site.Id, OrderType.TransportAndSupply, "ديزل", 20000, OrderPriority.Urgent, now.AddHours(-14), now.AddHours(8),
             "PO-JB-DEMO-001", "عرض دورة التشغيل: رحلتان، الثانية متأخرة وخزان المولدات منخفض.", 0.12m, 1.66m));
         order.TankId = main.Id;
+        // «مستندات الطلب»: the customer's purchase order is attached (the PO policy blocks dispatch of new orders without it)
+        await Paper(db, store, OrderDocs.OwnerType, order.Id, OrderDocPolicy.PurchaseOrder, "أمر الشراء PO-JB-DEMO-001", 20000, now.AddHours(-14), admin.Id, null, null);
+        audit.Write(boss, "order", order.Id, "إرفاق مستند", "«أمر الشراء من العميل» · أمر الشراء PO-JB-DEMO-001");
         await db.SaveChangesAsync();
 
         // trip 1: documented in «تقرير التعبئة» (four tank photos, meter photos, loading document), receipt 9,990 L

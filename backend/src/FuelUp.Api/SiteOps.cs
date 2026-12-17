@@ -361,17 +361,7 @@ public class SiteOverviewBuilder(FuelUpDb db, DisruptionService disruptions, Tan
         var limits = await readiness.LimitsAsync(ct);
 
         // expected arrival of each open trip and its tank
-        var arrivals = new List<(Trip Trip, Guid? TankId, DateTimeOffset? At, string Basis, bool Late)>();
-        foreach (var t in open)
-        {
-            var (tankId, _) = await tanks.ResolveAsync(t, ct);
-            if (dis.TryGetValue(t.Id, out var d)) { arrivals.Add((t, tankId, d.RevisedEta, d.EtaBasis, true)); continue; }
-            var stale = TripPhases.Of(t, now, limits).Phase == TripPhases.Stale;
-            if (t.Status is TripStatus.Arrived or TripStatus.Unloading) arrivals.Add((t, tankId, now, "في الموقع الآن", false));
-            else if (t.Status is TripStatus.WaitingLoad or TripStatus.Loaded or TripStatus.EnRoute && !stale)
-                arrivals.Add((t, tankId, t.Eta, t.Eta is null ? "بلا موعد وصول" : "الموعد المجدول", false));
-            else arrivals.Add((t, tankId, null, stale ? "رحلة قديمة تحتاج إغلاقًا" : "سُلّمت", false));
-        }
+        var arrivals = await ArrivalsAsync(open, dis, now, limits, ct);
 
         // tanks
         var tankViews = new List<object>(); var alerts = new List<object>();
@@ -381,9 +371,7 @@ public class SiteOverviewBuilder(FuelUpDb db, DisruptionService disruptions, Tan
             var cover = TankProjection.DaysOfCover(tk.Balance, tk.SafetyLevel, rate.PerDay);
             var below = TankProjection.WhenReaches(tk.Balance, tk.SafetyLevel, rate.PerDay, now);
             var empty = TankProjection.WhenReaches(tk.Balance, 0, rate.PerDay, now);
-            var incoming = arrivals.Where(x => x.TankId == tk.Id && x.Trip.Status is not (TripStatus.AwaitingApproval or TripStatus.UnderReview) && (x.At != null || dis.ContainsKey(x.Trip.Id))).ToList();
-            var next = incoming.Where(x => x.At != null).OrderBy(x => x.At).FirstOrDefault();
-            var nextFirst = next.Trip is null ? incoming.FirstOrDefault() : next;
+            var (incoming, next, nextFirst) = Incoming(arrivals, dis, tk.Id);
             decimal? sensorDiff = tk.SensorReading is { } sr ? sr - tk.Balance : null;
             var sensorStale = tk.SensorAt is { } sa && now - sa > SensorStale;
             tankViews.Add(new
@@ -404,7 +392,8 @@ public class SiteOverviewBuilder(FuelUpDb db, DisruptionService disruptions, Tan
                 notes = $"شحنة إضافية لـ«{tk.Name}» — {c.Site}: الرصيد {OpsClock.Qty(tk.Balance)} {unit}، حد الأمان {OpsClock.Qty(tk.SafetyLevel)}",
             };
             object OrderAction() => new { kind = "order", label = "طلب شحنة إضافية", prefill = orderPrefill, allowed = a.Can(Section.Ops, PermissionLevel.Edit) };
-            if (tk.Balance <= tk.SafetyLevel)
+            var risk = Classify(tk, below, next.Trip, next.At, now);
+            if (risk?.Code == BelowSafety)
                 alerts.Add(new
                 {
                     level = "critical", code = "below-safety", tankId = tk.Id,
@@ -412,9 +401,9 @@ public class SiteOverviewBuilder(FuelUpDb db, DisruptionService disruptions, Tan
                     reason = $"الرصيد الدفتري {OpsClock.Qty(tk.Balance)} {unit} وحد الأمان {OpsClock.Qty(tk.SafetyLevel)}" + (nextFirst.Trip is { } n0 ? $"؛ أقرب وصول {n0.No} {clock.When(nextFirst.At)}" : "؛ لا توجد شحنة قادمة"),
                     actions = new List<object> { OrderAction() },
                 });
-            else if (below is { } b)
+            else if (risk is not null && below is { } b)
             {
-                if (next.Trip is { } n && next.At is { } at && b < at)
+                if (risk.Value.Code == BelowBeforeArrival && next.Trip is { } n && next.At is { } at)
                 {
                     var acts = new List<object>();
                     if (dis.ContainsKey(n.Id)) acts.Add(new { kind = "disruption", label = $"فتح {n.No} في مركز معالجة التعثر", tripId = n.Id, allowed = a.Can(Section.Ops) || a.Can(Section.Assign) });
@@ -428,14 +417,14 @@ public class SiteOverviewBuilder(FuelUpDb db, DisruptionService disruptions, Tan
                         actions = acts,
                     });
                 }
-                else if (next.Trip is null && b < now.AddHours(72))
+                else if (risk.Value.Code == NoArrival)
                 {
                     var acts = new List<object>();
                     if (nextFirst.Trip is { } nb && dis.ContainsKey(nb.Id)) acts.Add(new { kind = "disruption", label = $"فتح {nb.No} في مركز معالجة التعثر", tripId = nb.Id, allowed = a.Can(Section.Ops) || a.Can(Section.Assign) });
                     acts.Add(OrderAction());
                     alerts.Add(new
                     {
-                        level = b < now.AddHours(24) ? "critical" : "warning", code = "no-arrival", tankId = tk.Id,
+                        level = risk.Value.Level, code = NoArrival, tankId = tk.Id,
                         title = $"سينخفض «{tk.Name}» تحت حد الأمان {clock.When(b)} ولا يوجد وصول مؤكد قبله",
                         reason = nextFirst.Trip is { } nf ? $"الرحلة {nf.No} بلا وصول متوقع: {nextFirst.Basis}" : "لا توجد رحلة مفتوحة إلى هذا الخزان",
                         actions = acts,
@@ -593,6 +582,82 @@ public class SiteOverviewBuilder(FuelUpDb db, DisruptionService disruptions, Tan
             disruptions = dis.Count,
             can = new { editTanks = canEdit, createOrder = a.Can(Section.Ops, PermissionLevel.Edit), costs = a.Can(Section.Costs), disruptions = a.Can(Section.Ops) || a.Can(Section.Assign) },
         };
+    }
+
+    public const string BelowSafety = "below-safety", BelowBeforeArrival = "below-before-arrival", NoArrival = "no-arrival";
+
+    /// <summary>
+    /// The safety alert of a tank (same rule on «تشغيل الموقع» and on «لوحة عملي»): under the safety level now; projected under it before the
+    /// next expected arrival; or projected under it within 72 hours with no arrival expected (critical within 24 hours). Null: no alert.
+    /// </summary>
+    public static (string Code, string Level)? Classify(SiteTank tk, DateTimeOffset? below, Trip? next, DateTimeOffset? nextAt, DateTimeOffset now)
+    {
+        if (tk.Balance <= tk.SafetyLevel) return (BelowSafety, "critical");
+        if (below is not { } b) return null;
+        if (next is not null && nextAt is { } at && b < at) return (BelowBeforeArrival, "critical");
+        if (next is null && b < now.AddHours(72)) return (NoArrival, b < now.AddHours(24) ? "critical" : "warning");
+        return null;
+    }
+
+    private record struct Arrival(Trip Trip, Guid? TankId, DateTimeOffset? At, string Basis, bool Late);
+
+    /// <summary>Expected arrival of each open trip and its tank: the revised arrival of a disrupted trip, now for one on site, else its ETA.</summary>
+    private async Task<List<Arrival>> ArrivalsAsync(List<Trip> open, Dictionary<Guid, Disruption> dis, DateTimeOffset now, StaleLimits limits, CancellationToken ct)
+    {
+        var arrivals = new List<Arrival>();
+        foreach (var t in open)
+        {
+            var (tankId, _) = await tanks.ResolveAsync(t, ct);
+            if (dis.TryGetValue(t.Id, out var d)) { arrivals.Add(new(t, tankId, d.RevisedEta, d.EtaBasis, true)); continue; }
+            var stale = TripPhases.Of(t, now, limits).Phase == TripPhases.Stale;
+            if (t.Status is TripStatus.Arrived or TripStatus.Unloading) arrivals.Add(new(t, tankId, now, "في الموقع الآن", false));
+            else if (t.Status is TripStatus.WaitingLoad or TripStatus.Loaded or TripStatus.EnRoute && !stale)
+                arrivals.Add(new(t, tankId, t.Eta, t.Eta is null ? "بلا موعد وصول" : "الموعد المجدول", false));
+            else arrivals.Add(new(t, tankId, null, stale ? "رحلة قديمة تحتاج إغلاقًا" : "سُلّمت", false));
+        }
+        return arrivals;
+    }
+
+    /// <summary>The shipments coming to a tank, the earliest expected one, and the first one (expected or not, e.g. a blocked trip).</summary>
+    private static (List<Arrival> Incoming, Arrival Next, Arrival NextFirst) Incoming(List<Arrival> arrivals, Dictionary<Guid, Disruption> dis, Guid tankId)
+    {
+        var incoming = arrivals.Where(x => x.TankId == tankId && x.Trip.Status is not (TripStatus.AwaitingApproval or TripStatus.UnderReview) && (x.At != null || dis.ContainsKey(x.Trip.Id))).ToList();
+        var next = incoming.Where(x => x.At != null).OrderBy(x => x.At).FirstOrDefault();
+        return (incoming, next, next.Trip is null ? incoming.FirstOrDefault() : next);
+    }
+
+    /// <summary>A tank at risk (for «لوحة عملي»): the alert code and level, when it goes under the safety level, and the arrival it is compared with.</summary>
+    public record TankRisk(SiteTank Tank, Customer Site, string Code, string Level, DateTimeOffset? BelowAt, string? NextTripNo, Guid? NextTripId, DateTimeOffset? NextAt,
+        string? NextBasis, bool NextDisrupted, decimal RatePerDay, string RateBasis, string Unit, OpsClock Clock);
+
+    /// <summary>Every active tank of the company with a safety alert (the same rule as the site page), computed in one pass over the open trips.</summary>
+    public async Task<List<TankRisk>> RisksAsync(Actor a, CancellationToken ct = default)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var all = await db.SiteTanks.Where(t => t.IsActive).ToListAsync(ct);
+        if (all.Count == 0) return [];
+        var company = await CompanySettings.GetAsync(db, ct);
+        var clock = new OpsClock(CompanySettings.Zone(company));
+        var unit = CompanySettings.UnitLabel(company.VolumeUnit);
+        var siteIds = all.Select(t => t.CustomerId).Distinct().ToList();
+        var sites = await db.Customers.Where(c => siteIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, ct);
+        var open = await db.Trips.Include(t => t.Loading).Include(t => t.Deliveries).Include(t => t.Handovers)
+            .Where(t => siteIds.Contains(t.CustomerId) && t.Status != TripStatus.Approved && t.Status != TripStatus.Cancelled).OrderBy(t => t.Eta).ThenBy(t => t.CreatedAt).ToListAsync(ct);
+        var dis = open.Count == 0 ? [] : (await disruptions.DetectAsync(a, clock, ct: ct)).Where(d => siteIds.Contains(d.Trip.CustomerId)).ToDictionary(d => d.Trip.Id);
+        var arrivals = await ArrivalsAsync(open, dis, now, await readiness.LimitsAsync(ct), ct);
+        var res = new List<TankRisk>();
+        foreach (var tk in all)
+        {
+            if (sites.GetValueOrDefault(tk.CustomerId) is not { } site) continue;
+            var rate = await disruptions.RateAsync(tk, now, ct);
+            var below = TankProjection.WhenReaches(tk.Balance, tk.SafetyLevel, rate.PerDay, now);
+            var (_, next, nextFirst) = Incoming(arrivals, dis, tk.Id);
+            if (Classify(tk, below, next.Trip, next.At, now) is not { } risk) continue;
+            var shown = next.Trip is null ? nextFirst : next;
+            res.Add(new(tk, site, risk.Code, risk.Level, below, shown.Trip?.No, shown.Trip?.Id, shown.At, shown.Trip is null ? null : shown.Basis,
+                shown.Trip is { } st && dis.ContainsKey(st.Id), rate.PerDay, rate.BasisLabel, unit, clock));
+        }
+        return res;
     }
 
     private static string Mask(string phone) => phone.Length <= 4 ? "••••" : new string('•', phone.Length - 3) + phone[^3..];

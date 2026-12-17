@@ -22,6 +22,8 @@ function quick(me?: Me) {
     { to: '/orders', label: '+ طلب عميل', show: can(me, 'Ops', 'Edit') },
     { to: '/dispatch', label: 'لوحة التوزيع', show: can(me, 'Ops') },
     { to: '/trips?scope=open', label: 'الرحلات المفتوحة', show: can(me, 'Ops') },
+    { to: '/disruptions', label: 'مركز معالجة التعثر', show: can(me, 'Ops') || can(me, 'Assign') },
+    { to: '/sites', label: 'تشغيل المواقع', show: can(me, 'Sites') },
     { to: '/fill-reports', label: 'مراجعة تقارير التعبئة', show: can(me, 'FillReports') },
     { to: '/custody?tab=moves', label: 'حركات العهد', show: can(me, 'Custody', 'Edit') },
     { to: '/custody', label: 'العُهد وقطع الغيار', show: can(me, 'Custody') },

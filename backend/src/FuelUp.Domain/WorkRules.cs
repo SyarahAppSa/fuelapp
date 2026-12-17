@@ -113,7 +113,9 @@ public static class WorkRules
         TripStale = "trip-stale", TripApproval = "trip-approval", FillReportReview = "fill-report-review", FillReportReturned = "fill-report-returned",
         Retake = "retake", HandoverAck = "handover-ack", Correction = "correction", Baseline = "baseline", TruckNotReady = "truck-not-ready",
         DriverNotReady = "driver-not-ready", DocExpiring = "doc-expiring", WorkOrderOpen = "workorder-open", CustodyAccept = "custody-accept",
-        PartRepairOverdue = "part-repair-overdue";
+        PartRepairOverdue = "part-repair-overdue",
+        // operations cycle (docs/OPS-CYCLE.md)
+        Disruption = "disruption", TankLow = "tank-below-safety", ChargeApproval = "charge-approval", InvoiceDraft = "invoice-draft";
 
     public static readonly IReadOnlyDictionary<string, string> Labels = new Dictionary<string, string>
     {
@@ -123,12 +125,13 @@ public static class WorkRules
         [Correction] = "طلب تصحيح بانتظار القرار", [Baseline] = "قراءة تأسيسية بانتظار الاعتماد", [TruckNotReady] = "شاحنة غير جاهزة للإسناد",
         [DriverNotReady] = "سائق غير جاهز للإسناد", [DocExpiring] = "وثيقة تقارب الانتهاء", [WorkOrderOpen] = "أمر صيانة مفتوح",
         [CustodyAccept] = "عهدة بانتظار القبول", [PartRepairOverdue] = "قطعة متأخرة في الإصلاح",
+        [Disruption] = "رحلة متعثرة", [TankLow] = "خزان موقع تحت حد الأمان", [ChargeApproval] = "رسوم رحلة بانتظار الاعتماد", [InvoiceDraft] = "فاتورة مسودة بانتظار الإصدار",
     };
 
     // owner roles (labels of who acts; the server decides who that is from permissions, not from role names)
     public const string OrderOwner = "مسؤول الطلبات (التشغيل)", Dispatcher = "مسؤول التوزيع والإسناد", Approver = "معتمد العمليات", Reviewer = "مراجع تقارير التعبئة",
         DocsOwner = "مسؤول الوثائق", Workshop = "الورشة (أوامر الصيانة)", AssignOwner = "مسؤول الإسناد", Storekeeper = "أمين المستودع", MetersOwner = "مسؤول العدادات",
-        DriverRole = "السائق", ReceiverRole = "المستلم";
+        DriverRole = "السائق", ReceiverRole = "المستلم", SitesOwner = "مسؤول تشغيل المواقع", CostsOwner = "المالية (الفواتير)";
 
     public static string Label(string kind) => Labels.GetValueOrDefault(kind, kind);
 

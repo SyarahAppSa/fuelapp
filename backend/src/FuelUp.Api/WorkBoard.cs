@@ -29,7 +29,7 @@ public record FleetBlock(string Code, string Text, bool Overridable, string? Ref
 /// custody hand-overs. Ownership is decided by permissions (who may do the step), never by role names; items tied to one person
 /// (the driver who must accept a hand-over or fix a returned report) go to that person.
 /// </summary>
-public class WorkService(FuelUpDb db, ReadinessService readiness, DocumentService docs, TripService trips)
+public class WorkService(FuelUpDb db, ReadinessService readiness, DocumentService docs, TripService trips, DisruptionService disruptions, SiteOverviewBuilder sites)
 {
     private sealed class Cand
     {
@@ -422,6 +422,8 @@ public class WorkService(FuelUpDb db, ReadinessService readiness, DocumentServic
             }
         }
 
+        await OpsCycleAsync(a, list, now, ct);
+
         return list
             .Select(c => (c, act: c.Acts(a), follow: c.Follows(a)))
             .Where(x => x.act || x.follow)
@@ -430,6 +432,110 @@ public class WorkService(FuelUpDb db, ReadinessService readiness, DocumentServic
                 x.c.Actions.Where(y => y.Allowed(a)).Select(y => y.Action).ToList(), x.c.At))
             .OrderBy(i => i.Relation == "act" ? 0 : 1).ThenBy(i => WorkRules.Rank(i.Overdue, i.Severity)).ThenBy(i => i.DueAt ?? DateTimeOffset.MaxValue).ThenBy(i => i.At)
             .ToList();
+    }
+
+    private static bool SitesEdit(Actor a) => a.Can(Section.Sites, PermissionLevel.Edit);
+    private static bool CostsEdit(Actor a) => a.Can(Section.Costs, PermissionLevel.Edit);
+
+    /// <summary>
+    /// Operations-cycle items (docs/OPS-CYCLE.md): open disruptions (the assigner decides, the dispatcher follows), site tanks projected
+    /// under the safety level before the next arrival (same rule as «تشغيل الموقع»), trip charges waiting for approval (the approver
+    /// decides, whoever added them follows) and invoice drafts waiting to be issued (Costs: Edit).
+    /// </summary>
+    private async Task OpsCycleAsync(Actor a, List<Cand> list, DateTimeOffset now, CancellationToken ct)
+    {
+        var company = await CompanySettings.GetAsync(db, ct);
+        var clock = new OpsClock(CompanySettings.Zone(company));
+        if (AssignEdit(a) || OpsEdit(a))
+        {
+            foreach (var d in await disruptions.DetectAsync(a, clock, ct: ct))
+            {
+                if (d.Accepted != null) continue;   // the delay was accepted with a written reason: no step left until something new happens
+                var t = d.Trip;
+                var link = $"/disruptions?trip={t.Id}";
+                var late = d.Reasons.Any(r => r.Type == "late");
+                var where = $"{t.Snapshot?.CustomerName}" + (d.Order is { } o ? $"، الطلب {o.No}" : "") + $"، {t.Snapshot?.Plate} / {t.Snapshot?.DriverName}";
+                var impact = d.Impact is { BelowSafetyBeforeArrival: true } && d.Tank is { } tk ? $"؛ «{tk.Name}» سينخفض تحت حد الأمان قبل الوصول" : "";
+                list.Add(new Cand
+                {
+                    Kind = WorkRules.Disruption, Key = d.Key, Title = $"الرحلة {t.No} متعثرة" + (d.Severity == "critical" ? " — أثر حرج على خزان الموقع" : ""),
+                    Reason = string.Join("؛ ", d.Reasons.Select(r => r.Text)) + $" ({where})" + impact,
+                    RecordType = "trip", RecordId = t.Id, RecordNo = t.No, Link = link, Owner = WorkRules.AssignOwner,
+                    Next = $"{WorkRules.DriverRole}: تنفيذ الرحلة بالخطة المعتمدة (إسناد بديل، موعد جديد أو قبول التأخير)",
+                    Due = t.Eta, Overdue = late, Severity = d.Severity is "critical" or "high" ? WorkRules.High : WorkRules.Medium, At = t.Eta ?? t.CreatedAt,
+                    Acts = AssignEdit, Follows = OpsEdit, FollowNote = "بانتظار قرار مسؤول الإسناد في «مركز معالجة التعثر»",
+                }.Act(new WorkAction("resolve", "معالجة التعثر", "link", link), x => x.Can(Section.Ops) || x.Can(Section.Assign)));
+            }
+        }
+        if (a.Can(Section.Sites) && (SitesEdit(a) || OpsEdit(a)))
+        {
+            foreach (var r in await sites.RisksAsync(a, ct))
+            {
+                var tk = r.Tank;
+                var link = $"/sites/{r.Site.Id}";
+                var c = r.Clock;
+                var (title, why) = r.Code switch
+                {
+                    SiteOverviewBuilder.BelowSafety => ($"«{tk.Name}» في {r.Site.Site ?? r.Site.Name} تحت حد الأمان الآن",
+                        $"الرصيد الدفتري {OpsClock.Qty(tk.Balance)} {r.Unit} وحد الأمان {OpsClock.Qty(tk.SafetyLevel)}" + (r.NextTripNo is { } n0 ? $"؛ أقرب وصول {n0} {c.When(r.NextAt)}" : "؛ لا توجد شحنة قادمة")),
+                    SiteOverviewBuilder.BelowBeforeArrival => ($"«{tk.Name}» في {r.Site.Site ?? r.Site.Name} سينخفض تحت حد الأمان قبل وصول {r.NextTripNo}",
+                        $"تحت حد الأمان {c.When(r.BelowAt)} والوصول المتوقع للرحلة {r.NextTripNo} {c.When(r.NextAt)} ({r.NextBasis})؛ الرصيد {OpsClock.Qty(tk.Balance)} {r.Unit}، حد الأمان {OpsClock.Qty(tk.SafetyLevel)}، الاستهلاك {OpsClock.Qty(r.RatePerDay)}/يوم ({r.RateBasis})"),
+                    _ => ($"«{tk.Name}» في {r.Site.Site ?? r.Site.Name} بلا شحنة مؤكدة قبل حد الأمان",
+                        $"تحت حد الأمان {c.When(r.BelowAt)} ولا يوجد وصول متوقع قبله" + (r.NextTripNo is { } nf ? $" (الرحلة {nf}: {r.NextBasis})" : "") + $"؛ الرصيد {OpsClock.Qty(tk.Balance)} {r.Unit}، الاستهلاك {OpsClock.Qty(r.RatePerDay)}/يوم"),
+                };
+                var cand = new Cand
+                {
+                    Kind = WorkRules.TankLow, Key = r.Code, Title = title, Reason = why, RecordType = "tank", RecordId = tk.Id, RecordNo = tk.Name, Link = link, Owner = WorkRules.SitesOwner,
+                    Next = $"{WorkRules.Dispatcher}: تقديم الشحنة أو إسناد شحنة إضافية", Due = r.BelowAt, Overdue = r.Code == SiteOverviewBuilder.BelowSafety,
+                    Severity = r.Level == "critical" ? WorkRules.High : WorkRules.Medium, At = now,
+                    Acts = SitesEdit, Follows = x => OpsEdit(x) && x.Can(Section.Sites), FollowNote = "الموقع معرض لنفاد الوقود قبل وصول الشحنة",
+                };
+                cand.Act(Open(link, "فتح تشغيل الموقع"), x => x.Can(Section.Sites));
+                if (r.NextDisrupted && r.NextTripId is { } dt) cand.Act(new WorkAction("disruption", $"فتح {r.NextTripNo} في مركز معالجة التعثر", "link", $"/disruptions?trip={dt}"), x => x.Can(Section.Ops) || x.Can(Section.Assign));
+                list.Add(cand);
+            }
+        }
+        if (Approver(a) || OpsEdit(a))
+        {
+            var pending = await db.TripCharges.AsNoTracking().Where(x => x.Status == ApprovalState.Pending).OrderBy(x => x.CreatedAt).Take(200).ToListAsync(ct);
+            var tids = pending.Select(x => x.TripId).Distinct().ToList();
+            var tr = (await db.Trips.AsNoTracking().Where(t => tids.Contains(t.Id)).ToListAsync(ct)).ToDictionary(t => t.Id, t => new { t.No, t.OrderId, Customer = t.Snapshot?.CustomerName });
+            var money = a.Can(Section.Costs);
+            foreach (var x in pending)
+            {
+                var t = tr.GetValueOrDefault(x.TripId);
+                var link = t?.OrderId is { } oid ? $"/orders/{oid}/reconciliation" : $"/trips?open={x.TripId}";
+                var by = x.CreatedBy;
+                list.Add(new Cand
+                {
+                    Kind = WorkRules.ChargeApproval, Key = x.Id.ToString(), Title = $"{CompanySettings.ChargeLabel(x.Kind)} على الرحلة {t?.No} بانتظار الاعتماد",
+                    Reason = x.Note + (money ? $" · {x.Amount.ToString("#,0.00", CultureInfo.InvariantCulture)} {company.Currency}" : "") + (t?.Customer is { } cn ? $" ({cn})" : "") + "؛ لا تدخل التكلفة ولا الفاتورة قبل اعتمادها",
+                    RecordType = "trip", RecordId = x.TripId, RecordNo = t?.No ?? "", Link = link, Owner = WorkRules.Approver, Next = $"{WorkRules.CostsOwner}: تدخل الفاتورة بعد الاعتماد",
+                    Due = x.CreatedAt.AddDays(2), Overdue = now > x.CreatedAt.AddDays(2), Severity = WorkRules.Medium, At = x.CreatedAt,
+                    Acts = Approver, Follows = y => y.UserId == by && OpsEdit(y), FollowNote = "بانتظار قرار المعتمد",
+                }.Act(new WorkAction("approve", "اعتماد الرسوم", "post", $"/api/charges/{x.Id}/approve"), Approver)
+                 .Act(new WorkAction("reject", "رفض الرسوم", "post", $"/api/charges/{x.Id}/reject", true, "note"), Approver)
+                 .Act(Open(link, "فتح مطابقة الشحنة"), y => y.Can(Section.Ops)));
+            }
+        }
+        if (CostsEdit(a))
+        {
+            var drafts = await db.Invoices.AsNoTracking().Include(i => i.Lines).Where(i => i.Status == InvoiceStatus.Draft).OrderBy(i => i.CreatedAt).Take(200).ToListAsync(ct);
+            var oids = drafts.Select(i => i.OrderId).Distinct().ToList();
+            var nos = await db.Orders.AsNoTracking().Where(o => oids.Contains(o.Id)).ToDictionaryAsync(o => o.Id, o => o.No, ct);
+            foreach (var i in drafts)
+            {
+                var link = $"/orders/{i.OrderId}/reconciliation";
+                list.Add(new Cand
+                {
+                    Kind = WorkRules.InvoiceDraft, Title = $"الفاتورة {i.No} مسودة بانتظار الإصدار",
+                    Reason = $"{i.CustomerName}، الطلب {nos.GetValueOrDefault(i.OrderId)}: {i.Lines.Count(l => l.Kind == "Trip")} رحلة" + (i.Lines.Any(l => l.Kind != "Trip") ? $" و{i.Lines.Count(l => l.Kind != "Trip")} رسوم" : "")
+                             + $"، الإجمالي {i.Total.ToString("#,0.00", CultureInfo.InvariantCulture)} {i.Currency} شامل الضريبة؛ راجع المطابقة ثم أصدرها (الفاتورة الصادرة لا تتغير)",
+                    RecordType = "invoice", RecordId = i.Id, RecordNo = i.No, Link = link, Owner = WorkRules.CostsOwner, Next = "تُرسل الفاتورة الصادرة للعميل",
+                    Due = i.CreatedAt.AddDays(3), Overdue = now > i.CreatedAt.AddDays(3), Severity = WorkRules.Low, At = i.CreatedAt, Acts = CostsEdit,
+                }.Act(Open(link, "مراجعة الفاتورة وإصدارها"), _ => true));
+            }
+        }
     }
 
     /// <summary>The next-step owner of one order (for the order hub): same rule as the board.</summary>
