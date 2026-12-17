@@ -6,15 +6,18 @@ import { api, can, fmt, post } from '../api'
 import { useMe } from '../App'
 import { Field, formData, useAction, useCustomers } from '../ui'
 import { dateOnly, fromLocalInput, orderStatuses, priorityLabels, sar, toLocalInput, typeLabels, type OrderRow, type OrderType } from '../orders'
-import { ClipboardList, ListFilter, Plus, Search, X } from 'lucide-react'
-import { Button, Card, DataTable, PageHeader, Progress, SearchInput, StatusChip, type Column } from '../ds'
+import { ClipboardList, Plus, X } from 'lucide-react'
+import { Button, Card, CellText, DataTable, DateFilter, FilterPopover, ListCard, PageHeader, Pager, Progress, SearchInput, StatusChip, StatusTabs, Toolbar, useDebounced, type Column } from '../ds'
 
 export default function Orders() {
   const { data: me } = useMe()
   const nav = useNavigate()
   // ?q=… (from the unified search: a customer's orders) starts the list filtered
   const [params] = useSearchParams()
-  const [filters, setFilters] = useState<Record<string, string>>(() => { const q = params.get('q'); const init: Record<string, string> = {}; if (q) init.q = q; return init })
+  const [q, setQ] = useState(params.get('q') ?? '')
+  const [status, setStatus] = useState('')
+  const [range, setRange] = useState({ from: '', to: '' })
+  const [extra, setExtra] = useState({ type: '', priority: '', late: '' })
   const [page, setPage] = useState(1)
   // «طلب شحنة إضافية» from «تشغيل الموقع» opens the form prefilled: ?new=1&customerId=…&qty=…&priority=…&requestedTo=…&notes=… (same params as above)
   const prefill: Prefill | undefined = params.get('new') === '1' ? {
@@ -22,56 +25,52 @@ export default function Orders() {
     requestedTo: params.get('requestedTo') ?? undefined, notes: params.get('notes') ?? undefined,
   } : undefined
   const [creating, setCreating] = useState(!!prefill)
+  const dq = useDebounced(q.trim(), 300)
+  const filters: Record<string, string> = { q: dq, status, from: range.from, to: range.to, ...extra }
   const qs = new URLSearchParams({ ...Object.fromEntries(Object.entries(filters).filter(([, v]) => v)), page: String(page) }).toString()
-  const list = useQuery({ queryKey: ['orders', qs], queryFn: () => api<{ total: number; size: number; items: OrderRow[] }>(`/api/orders?${qs}`) })
-  const pages = list.data ? Math.max(1, Math.ceil(list.data.total / list.data.size)) : 1
+  const list = useQuery({ queryKey: ['orders', qs], queryFn: () => api<{ total: number; size: number; items: OrderRow[] }>(`/api/orders?${qs}`), placeholderData: p => p })
   const money = can(me, 'Costs')
-
-  function search(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault()
-    const f = new FormData(e.currentTarget)
-    setFilters({ q: String(f.get('q') ?? ''), status: String(f.get('status') ?? ''), type: String(f.get('type') ?? ''), priority: String(f.get('priority') ?? ''), from: String(f.get('from') ?? ''), to: String(f.get('to') ?? ''), late: f.get('late') ? 'true' : '' })
-    setPage(1)
-  }
+  const nExtra = Object.values(extra).filter(Boolean).length
+  const setX = (k: keyof typeof extra, v: string) => { setExtra({ ...extra, [k]: v }); setPage(1) }
 
   const cols: Column<OrderRow>[] = [
-    { key: 'no', header: 'رقم الطلب', sm: 'lead', render: o => <span className="num"><b>{o.no}</b>{o.customerRef && <div className="sub">{o.customerRef}</div>}</span> },
-    { key: 'cust', header: 'العميل / الموقع', render: o => <>{o.customerName}<div className="sub">{o.site}</div></> },
-    { key: 'type', header: 'النوع والأولوية', render: o => <div className="ord-type"><span>{o.typeLabel}</span>{o.priority === 'Urgent' ? <span className="chip tone-crit">{o.priorityLabel}</span> : <span className="sub">{o.priorityLabel}</span>}</div> },
-    { key: 'qty', header: 'الكمية (لتر)', smLabel: 'المسلّم / المطلوب', render: o => (
-      <div className="ord-qty">
+    { key: 'no', header: 'رقم الطلب', sm: 'lead', render: o => <CellText main={o.no} sub={o.customerRef} mainNum subNum strong /> },
+    { key: 'cust', header: 'العميل / الموقع', render: o => <CellText main={o.customerName} sub={o.site} /> },
+    { key: 'type', header: 'النوع', render: o => <span className="ord-type"><span>{o.typeLabel}</span>{o.priority === 'Urgent' && <span className="chip tone-crit">{o.priorityLabel}</span>}</span> },
+    { key: 'qty', header: 'المسلّم / المطلوب (لتر)', smLabel: 'المسلّم / المطلوب', render: o => (
+      <div className="ord-qty" title={`المتبقي ${fmt(o.totals.remaining)} لتر`}>
         <div className="num"><b>{fmt(o.totals.delivered)}</b> <span className="sub">/ {fmt(o.qtyRequested)}</span></div>
-        <Progress total={Math.max(o.qtyRequested, o.totals.loaded, o.totals.delivered)} label={`المسلّم ${fmt(o.totals.delivered)} من ${fmt(o.qtyRequested)}`}
+        <Progress total={Math.max(o.qtyRequested, o.totals.loaded, o.totals.delivered)} label={`المسلّم ${fmt(o.totals.delivered)} من ${fmt(o.qtyRequested)}، المتبقي ${fmt(o.totals.remaining)}`}
           parts={[{ value: o.totals.delivered, color: 'var(--ok)', label: 'المسلّم' }, { value: Math.max(0, o.totals.loaded - o.totals.delivered), color: 'var(--info)', label: 'محمّل في الطريق' }]} />
-        <div className="sub">المتبقي <span className="num">{fmt(o.totals.remaining)}</span></div>
       </div>) },
     { key: 'trips', header: 'الرحلات', num: true, render: o => o.totals.trips },
-    { key: 'due', header: 'موعد التسليم', render: o => <span className="num">{dateOnly(o.requestedTo)}{o.totals.late && <div><span className="chip tone-crit">متأخر</span></div>}</span> },
-    ...(money ? [{ key: 'money', header: 'الأجرة / السعر', num: true, sm: 'hide' as const, render: (o: OrderRow) => <>{sar(o.money?.transportRatePerLiter)}{o.money?.fuelPricePerLiter != null && <div className="sub">وقود {sar(o.money.fuelPricePerLiter)}</div>}</> }] : []),
-    { key: 'st', header: 'الحالة', render: o => <StatusChip kind="order" value={o.status} label={o.statusLabel} /> },
+    { key: 'due', header: 'موعد التسليم', render: o => <span className="ord-due"><span className="num">{dateOnly(o.requestedTo)}</span>{o.totals.late && <span className="chip tone-crit">متأخر</span>}</span> },
+    ...(money ? [{ key: 'money', header: 'الأجرة / السعر', num: true, sm: 'hide' as const, render: (o: OrderRow) => <CellText main={sar(o.money?.transportRatePerLiter)} sub={o.money?.fuelPricePerLiter != null ? <>وقود {sar(o.money.fuelPricePerLiter)}</> : undefined} mainNum /> }] : []),
+    { key: 'st', header: 'الحالة', sm: 'full', render: o => <StatusChip kind="order" value={o.status} label={o.statusLabel} /> },
   ]
-  const activeFilters = Object.entries(filters).filter(([, v]) => v).length
+  const total = list.data?.total ?? 0
 
   return (
     <>
       <PageHeader title="طلبات العملاء" icon={ClipboardList} subtitle="كل طلب هو مركز عملياته: الشاحنات والكميات والمستندات والمطابقة."
         actions={can(me, 'Ops', 'Edit') && <Button variant={creating ? 'secondary' : 'primary'} icon={creating ? X : Plus} onClick={() => setCreating(!creating)}>{creating ? 'إغلاق النموذج' : 'طلب عميل جديد'}</Button>} />
       {creating && <Card title="طلب عميل جديد" icon={Plus} className="ord-new"><OrderForm prefill={prefill} onDone={(id) => { setCreating(false); nav(`/orders/${id}`) }} /></Card>}
-      <form className="ord-filter" onSubmit={search} role="search">
-        <label className="ord-q"><span className="sr">بحث: رقم الطلب، العميل، رقم أمر الشراء</span><SearchInput name="q" maxLength={60} defaultValue={params.get('q') ?? ''} placeholder="ابحث برقم الطلب أو العميل أو أمر الشراء" /></label>
-        <Field label="الحالة"><select name="status"><option value="">الكل</option>{orderStatuses.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
-        <Field label="النوع"><select name="type"><option value="">الكل</option>{Object.entries(typeLabels).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
-        <Field label="الأولوية"><select name="priority"><option value="">الكل</option>{Object.entries(priorityLabels).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
-        <Field label="من تاريخ"><input name="from" type="date" /></Field>
-        <Field label="إلى تاريخ"><input name="to" type="date" /></Field>
-        <div className="ord-go"><label className="fl inline ord-late"><input type="checkbox" name="late" /> المتأخرة فقط</label>
-          <Button type="submit" variant="primary" icon={Search}>بحث</Button></div>
-      </form>
-      <Card flush title="الطلبات" icon={ListFilter} actions={<span className="sub">{activeFilters > 0 ? `مصفّاة (${activeFilters}) · ` : ''}<b className="num">{list.data?.total ?? 0}</b> طلب</span>}>
+      <ListCard className="ord-list"
+        tabs={<StatusTabs label="حالة الطلب" value={status} onChange={k => { setStatus(k); setPage(1) }}
+          items={[{ key: '', label: 'الكل' }, ...orderStatuses.map(([k, l]) => ({ key: k, label: l }))].map(t => ({ ...t, count: t.key === status && list.data ? fmt(total) : undefined }))} />}
+        toolbar={<Toolbar onSubmit={() => setPage(1)} end={<span className="sub"><b className="num">{fmt(total)}</b> طلب</span>}>
+          <SearchInput name="q" value={q} onChange={e => { setQ(e.target.value); setPage(1) }} maxLength={60} placeholder="ابحث برقم الطلب أو العميل أو أمر الشراء" aria-label="بحث: رقم الطلب، العميل، رقم أمر الشراء" />
+          <DateFilter from={range.from} to={range.to} onChange={r => { setRange(r); setPage(1) }} />
+          <FilterPopover count={nExtra} onClear={() => { setExtra({ type: '', priority: '', late: '' }); setPage(1) }}>
+            <Field label="النوع"><select name="type" value={extra.type} onChange={e => setX('type', e.target.value)}><option value="">الكل</option>{Object.entries(typeLabels).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
+            <Field label="الأولوية"><select name="priority" value={extra.priority} onChange={e => setX('priority', e.target.value)}><option value="">الكل</option>{Object.entries(priorityLabels).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
+            <label className="fl inline ord-late"><input type="checkbox" name="late" checked={extra.late === 'true'} onChange={e => setX('late', e.target.checked ? 'true' : '')} /> المتأخرة فقط</label>
+          </FilterPopover>
+        </Toolbar>}
+        footer={total > 0 && list.data && <Pager page={page} size={list.data.size} total={total} onPage={setPage} unit="طلب" />}>
         <DataTable columns={cols} rows={list.data?.items} rowKey={o => o.id} loading={list.isLoading} error={list.error}
-          onRowClick={o => nav(`/orders/${o.id}`)} rowClass={o => o.totals.late ? 'flag' : undefined} empty="لا توجد طلبات مطابقة." />
-        {pages > 1 && <div className="pager">{Array.from({ length: pages }, (_, i) => i + 1).map(p => <button key={p} className={p === page ? 'on' : ''} onClick={() => setPage(p)}>{p}</button>)}</div>}
-      </Card>
+          onRowClick={o => nav(`/orders/${o.id}`)} rowClass={o => o.totals.late ? 'flag' : undefined} rowAttrs={o => ({ 'data-id': o.id })} empty="لا توجد طلبات مطابقة." />
+      </ListCard>
     </>
   )
 }

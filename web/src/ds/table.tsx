@@ -8,8 +8,8 @@ export interface Column<T> {
   key: string; header: ReactNode; render: (row: T, index: number) => ReactNode
   /** numeric: tabular digits, aligned to the end */
   num?: boolean; title?: string; width?: number | string; wrap?: boolean
-  /** phone layout: 'lead' = card title (no label), 'hide' = hidden on phones */
-  sm?: 'lead' | 'hide'; className?: (row: T) => string | undefined
+  /** phone layout: 'lead' = card title (no label), 'hide' = hidden on phones, 'full' = own line at the bottom of the card (ListCard) */
+  sm?: 'lead' | 'hide' | 'full'; className?: (row: T) => string | undefined
   /** label on phones when the header is not plain text */
   smLabel?: string
 }
@@ -30,7 +30,7 @@ export function DataTable<T>({ columns, rows, rowKey, onRowClick, rowClass, rowA
             <tr key={rowKey(r, i)} className={[onRowClick ? 'click' : '', rowClass?.(r) ?? ''].join(' ').trim() || undefined}
               onClick={onRowClick ? () => onRowClick(r) : undefined} {...rowAttrs?.(r)}>
               {columns.map(c => <td key={c.key} data-label={label(c)}
-                className={[c.num ? 'num' : '', c.wrap ? 'wrap' : '', c.sm === 'lead' ? 'lead' : c.sm === 'hide' ? 'hide-sm' : '', c.className?.(r) ?? ''].filter(Boolean).join(' ') || undefined}>{c.render(r, i)}</td>)}
+                className={[c.num ? 'num' : '', c.wrap ? 'wrap' : '', c.sm === 'lead' ? 'lead' : c.sm === 'hide' ? 'hide-sm' : c.sm === 'full' ? 'full' : '', c.className?.(r) ?? ''].filter(Boolean).join(' ') || undefined}>{c.render(r, i)}</td>)}
             </tr>))}
         </tbody>
         {footer && <tfoot>{footer}</tfoot>}

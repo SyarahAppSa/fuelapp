@@ -10,7 +10,7 @@ import { fromLocalInput } from '../orders'
 import { CheckNotice, PhaseChip, RefusalView } from '../readiness'
 import { PHASES, useReadinessCheck } from '../readinessData'
 import { DEF, TERMS } from '../glossary'
-import { Alert, Badge, Button, Card, DataTable, Drawer, Field, Hint, PageHeader, Skeleton, StatStrip, StatTile, StatusChip, type Column } from '../ds'
+import { Alert, Badge, Button, Card, CellText, DataTable, Drawer, Field, Hint, ListCard, PageHeader, Pager, PersonCell, QtyFlow, Skeleton, StatStrip, StatTile, StatusCell, StatusChip, StatusTabs, fullDate, shortDate, type Column } from '../ds'
 
 const STATUS_LABEL: Record<TripStatus, string> = {
   WaitingLoad: 'بانتظار التحميل', Loaded: 'محمّلة', EnRoute: 'في الطريق', Arrived: 'وصلت', Unloading: 'قيد التفريغ',
@@ -49,49 +49,45 @@ export default function Trips() {
     status && `الحالة: ${STATUS_LABEL[status] ?? status}`,
     driverId && 'رحلات سائق واحد (من البحث)',
   ].filter(Boolean) as string[]
-  const pages = data ? Math.max(1, Math.ceil(data.total / data.size)) : 1
   const { data: me } = useMe()
   const [creating, setCreating] = useState(false)
 
   const cols: Column<TripView>[] = [
-    { key: 'no', header: 'رقم الرحلة', sm: 'lead', render: v => <b className="num">{v.trip.no}</b> },
+    { key: 'no', header: 'رقم الرحلة', sm: 'lead', render: v => <CellText main={v.trip.no} mainNum strong sub={<span title={fullDate(v.trip.createdAt)}>{shortDate(v.trip.createdAt, false)}</span>} /> },
     { key: 'order', header: 'طلب العميل', render: v => v.orderNo && v.trip.orderId ? <Link className="num" to={`/orders/${v.trip.orderId}`} onClick={e => e.stopPropagation()}>{v.orderNo}</Link> : <span className="sub">—</span> },
-    { key: 'st', header: 'الحالة', render: v => <StatusChip kind="trip" value={v.trip.status} label={v.statusLabel} /> },
-    { key: 'ph', header: 'التصنيف', wrap: true, render: v => <><PhaseChip phase={v.phase} label={v.phaseLabel} reason={v.staleReason} />{v.staleReason && <div className="sub tr-stale">{v.staleReason}</div>}</> },
-    { key: 'cust', header: 'العميل', wrap: true, render: v => v.trip.snapshot?.customerName },
-    { key: 'drv', header: 'السائق / المركبة', render: v => <>{v.trip.snapshot?.driverName}<div className="sub num">{v.trip.snapshot?.plate}</div></> },
-    { key: 'loaded', header: TERMS.loaded, num: true, render: v => fmt(v.reconciliation.loaded) },
-    { key: 'deliv', header: TERMS.delivered, num: true, render: v => fmt(v.reconciliation.delivered) },
-    { key: 'rcpt', header: TERMS.receipt, num: true, sm: 'hide', render: v => fmt(v.reconciliation.receipt) },
-    { key: 'diff', header: <>{TERMS.loadedVsDelivered} <Hint text={DEF.loadedVsDelivered} /></>, smLabel: TERMS.loadedVsDelivered, title: DEF.loadedVsDelivered, num: true,
-      render: v => signed(v.reconciliation.difference), className: v => v.reconciliation.differenceFlag ? 'diff' : undefined },
+    { key: 'st', header: 'الحالة', render: v => <StatusCell tone="crit" reasons={[v.staleReason]} chip={<span className="tr-st"><StatusChip kind="trip" value={v.trip.status} label={v.statusLabel} />
+      {(v.phase === 'stale' || v.phase === 'upcoming') && <PhaseChip phase={v.phase} label={v.phaseLabel} reason={v.staleReason} />}</span>} /> },
+    { key: 'cust', header: 'العميل', render: v => <CellText main={v.trip.snapshot?.customerName ?? '—'} sub={v.trip.snapshot?.site} /> },
+    { key: 'drv', header: 'السائق / المركبة', render: v => <PersonCell name={v.trip.snapshot?.driverName} sub={v.trip.snapshot?.plate} /> },
+    { key: 'q', header: <>{TERMS.loaded} ← {TERMS.delivered} <Hint text={DEF.loadedVsDelivered} /></>, smLabel: 'الكميات', title: DEF.loadedVsDelivered,
+      className: v => v.reconciliation.differenceFlag ? 'diff' : undefined,
+      render: v => <CellText main={<QtyFlow loaded={v.reconciliation.loaded} delivered={v.reconciliation.delivered} diff={v.reconciliation.difference} flagged={v.reconciliation.differenceFlag} fmt={fmt} />}
+        sub={v.reconciliation.receipt != null ? <>{TERMS.receipt} <span className="num" data-q="receipt">{fmt(v.reconciliation.receipt)}</span></> : undefined} /> },
   ]
 
   return (
     <>
-      <PageHeader title="الرحلات" icon={Route} subtitle="كل رحلة بحالتها وتصنيفها وكمياتها. اضغط الرحلة لفتح تفاصيلها واعتمادها."
+      <PageHeader title="الرحلات" icon={Route} subtitle="كل رحلة بحالتها وكمياتها. اضغط الرحلة لفتح تفاصيلها واعتمادها."
         actions={can(me, 'Ops', 'Edit') && <Button variant={creating ? 'secondary' : 'primary'} icon={creating ? X : Plus} onClick={() => setCreating(!creating)}>{creating ? 'إغلاق' : 'طلب نقل جديد'}</Button>} />
       {creating && <Card title="طلب نقل جديد" icon={Plus} className="tr-new"><NewTrip onDone={() => setCreating(false)} /></Card>}
 
-      <div className="tr-phases" role="group" aria-label="تصنيف الرحلات">
-        <button type="button" className={phase === '' ? 'on' : ''} aria-pressed={phase === ''} onClick={() => setPhase('')}>الكل</button>
-        {PHASES.map(([k, l]) => {
-          const n = k !== 'closed' ? data?.phases?.[k] : undefined
-          return <button key={k} type="button" className={`${phase === k ? 'on' : ''} ${k === 'stale' && n ? 'crit' : ''}`.trim() || undefined} aria-pressed={phase === k} onClick={() => setPhase(k)}>
-            <i className={`dot ph-${k}`} aria-hidden />{l}{n != null && <span className="ds-count num">{n}</span>}</button>
-        })}
-      </div>
-      {(chips.length > 0 || vehicleId) && <div className="filter-chips tr-filters" data-filters={chips.length > 0 ? '' : undefined}>
-        {chips.map(c => <span key={c} className="chip tone-info">{c}</span>)}
-        {vehicleId && <span className="chip tone-brand">رحلات مركبة واحدة <button type="button" className="tr-x" aria-label="كل المركبات" onClick={() => edit({ vehicle: null })}><X size={12} /></button></span>}
-        {chips.length > 0 && <span className="sub num" data-total={data?.total}>({data?.total ?? '…'} رحلة)</span>}
-        <Button variant="ghost" size="sm" onClick={() => { setParams({}); setPage(1) }}>إزالة الفلاتر</Button></div>}
-
-      <Card flush title="قائمة الرحلات" icon={ClipboardList} className="tr-list" actions={<span className="sub"><b className="num">{data?.total ?? 0}</b> رحلة</span>}>
+      <ListCard className="tr-list"
+        tabs={<StatusTabs label="تصنيف الرحلات" value={phase} onChange={k => setPhase(k as TripPhase | '')} items={[
+          { key: '', label: 'الكل', count: phase === '' && data ? fmt(data.total) : undefined },
+          ...PHASES.map(([k, l]) => {
+            const n = k !== 'closed' ? data?.phases?.[k] : undefined
+            return { key: k, label: <><i className={`dot ph-${k}`} aria-hidden />{l}</>, count: n ?? (phase === k && data ? fmt(data.total) : undefined), tone: k === 'stale' && n ? 'crit' as const : undefined, className: k === 'stale' && n ? 'crit' : undefined }
+          }),
+        ]} />}
+        toolbar={(chips.length > 0 || vehicleId) && <div className="filter-chips tr-filters" data-filters={chips.length > 0 ? '' : undefined}>
+          {chips.map(c => <span key={c} className="chip tone-info">{c}</span>)}
+          {vehicleId && <span className="chip tone-brand">رحلات مركبة واحدة <button type="button" className="tr-x" aria-label="كل المركبات" onClick={() => edit({ vehicle: null })}><X size={12} /></button></span>}
+          {chips.length > 0 && <span className="sub num" data-total={data?.total}>({data?.total ?? '…'} رحلة)</span>}
+          <Button variant="quiet" size="sm" icon={X} onClick={() => { setParams({}); setPage(1) }}>إزالة الفلاتر</Button></div>}
+        footer={data && data.total > 0 && <Pager page={page} size={data.size} total={data.total} onPage={setPage} unit="رحلة" />}>
         <DataTable columns={cols} rows={isLoading ? undefined : data?.items} loading={isLoading} error={error} rowKey={v => v.trip.id}
-          onRowClick={v => setOpen(v.trip.id)} rowClass={v => v.reconciliation.differenceFlag ? 'ds-row-flag' : undefined} empty="لا توجد رحلات مطابقة." />
-        {pages > 1 && <div className="pager">{Array.from({ length: pages }, (_, i) => i + 1).map(p => <button key={p} className={p === page ? 'on' : ''} onClick={() => setPage(p)}>{p}</button>)}</div>}
-      </Card>
+          onRowClick={v => setOpen(v.trip.id)} rowClass={v => v.reconciliation.differenceFlag || v.phase === 'stale' ? 'flag' : undefined} rowAttrs={v => ({ 'data-id': v.trip.id })} empty="لا توجد رحلات مطابقة." />
+      </ListCard>
       {open && <TripDrawer id={open} onClose={() => setOpen(null)} />}
     </>
   )

@@ -1,0 +1,118 @@
+/* List pattern (ds/list.tsx): ListCard, StatusTabs, Toolbar, FilterPopover, Pager, compact cells. */
+
+/* ── the list block ── */
+.ds-list { overflow: visible }
+.ds-list-h { display: flex; flex-direction: column; gap: 0; border-bottom: 1px solid var(--line) }
+.ds-list-f { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 16px; border-top: 1px solid var(--line) }
+.ds-list .tblw { overflow: visible }
+.ds-list > .tblw > table { table-layout: auto }
+.ds-list th { top: var(--top-h); z-index: 3 }
+.ds-list thead th:first-child { border-start-start-radius: 0 }
+.ds-list tbody tr:last-child td { border-bottom: 0 }
+@media (max-width: 1100px) { .ds-list .tblw { overflow-x: auto } .ds-list th { top: 0 } }
+
+/* ── status tabs with counts ── */
+.ds-stabs { display: flex; gap: 4px; padding: 10px 12px 0; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--line) }
+.ds-stabs::-webkit-scrollbar { display: none }
+.ds-stabs > button { position: relative; display: inline-flex; align-items: center; gap: 8px; border: 0; background: none; padding: 8px 12px 11px; font-weight: 600; font-size: var(--fs-sm);
+  color: var(--ink-3); cursor: pointer; white-space: nowrap; border-radius: var(--r-sm) var(--r-sm) 0 0; transition: color .15s }
+.ds-stabs > button:hover { color: var(--ink) }
+.ds-stabs > button::after { content: ""; position: absolute; inset-inline: 10px; bottom: -1px; height: 2px; border-radius: 2px; background: transparent }
+.ds-stabs > button.on { color: var(--ink) } .ds-stabs > button.on::after { background: var(--brand) }
+.ds-stabs-n { min-width: 22px; height: 20px; padding: 0 7px; display: inline-grid; place-items: center; border-radius: var(--r-pill); background: var(--surface-3); color: var(--ink-2); font-size: 11.5px; font-weight: 700 }
+.ds-stabs > button.on .ds-stabs-n { background: var(--brand-soft); color: var(--brand) }
+.ds-stabs-n.t-crit { background: var(--crit-soft); color: var(--crit) } .ds-stabs-n.t-warn { background: var(--warn-soft); color: var(--warn) } .ds-stabs-n.t-ok { background: var(--ok-soft); color: var(--ok) }
+.ds-stabs > button.on .ds-stabs-n.t-crit { background: var(--crit); color: #fff } .ds-stabs > button.on .ds-stabs-n.t-warn { background: var(--warn); color: var(--surface) }
+.ds-stabs .dot { width: 7px; height: 7px; border-radius: 50%; flex: none }
+.ds-list-h > .ds-stabs:last-child { border-bottom: 0 }
+
+/* ── toolbar ── */
+.ds-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 10px 12px; flex-wrap: wrap }
+.ds-toolbar-f { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex: 1; min-width: 0 }
+.ds-toolbar-e { display: flex; align-items: center; gap: 6px }
+.ds-toolbar .ds-search { flex: 1 1 260px; max-width: 380px; min-height: 36px; background: var(--surface-2); border-color: var(--line) }
+.ds-toolbar .ds-search:focus-within { background: var(--surface) }
+.ds-toolbar .ds-search input { min-height: 34px; padding: 6px 0 }
+.ds-toolbar select { width: auto; min-height: 36px; padding: 6px 30px 6px 10px; background-color: var(--surface-2); border-color: var(--line); font-size: var(--fs-sm); font-weight: 500 }
+.ds-toolbar select:not([data-empty]) { background-color: var(--brand-soft); border-color: var(--brand-line); color: var(--brand) }
+.ds-toolbar .btn { min-height: 36px; font-size: var(--fs-sm) }
+.ds-toolbar label.fl.inline { font-weight: 500; font-size: var(--fs-sm); color: var(--ink-2); white-space: nowrap }
+.ds-dfilter { display: inline-flex; align-items: center; gap: 2px; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 0 6px; min-height: 36px }
+.ds-dfilter:focus-within { border-color: var(--brand); box-shadow: var(--focus); background: var(--surface) }
+.ds-dfilter input { border: 0; background: none; min-height: 32px; padding: 2px 4px; width: 128px; font-size: var(--fs-sm); color: var(--ink-2) }
+.ds-dfilter input:focus-visible { box-shadow: none }
+.ds-dfilter .sep { color: var(--ink-3); font-size: var(--fs-xs) }
+.ds-fpop { position: relative }
+.ds-fpop > .btn.on { border-color: var(--brand-line); color: var(--brand); background: var(--brand-soft) }
+.ds-fpop-p { inset-inline-end: auto; inset-inline-start: 0; width: 300px; overflow: visible }
+.ds-fpop-b { padding: 14px; display: flex; flex-direction: column; gap: 12px }
+.ds-fpop-b select { width: 100% }
+.ds-fpop-f { display: flex; justify-content: space-between; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--line) }
+.ds-fpop-f .pri { margin-inline-start: auto }
+
+/* ── pager ── */
+.ds-pager { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; flex-wrap: wrap }
+
+/* ── table density inside lists: one line per cell, ~54px rows, no zebra, quiet hover, start-edge accent instead of tinted rows ── */
+.ds-list .ds-table td { padding: 9px 14px; height: 54px; line-height: 1.45 }
+.ds-list .ds-table th { padding: 10px 14px; background: var(--surface-2) }
+.ds-list .ds-table td:first-child, .ds-list .ds-table th:first-child { padding-inline-start: 18px }
+.ds-list .ds-table td:last-child, .ds-list .ds-table th:last-child { padding-inline-end: 18px }
+.ds-table tr.click:hover td { background: var(--surface-2) }
+.ds-table tr.flag td, tr.flag td { background: none }
+.ds-table tr.flag td:first-child, .ds-table tr.ds-row-flag td:first-child { box-shadow: inset -3px 0 0 var(--crit) }
+.ds-table tr.warnrow td:first-child { box-shadow: inset -3px 0 0 var(--warn) }
+.ds-table tr.flag.click:hover td { background: var(--surface-2) }
+
+/* ── compact cells ── */
+.ds-date { white-space: nowrap; color: var(--ink-2); font-size: var(--fs-sm) }
+.ds-cell { display: flex; flex-direction: column; min-width: 0; max-width: var(--cell-max, 240px); line-height: 1.4 }
+.ds-cell-m, .ds-cell-s { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.ds-cell-m { color: var(--ink); font-weight: 500 } .ds-cell-m.b { font-weight: 700 }
+.ds-cell-s { color: var(--ink-3); font-size: var(--fs-xs) }
+.ds-cell .num { text-align: start }
+.ds-qty { display: inline-flex; align-items: baseline; gap: 6px; white-space: nowrap; direction: rtl }
+.ds-qty .num { color: var(--ink-2) } .ds-qty .num.b { color: var(--ink); font-weight: 700 }
+.ds-qty-a { color: var(--ink-3); font-size: var(--fs-xs) }
+.ds-qty-d { font-size: 11.5px; font-weight: 700; padding: 0 7px; border-radius: var(--r-pill); background: var(--surface-3); color: var(--ink-3); line-height: 1.7 }
+.ds-qty-d.zero { background: none; color: var(--ink-3) } .ds-qty-d.bad { background: var(--crit-soft); color: var(--crit) }
+.ds-pprog { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; font-size: var(--fs-xs); font-weight: 600; color: var(--warn) }
+.ds-pprog.all { color: var(--ok) }
+.ds-pprog-s { display: inline-flex; gap: 3px }
+.ds-pprog-s i { width: 14px; height: 6px; border-radius: 3px; background: var(--surface-3); border: 1px solid var(--line-strong) }
+.ds-pprog-s i.on { background: var(--ok); border-color: var(--ok) }
+.ds-pprog-s i.miss { background: transparent; border: 1.5px dashed var(--warn) }
+.ds-stcell { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0 }
+.ds-reason { display: inline-flex; align-items: center; gap: 4px; max-width: 260px; font-size: var(--fs-xs); color: var(--ink-3); line-height: 1.35 }
+.ds-reason-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0 }
+.ds-reason.t-crit .ds-reason-t { color: color-mix(in srgb, var(--crit) 80%, var(--ink-3)) } .ds-reason.t-warn .ds-reason-t { color: var(--warn) }
+.ds-reason-n { flex: none; font-weight: 700; color: var(--ink-3); background: var(--surface-3); border-radius: var(--r-pill); padding: 0 5px; font-size: 10.5px }
+.ds-meta { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-xs); color: var(--ink-3); white-space: nowrap; min-width: 0 }
+.ds-meta > svg { flex: none; opacity: .85 }
+.ds-meta.t-warn { color: var(--warn) } .ds-meta.t-crit { color: var(--crit) } .ds-meta.t-ok { color: var(--ok) }
+a.ds-meta { text-decoration: none } a.ds-meta:hover { color: var(--brand) }
+
+/* ── phones: the table becomes cards (DataTable stack), toolbar wraps tight ── */
+@media (max-width: 640px) {
+  .ds-stabs { padding: 6px 8px 0 }
+  .ds-stabs > button { padding: 8px 9px 10px }
+  .ds-toolbar { padding: 10px }
+  .ds-toolbar .ds-search { flex-basis: 100%; max-width: none }
+  .ds-dfilter input { width: 112px }
+  /* list cards: title line, then the facts flowing inline without labels, status on its own line */
+  .ds-list .ds-table.stack tr { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 12px 16px }
+  .ds-list .ds-table.stack td { display: block; width: auto; height: auto; padding: 0 !important; flex: 0 1 auto; min-width: 0 }
+  .ds-list .ds-table.stack td::before { content: none }
+  .ds-list .ds-table.stack td.lead { flex: 1 1 100%; font-weight: 700 }
+  .ds-list .ds-table.stack td.full { flex: 1 1 100% }
+  .ds-list .ds-table.stack td.num { text-align: start }
+  .ds-list .ds-table.stack td .sub { display: block }
+  .ds-list .ds-cell { max-width: 100%; align-items: flex-start }
+  .ds-stcell { flex-direction: row; align-items: center; gap: 8px }
+  .ds-reason { max-width: 62vw }
+  .ds-table tr.flag td:first-child { box-shadow: none } .ds-table tr.flag { box-shadow: inset -3px 0 0 var(--crit) }
+  .ds-fpop-p { width: min(300px, calc(100vw - 32px)) }
+}
+.ds-stabs .dot.ph-running { background: var(--info) } .ds-stabs .dot.ph-upcoming { background: var(--ink-3) } .ds-stabs .dot.ph-awaiting { background: var(--warn) }
+.ds-stabs .dot.ph-stale { background: var(--crit) } .ds-stabs .dot.ph-closed { background: var(--ok) }
+.ds-list-h > .filter-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 10px 14px; margin: 0 }

@@ -301,7 +301,6 @@ else {
   await page.fill('#u', 'supervisor'); await page.fill('#p', PASS); await page.click('button.pri');
   await page.waitForSelector('#code'); await page.fill('#code', await nextCode('supervisor')); await page.click('button.pri');
   await page.waitForSelector('nav', { timeout: 15000 });
-  const cellsOf = async (row) => (await row.locator('td').allInnerTexts()).map(x => x.trim());
   const web = [];
   const t3 = sd.trips[0].t.no, t4 = sc.trips[0].t.no;
   // order hub
@@ -313,13 +312,15 @@ else {
   // trips list
   await page.goto(`${B}/trips`);
   const trRow = page.locator('tr', { hasText: t3 }).first(); await trRow.waitFor();
-  const tc = await cellsOf(trRow);
-  web.push({ screen: 'الرحلات (المتصفح)', trip: t3, loaded: tc[6], delivered: tc[7], difference: tc[9], flagged: await trRow.locator('td.diff').count() > 0 });
+  // the trips list also groups loaded → delivered (+ difference) in one cell: each value carries data-q
+  const tq = async (k) => (await trRow.locator(`[data-q="${k}"]`).innerText()).trim();
+  web.push({ screen: 'الرحلات (المتصفح)', trip: t3, loaded: await tq('loaded'), delivered: await tq('delivered'), difference: await tq('diff'), flagged: await trRow.locator('td.diff').count() > 0 });
   // fill-operations report
   await page.goto(`${B}/fill-report`);
   const foRow = page.locator('tr', { hasText: t3 }).first(); await foRow.waitFor();
-  const fc = await cellsOf(foRow);
-  web.push({ screen: 'تقرير عمليات التعبئة (المتصفح)', trip: t3, loaded: fc[11], delivered: fc[12], difference: fc[14], flagged: (await foRow.getAttribute('class'))?.includes('flag') });
+  // the report groups loaded → delivered (+ difference) in one cell too: read the data-q values, not column positions
+  const fq = async (k) => (await foRow.locator(`[data-q="${k}"]`).innerText()).trim();
+  web.push({ screen: 'تقرير عمليات التعبئة (المتصفح)', trip: t3, loaded: await fq('loaded'), delivered: await fq('delivered'), difference: await fq('diff'), flagged: (await foRow.getAttribute('class'))?.includes('flag') });
   // the cancel-out order: hub tile shows the order flagged
   await page.goto(`${B}/orders/${O4.id}`);
   await page.locator('tr', { hasText: t4 }).first().waitFor();
