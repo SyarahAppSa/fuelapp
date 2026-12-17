@@ -102,7 +102,7 @@
 .rd-msgs { padding: 12px 18px 0; display: flex; flex-direction: column; gap: 6px }
 .rd-leave-form { padding: 14px 18px; border-bottom: 1px solid var(--line); background: var(--surface-2); display: flex; flex-direction: column; gap: 10px }
 .rd-today { margin-inline-start: 6px }
-.as-stack { margin-top: var(--sp-4) }
+.as-stack { margin-top: 0 }
 .as-sel { min-width: 160px; max-width: 220px }
 .as-st { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px }
 .mt-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: var(--sp-4); align-items: start }
@@ -513,3 +513,7 @@ a.chip.dp-trip { font-size: 11.5px; padding: 0 8px; text-decoration: none; white
 }
 @media (max-width: 640px) { .rc-stage-d { margin: 4px 10px 14px; padding: 12px } .rc-trip-h { padding: 12px 14px } .rc-steps .recon-flag { white-space: normal } }
 @media print { .recon .ds-detail { display: block } }
+
+/* ── assignments ── */
+.as-h { display: flex; align-items: center; gap: 8px; margin: 0; padding: 14px 16px 4px; font-size: var(--fs-md); font-weight: 700; flex-basis: 100% } .as-h > svg { color: var(--ink-3) }
+.as-site { white-space: normal }
