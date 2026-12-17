@@ -1,6 +1,6 @@
 // «طلبات العملاء»: list with filters and the order form. The order is the hub: opening one shows its trucks, quantities and documents.
 import { useState, type FormEvent } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { api, can, fmt, post } from '../api'
 import { useMe } from '../App'
@@ -10,7 +10,9 @@ import { dateOnly, fromLocalInput, orderChip, orderStatuses, priorityLabels, sar
 export default function Orders() {
   const { data: me } = useMe()
   const nav = useNavigate()
-  const [filters, setFilters] = useState<Record<string, string>>({})
+  // ?q=… (from the unified search: a customer's orders) starts the list filtered
+  const [params] = useSearchParams()
+  const [filters, setFilters] = useState<Record<string, string>>(() => { const q = params.get('q'); const init: Record<string, string> = {}; if (q) init.q = q; return init })
   const [page, setPage] = useState(1)
   const [creating, setCreating] = useState(false)
   const qs = new URLSearchParams({ ...Object.fromEntries(Object.entries(filters).filter(([, v]) => v)), page: String(page) }).toString()
@@ -32,7 +34,7 @@ export default function Orders() {
       {creating && <OrderForm onDone={(id) => { setCreating(false); nav(`/orders/${id}`) }} />}
       <form className="filter" onSubmit={search}>
         <div className="fg">
-          <Field label="بحث: رقم الطلب، العميل، رقم أمر الشراء"><input name="q" maxLength={60} /></Field>
+          <Field label="بحث: رقم الطلب، العميل، رقم أمر الشراء"><input name="q" maxLength={60} defaultValue={params.get('q') ?? ''} /></Field>
           <Field label="الحالة"><select name="status"><option value="">الكل</option>{orderStatuses.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
           <Field label="النوع"><select name="type"><option value="">الكل</option>{Object.entries(typeLabels).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
           <Field label="الأولوية"><select name="priority"><option value="">الكل</option>{Object.entries(priorityLabels).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>

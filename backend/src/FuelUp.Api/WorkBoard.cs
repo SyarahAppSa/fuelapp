@@ -398,7 +398,7 @@ public class WorkService(FuelUpDb db, ReadinessService readiness, DocumentServic
                 {
                     Kind = WorkRules.CustodyAccept, Title = $"تسليم عهدة {t.No} بانتظار قبول {t.ToName}",
                     Reason = $"{what} من {t.FromName} إلى {t.ToName}" + (t.Reason is null ? "" : $" ({t.Reason})") + (receiverActs ? " — بانتظار تأكيد المستلم من حسابه" : " — المستلم بلا حساب: يقبل أمين المستودع بعد توقيعه"),
-                    RecordType = "custodytransfer", RecordId = t.Id, RecordNo = t.No, Link = receiverActs ? "/my-custody" : $"/custody?tab=moves&q={t.No}",
+                    RecordType = "custodytransfer", RecordId = t.Id, RecordNo = t.No, Link = receiverActs ? "/my-custody" : "/custody?tab=moves",
                     Owner = receiverActs ? $"{WorkRules.ReceiverRole}" : WorkRules.Storekeeper, OwnerUser = t.ToName, Next = $"{WorkRules.Storekeeper}: تُسجَّل العهدة باسم المستلم",
                     Due = t.RequestedAt.AddHours(24), Overdue = now > t.RequestedAt.AddHours(24), At = t.RequestedAt, Acts = acts,
                     Follows = x => CustodyEdit(x) || x.UserId == t.RequestedBy, FollowNote = $"بانتظار قبول الموظف {t.ToName} (سلّمها {requesters.GetValueOrDefault(t.RequestedBy) ?? "أمين المستودع"})",
@@ -406,7 +406,7 @@ public class WorkService(FuelUpDb db, ReadinessService readiness, DocumentServic
                  .Act(new WorkAction("reject", "رفض الاستلام", "post", $"/api/custody/transfers/{t.Id}/reject", true, "reason"), acts)
                  // the receiver opens their own custody page; the storekeeper who follows opens the transfer log
                  .Act(Open("/my-custody", "فتح عهدتي"), x => receiverActs && acts(x))
-                 .Act(Open($"/custody?tab=moves&q={t.No}", "فتح حركات العهد"), x => !(receiverActs && acts(x))));
+                 .Act(Open("/custody?tab=moves", "فتح حركات العهد"), x => !(receiverActs && acts(x))));
             }
             if (CustodyEdit(a))
             {

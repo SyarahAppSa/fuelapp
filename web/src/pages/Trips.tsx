@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { NextActorChip, type NextActor } from '../work'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, can, fmt, ksa, post, signed, type Paged, type Trip, type TripPhase, type TripStatus, type TripView } from '../api'
 import { useMe } from '../App'
@@ -17,13 +18,14 @@ const STATUS_LABEL: Record<TripStatus, string> = {
 /**
  * The trips list. Its filters live in the address so a dashboard number opens exactly its records:
  * ?phase=… (readiness classification: «رحلة جارية» / «حجز قادم» / «بانتظار الاعتماد» / «رحلة قديمة تحتاج إغلاقًا» / «مغلقة», counts from the server),
- * ?vehicle=…, ?scope=open (open now), ?status=…, ?from=…&to=… (KSA days of the loading; with dateBy=created, of the creation).
+ * ?vehicle=…, ?driver=… (one driver's trips, from the search), ?scope=open (open now), ?status=…, ?from=…&to=… (KSA days of the loading; with dateBy=created, of the creation).
  */
 export default function Trips() {
   const [params, setParams] = useSearchParams()
   const phase = (params.get('phase') ?? '') as TripPhase | ''
   const status = (params.get('status') ?? '') as TripStatus | ''
   const vehicleId = params.get('vehicle')
+  const driverId = params.get('driver')
   const [page, setPage] = useState(1)
   const open = params.get('open')
   const edit = (change: Record<string, string | null>) => {
@@ -36,12 +38,14 @@ export default function Trips() {
   const filter = new URLSearchParams()
   for (const k of ['phase', 'status', 'from', 'to', 'dateBy', 'scope']) { const v = params.get(k); if (v) filter.set(k, v) }
   if (vehicleId) filter.set('vehicleId', vehicleId)
+  if (driverId) filter.set('driverId', driverId)
   const fq = filter.toString()
   const { data, isLoading } = useQuery({ queryKey: ['trips', fq, page], queryFn: () => api<Paged<TripView>>(`/api/trips?page=${page}&size=20${fq ? '&' + fq : ''}`) })
   const chips = [
     params.get('scope') === 'open' && 'المفتوحة الآن (لم تُعتمد ولم تُلغَ)',
     (params.get('from') || params.get('to')) && `${params.get('dateBy') === 'created' ? 'أُنشئت' : 'حُمّلت'} من ${params.get('from') ?? '…'} إلى ${params.get('to') ?? '…'} (توقيت السعودية)`,
     status && `الحالة: ${STATUS_LABEL[status] ?? status}`,
+    driverId && 'رحلات سائق واحد (من البحث)',
   ].filter(Boolean) as string[]
   const pages = data ? Math.max(1, Math.ceil(data.total / data.size)) : 1
   const { data: me } = useMe()
@@ -125,7 +129,7 @@ function TripDrawer({ id, onClose }: { id: string; onClose: () => void }) {
   const qc = useQueryClient()
   const { data: me } = useMe()
   const [note, setNote] = useState('')
-  const { data } = useQuery({ queryKey: ['trip', id], queryFn: () => api<{ view: TripView; audit: { at: string; action: string; detail?: string }[] }>(`/api/trips/${id}`) })
+  const { data } = useQuery({ queryKey: ['trip', id], queryFn: () => api<{ view: TripView; audit: { at: string; action: string; detail?: string }[]; nextActor?: NextActor | null }>(`/api/trips/${id}`) })
   const act = useMutation({
     mutationFn: (kind: 'approve' | 'resolve') => post(`/api/trips/${id}/${kind}`, { note }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['trips'] }); qc.invalidateQueries({ queryKey: ['trip', id] }); qc.invalidateQueries({ queryKey: ['fill-report'] }); qc.invalidateQueries({ queryKey: ['fill-reports'] }) },
@@ -137,6 +141,7 @@ function TripDrawer({ id, onClose }: { id: string; onClose: () => void }) {
     <div className="drawer-scrim" onClick={e => e.target === e.currentTarget && onClose()}>
       <div className="drawer" role="dialog" aria-label={`الرحلة ${t.no}`}>
         <div className="spread"><div className="row"><h2 className="num">{t.no}</h2><span className={`chip st-${t.status}`}>{statusLabel}</span><PhaseChip phase={phase} label={pLabel} /></div><button className="btn" onClick={onClose}>إغلاق</button></div>
+        <NextActorChip next={data.nextActor} />
         {orderNo && t.orderId && <div className="card" style={{ padding: 12 }}>ضمن طلب العميل <Link className="num" to={`/orders/${t.orderId}`}><b>{orderNo}</b></Link>{customerRef && <span className="sub"> · أمر الشراء {customerRef}</span>} · {t.snapshot?.customerName}</div>}
         <div className="q3">
           <div className="q"><div className="sub">المحمّل</div><div className="v">{fmt(c.loaded)}</div><div className="sub">سند {t.loading?.docNo ?? '—'}</div></div>
