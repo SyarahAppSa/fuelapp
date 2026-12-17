@@ -48,3 +48,37 @@ Legacy classes (`.card`, `.panel`, `.kpis`, `.kpi`, `.tile`, `.hero`, `.stats/.s
 5. Status spans → `StatusChip`; empty text → `EmptyState`; spinners → `Skeleton`/`Spinner`.
 6. Side panels → `Drawer`; confirmations → `Confirm`; success messages → `useToast()` (keep `.okmsg` where a test waits for it).
 7. Check 1440 and 390 widths in light and dark; no horizontal page scroll (`document.documentElement.scrollWidth ≤ 390`).
+
+## نمط القوائم / List pattern (`list.tsx`, `list.css`)
+
+Used by «توثيق التعبئة»، «تقارير التعبئة»، «الرحلات»، «طلبات العملاء». One card holds the whole list:
+
+```tsx
+<ListCard tabs={<StatusTabs label="الحالة" items={[{ key: '', label: 'الكل', count: 94 }, …]} value={status} onChange={setStatus} />}
+          toolbar={<Toolbar onSubmit={…} end={<span className="ds-count">…</span>}>
+                     <SearchInput name="q" … /> <DateFilter from to onChange /> <FilterPopover count={n} onClear={…}>…</FilterPopover>
+                   </Toolbar>}
+          footer={<Pager page size total onPage />}>
+  <DataTable className="ds-table stack" columns={…} rows={…} rowClass={r => r.flag ? 'flag' : ''} />
+</ListCard>
+```
+
+- **Tabs with counts** replace KPI tiles that acted as filters (keep their `data-total` / `.stat` hooks on the tab via `className` / `attrs`).
+- **Search is debounced** (`useDebounced`, 350 ms); Enter submits at once. Rare filters go in `FilterPopover` («تصفية»), export is a quiet button in the `PageHeader`.
+- **Cells:** `DateCell` (17/12 · 05:03, full KSA time in the tooltip), `CellText` (main + muted sub, one line each with ellipsis), `PersonCell`, `QtyFlow` (loaded → delivered + diff chip, red only when outside tolerance; values carry `data-q`), `PhotoProgress` (segments instead of thumbnails, `data-photos`), `StatusCell` = one `StatusChip` + one `ReasonLine`.
+- **Rows** are ~54 px, header sticky under the top bar; problems are marked with a start-edge bar (`tr.flag` crit, `tr.warnrow` warn), never a tinted row.
+- **Phone:** `.ds-list .ds-table.stack` turns rows into compact cards (no labels; `sm: 'lead'` is the title line, `sm: 'full'` gets its own line, `sm: 'hide'` drops the cell).
+
+## نمط التفاصيل / Detail pattern (`detail.tsx`, `detail.css`)
+
+```tsx
+<PageHeader title chips={<StatusChip …/>} subtitle="one line of context" actions={<><Button variant="primary">…</Button><ActionMenu items={[…]} /></>} />
+<DetailLayout main={<>…cards, StageTimeline, PhotoGallery…, <Collapsible title="السجل">…</Collapsible></>}
+              aside={<><AsidePanel title="الحالة">…</AsidePanel><AsidePanel title="الكمية"><QtyChain steps={…} /></AsidePanel></>} />
+```
+
+- `DetailLayout`: main column + sticky 320 px aside on desktop; ≤1100 px one column with the aside on top.
+- `AsidePanel` + `FactList` (label/value rows, falsy items skipped) + `QtyChain` (المطلوب → المحمّل → المسلّم → الفرق).
+- `StageTimeline` for stage-by-stage records; `PhotoGallery` (`min` tile width, or `fixed` for an exact column count) of `PhotoTile` (label, badge, compact meta row with icons, `PhotoTool` icon buttons revealed on hover, missing state).
+- `useLightbox(items)` → `{ open(i), el }`: full-screen viewer with ←/→/Esc and a download button (`.lightbox`, `.lightbox-cap .btn`).
+- `ActionMenu` («…») holds secondary actions; `Collapsible` hides audit/history tables by default.

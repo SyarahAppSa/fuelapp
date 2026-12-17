@@ -313,8 +313,9 @@ else {
   // trips list
   await page.goto(`${B}/trips`);
   const trRow = page.locator('tr', { hasText: t3 }).first(); await trRow.waitFor();
-  const tc = await cellsOf(trRow);
-  web.push({ screen: 'الرحلات (المتصفح)', trip: t3, loaded: tc[6], delivered: tc[7], difference: tc[9], flagged: await trRow.locator('td.diff').count() > 0 });
+  // the trips list also groups loaded → delivered (+ difference) in one cell: each value carries data-q
+  const tq = async (k) => (await trRow.locator(`[data-q="${k}"]`).innerText()).trim();
+  web.push({ screen: 'الرحلات (المتصفح)', trip: t3, loaded: await tq('loaded'), delivered: await tq('delivered'), difference: await tq('diff'), flagged: await trRow.locator('td.diff').count() > 0 });
   // fill-operations report
   await page.goto(`${B}/fill-report`);
   const foRow = page.locator('tr', { hasText: t3 }).first(); await foRow.waitFor();
