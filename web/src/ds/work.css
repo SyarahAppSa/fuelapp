@@ -150,3 +150,15 @@
   .wb-search kbd { display: none }
   .wb-head { font-size: var(--fs-md) } .wb-head b .num { font-size: 19px }
 }
+
+/* WorkBoard polish (ux-ops2): calmer readiness blocks (neutral surface, coloured edge), lighter action buttons, softer item rhythm */
+.wb-ready .blocks li { background: var(--surface-2); color: var(--ink); border-inline-start: 3px solid var(--crit); border-radius: 0 var(--r-sm) var(--r-sm) 0; font-weight: 500; padding: 8px 10px }
+[dir="rtl"] .wb-ready .blocks li { border-radius: var(--r-sm) 0 0 var(--r-sm) }
+.wb-ready .blocks li.ov { background: var(--surface-2); color: var(--ink); border-inline-start-color: var(--warn) }
+.wb-ready .blocks li .chip { background: var(--surface); color: var(--ink-2); border: 1px solid var(--line) }
+.wb-ready .blocks li .btn.fix { background: var(--surface); }
+.fleet > li { padding: 12px 0 }
+.fleet-h .chip { font-size: 11.5px }
+.wi { padding: 14px 18px; transition: background .12s } .wi:hover { background: color-mix(in srgb, var(--brand-soft) 35%, transparent) } .wi.rel-follow:hover { background: var(--surface-2) }
+.wi-actions .ds-btn.primary, .wi-actions .btn.primary { min-height: 32px; padding-block: 4px; font-size: var(--fs-sm) }
+.wi-due { font-size: var(--fs-xs) }
