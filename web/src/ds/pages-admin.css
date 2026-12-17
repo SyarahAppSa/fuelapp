@@ -46,13 +46,14 @@
 /* the drawer form kept as «form.filter» (document renewal): no card look inside the drawer */
 .ds-drawer form.filter { background: none; border: 0; box-shadow: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 14px }
 .ds-drawer-b > .okmsg, .ds-drawer-b .err, .adm-form > .okmsg, .adm-form > .err { margin: 0 !important }
+.ds-drawer-b > * { flex-shrink: 0 }   /* drawer body is a scrolling flex column: sections keep their height instead of clipping */
 /* list filter row (like the orders page) */
 .adm-filter { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 12px; padding: 12px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-sm) }
 .adm-filter > .fl { flex: 1 1 150px; min-width: 0 } .adm-filter .adm-q { flex: 2 1 260px; display: block } .adm-filter > .btn { margin-inline-start: auto }
 @media (max-width: 640px) { .adm-filter > .fl { flex-basis: calc(50% - 6px) } .adm-filter > .btn { width: 100% } }
 
 /* ── users & permissions ── */
-.perm-sum { display: flex; flex-direction: column; gap: 3px; max-width: 420px; font-size: var(--fs-xs); line-height: 1.6 }
+.perm-sum { display: flex; flex-direction: column; gap: 3px; min-width: 200px; max-width: 300px; font-size: var(--fs-xs); line-height: 1.6 }
 .perm-line { display: flex; align-items: flex-start; gap: 6px } .perm-line .perm-mark { margin-top: 1px }
 .perm-mark { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 7px; flex: none; font-weight: 700 }
 .perm-mark.edit { background: var(--brand); color: var(--brand-ink) } .perm-mark.view { background: var(--info-soft); color: var(--info) } .perm-mark.none { color: var(--line-strong) }
@@ -67,7 +68,7 @@
 .perm-matrix td.perm-user { display: table-cell } .perm-matrix td.perm-user b, .perm-matrix td.perm-user .sub { display: block }
 .perm-matrix tbody tr:hover td { background: var(--surface-2) } .perm-matrix tbody tr:hover td.perm-user { background: var(--surface-2) }
 .perm-matrix td.perm-c .perm-mark { margin: 0 auto }
-.perm-group { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); overflow: hidden }
+.perm-group { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); overflow: hidden; flex: none }
 .perm-group-h { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px; background: var(--surface-2); border-bottom: 1px solid var(--line) }
 .perm-group-h h3 { font-size: var(--fs-md) }
 .perm-all { display: inline-flex; align-items: center; gap: 2px; font-size: var(--fs-xs); color: var(--ink-3) }

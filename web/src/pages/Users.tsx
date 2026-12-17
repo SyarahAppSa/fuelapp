@@ -15,6 +15,9 @@ interface UserRow { id: string; username: string; displayName: string; role: str
 const sections: [string, string][] = [['Ops', 'التشغيل والرحلات'], ['Moves', 'تقارير الحركة'], ['Approve', 'الاعتماد'], ['Assign', 'الإسناد'], ['Meters', 'العدادات'], ['Tracking', 'التتبع'],
   ['Custody', 'العهد وقطع الغيار'], ['VehicleFile', 'ملف المركبة'], ['Costs', 'التكاليف'], ['Master', 'البيانات الأساسية'], ['Users', 'المستخدمون'], ['Driver', 'تطبيق السائق'], ['Export', 'التصدير'], ['Attendance', 'الحضور والانصراف (للمشرفين)'], ['FillReports', 'تقارير التعبئة (مراجعة واعتماد)'], ['Documents', 'وثائق المركبات والسائقين'], ['Sites', 'المواقع والخزانات']]
 const secName = (s: string) => sections.find(x => x[0] === s)?.[1] ?? s
+/** A short list for the users table: all sections, or the first three and how many more (the full list is in the title and the matrix). */
+const brief = (ps: { section: string }[]) => ps.length >= sections.length ? 'كل الأقسام'
+  : ps.slice(0, 3).map(p => secName(p.section).split(' (')[0]).join('، ') + (ps.length > 3 ? ` و${ps.length - 3} أخرى` : '')
 /** Sections grouped the way the menu is, with a short name for the matrix header. */
 const groups: [string, [string, string][]][] = [
   ['التشغيل', [['Ops', 'التشغيل'], ['Assign', 'الإسناد'], ['Approve', 'الاعتماد'], ['Moves', 'تقارير الحركة'], ['Tracking', 'التتبع'], ['Sites', 'المواقع'], ['FillReports', 'تقارير التعبئة']]],
@@ -72,8 +75,8 @@ export default function Users() {
     { key: 'p', header: 'الصلاحيات', wrap: true, render: u => {
       const ed = u.permissions.filter(p => p.level === 'Edit'), vw = u.permissions.filter(p => p.level === 'View')
       return <div className="perm-sum" title={u.permissions.map(p => `${secName(p.section)}: ${p.level === 'Edit' ? 'تعديل' : 'اطلاع'}`).join(' · ')}>
-        {ed.length > 0 && <span className="perm-line"><span className="perm-mark edit"><Pencil size={12} aria-hidden /></span>{ed.map(p => secName(p.section).split(' (')[0]).join('، ')}</span>}
-        {vw.length > 0 && <span className="perm-line sub"><span className="perm-mark view"><Eye size={12} aria-hidden /></span>{vw.map(p => secName(p.section).split(' (')[0]).join('، ')}</span>}
+        {ed.length > 0 && <span className="perm-line"><span className="perm-mark edit"><Pencil size={12} aria-hidden /></span>{brief(ed)}</span>}
+        {vw.length > 0 && <span className="perm-line sub"><span className="perm-mark view"><Eye size={12} aria-hidden /></span>{brief(vw)}</span>}
         {ed.length + vw.length === 0 && <span className="sub">بدون صلاحيات</span>}
       </div> } },
     ...(edit ? [{ key: 'a', header: '', render: (u: UserRow) => <Button size="sm" variant="ghost" icon={KeyRound} onClick={() => startEdit(u)}>تعديل الصلاحيات</Button> }] : []),
