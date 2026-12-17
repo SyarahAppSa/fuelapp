@@ -6,7 +6,7 @@ import { CircleCheck, Hourglass, Package, PackageCheck, UserRound, X } from 'luc
 import { api, ksa, post } from '../api'
 import { useAction } from '../ui'
 import type { Transfer } from '../custody'
-import { Badge, Button, Card, EmptyState, PageHeader, Skeleton, StatStrip, StatTile } from '../ds'
+import { Badge, Button, Card, EmptyState, PageHeader, Skeleton } from '../ds'
 import { ReasonModal } from './adminKit'
 
 interface Mine { parts: { id: string; internalNo: string; serial?: string; name: string; holderSince?: string; condition?: string }[]; quantities: { catalogId: string; name: string; unit?: string; qty: number; since: string }[]; pending: Transfer[] }
@@ -19,12 +19,12 @@ export default function MyCustody() {
   const held = (m?.parts.length ?? 0) + (m?.quantities.length ?? 0)
   return (
     <div className="my-cus">
-      <PageHeader title="عهدتي" icon={PackageCheck} subtitle="ما في عهدتك الآن، والتسليمات التي تنتظر تأكيد استلامك." />
+      <PageHeader title="عهدتي" icon={PackageCheck} subtitle="ما في عهدتك الآن، والتسليمات التي تنتظر تأكيد استلامك."
+        chips={m && <>
+          <Badge tone={m.pending.length ? 'warn' : 'ok'} dot icon={Hourglass}>{m.pending.length ? <>بانتظار تأكيدك <b className="num">{m.pending.length}</b></> : 'لا شيء بانتظار تأكيدك'}</Badge>
+          <Badge tone="neutral" icon={Package}>في عهدتي <b className="num">{held}</b> · <span className="num">{m.parts.length}</span> قطعة · <span className="num">{m.quantities.length}</span> صنف بالكمية</Badge>
+        </>} />
       {act.banner}
-      {m && <StatStrip min={150} label="ملخص عهدتي">
-        <StatTile compact icon={Hourglass} tone={m.pending.length ? 'warn' : ''} label="بانتظار تأكيدك" value={m.pending.length} />
-        <StatTile compact icon={Package} label="في عهدتي" value={held} sub={`${m.parts.length} قطعة · ${m.quantities.length} صنف بالكمية`} />
-      </StatStrip>}
 
       <Card title={`بانتظار تأكيد استلامك (${m?.pending.length ?? 0})`} icon={Hourglass} className="adm-gap my-pend">
         {q.isLoading && <Skeleton lines={3} h={18} gap={12} />}

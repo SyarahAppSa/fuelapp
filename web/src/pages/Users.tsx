@@ -2,12 +2,12 @@
 // matrix, and in a side panel to edit one account's permissions.
 import { useState, type FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Eye, KeyRound, Pencil, Plus, ShieldCheck, UserPlus, Users as UsersIcon, UserRoundCheck, UserX } from 'lucide-react'
-import { api, can, ksa, post } from '../api'
+import { Eye, KeyRound, Pencil, Plus, ShieldCheck, UserPlus, Users as UsersIcon } from 'lucide-react'
+import { api, can, post } from '../api'
 import { useMe } from '../App'
 import { formData, useAction, useDrivers } from '../ui'
-import { Avatar, Badge, Button, Card, DataTable, Drawer, Field, PageHeader, SearchInput, StatStrip, StatTile, Tabs, type Column } from '../ds'
-import { Count, matches } from './adminKit'
+import { Avatar, Badge, Button, CellText, DataTable, DateCell, Drawer, EmptyState, Field, ListCard, PageHeader, Pager, SearchInput, SideCard, SplitLayout, StatusCell, StatusTabs, Tabs, Toolbar, useDebounced, type Column } from '../ds'
+import { matches, usePaged } from './adminKit'
 
 type Level = 'None' | 'View' | 'Edit'
 interface UserRow { id: string; username: string; displayName: string; role: string; driverId?: string; isActive: boolean; mfaEnabled: boolean; lastLoginAt?: string; permissions: { section: string; level: Level }[] }
@@ -47,6 +47,9 @@ export default function Users() {
   const [levels, setLevels] = useState<Record<string, Level>>({})
   const [view, setView] = useState('list')
   const [q, setQ] = useState('')
+  const dq = useDebounced(q, 250)
+  const [status, setStatus] = useState('')
+  const [roleFilter, setRoleFilter] = useState('')
 
   function create(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -65,78 +68,101 @@ export default function Users() {
   }
 
   const all = users.data
-  const rows = all?.filter(u => matches(q, u.displayName, u.username, roleName(u.role)))
+  const roleOf = (u: UserRow) => roleFilter === '' || u.role === roleFilter
+  const base = all?.filter(u => roleOf(u) && matches(dq, u.displayName, u.username, roleName(u.role)))
+  const rows = base?.filter(u => status === '' || (status === 'active' ? u.isActive : status === 'disabled' ? !u.isActive : !u.mfaEnabled && u.role !== 'Driver'))
+  const pg = usePaged(rows, 20, dq + status + roleFilter + view)
+  const cnt = (f: (u: UserRow) => boolean) => base?.filter(f).length ?? 0
   const cols: Column<UserRow>[] = [
-    { key: 'u', header: 'المستخدم', sm: 'lead', render: u => <span className="adm-who"><Avatar name={u.displayName} size={32} /><span><b>{u.displayName}</b><span className="sub num">{u.username}</span></span></span> },
+    { key: 'u', header: 'المستخدم', sm: 'lead', render: u => <span className="adm-who"><Avatar name={u.displayName} size={32} /><CellText main={u.displayName} sub={u.username} subNum strong /></span> },
     { key: 'r', header: 'الدور', render: u => <Badge tone={u.role === 'Admin' ? 'brand' : u.role === 'Driver' ? 'info' : 'neutral'}>{roleName(u.role)}</Badge> },
-    { key: 's', header: 'الحالة', render: u => u.isActive ? <Badge tone="ok" dot>نشط</Badge> : <Badge tone="muted" dot>معطّل</Badge> },
-    { key: 'm', header: 'التحقق بخطوتين', render: u => u.mfaEnabled ? <Badge tone="ok" icon={ShieldCheck}>مفعّل</Badge> : <span className="sub">—</span> },
-    { key: 'l', header: 'آخر دخول', render: u => <span className="num">{ksa(u.lastLoginAt)}</span> },
-    { key: 'p', header: 'الصلاحيات', wrap: true, render: u => {
+    { key: 'p', header: 'الصلاحيات', render: u => {
       const ed = u.permissions.filter(p => p.level === 'Edit'), vw = u.permissions.filter(p => p.level === 'View')
       return <div className="perm-sum" title={u.permissions.map(p => `${secName(p.section)}: ${p.level === 'Edit' ? 'تعديل' : 'اطلاع'}`).join(' · ')}>
-        {ed.length > 0 && <span className="perm-line"><span className="perm-mark edit"><Pencil size={12} aria-hidden /></span>{brief(ed)}</span>}
-        {vw.length > 0 && <span className="perm-line sub"><span className="perm-mark view"><Eye size={12} aria-hidden /></span>{brief(vw)}</span>}
+        {ed.length > 0 && <span className="perm-line"><span className="perm-mark edit"><Pencil size={12} aria-hidden /></span><span className="perm-txt">{brief(ed)}</span></span>}
+        {vw.length > 0 && <span className="perm-line sub"><span className="perm-mark view"><Eye size={12} aria-hidden /></span><span className="perm-txt">{brief(vw)}</span></span>}
         {ed.length + vw.length === 0 && <span className="sub">بدون صلاحيات</span>}
       </div> } },
-    ...(edit ? [{ key: 'a', header: '', render: (u: UserRow) => <Button size="sm" variant="ghost" icon={KeyRound} onClick={() => startEdit(u)}>تعديل الصلاحيات</Button> }] : []),
+    { key: 's', header: 'الحالة', sm: 'full', render: u => <StatusCell chip={u.isActive ? <Badge tone="ok" dot>نشط</Badge> : <Badge tone="muted" dot>معطّل</Badge>}
+      reasons={[u.mfaEnabled ? 'التحقق بخطوتين مفعّل' : u.role === 'Driver' ? null : 'التحقق بخطوتين غير مفعّل']} tone={!u.mfaEnabled && u.role !== 'Driver' ? 'warn' : 'muted'} /> },
+    { key: 'l', header: 'آخر دخول', sm: 'hide', render: u => u.lastLoginAt ? <DateCell iso={u.lastLoginAt} /> : <span className="sub">لم يدخل بعد</span> },
+    ...(edit ? [{ key: 'a', header: <span className="sr">تعديل</span>, smLabel: 'تعديل', sm: 'hide' as const, render: (u: UserRow) => <Button size="sm" variant="ghost" icon={KeyRound} onClick={e => { e.stopPropagation(); startEdit(u) }}>تعديل الصلاحيات</Button> }] : []),
   ]
+  const mrows = all?.filter(u => roleOf(u) && matches(dq, u.displayName, u.username))
+
+  const createForm = edit && <SideCard title="إنشاء مستخدم" icon={UserPlus} id="new-user" sub="حسابات الإدارة تُطالَب بالتحقق بخطوتين عند أول دخول.">
+    <form className="adm-form" onSubmit={create}>
+      <Field label="اسم المستخدم *" hint="أحرف لاتينية وأرقام و . _ -"><input name="username" required pattern="[a-zA-Z0-9._\-]{3,32}" maxLength={32} dir="ltr" autoComplete="off" /></Field>
+      <Field label="الاسم الظاهر *"><input name="displayName" required minLength={2} maxLength={80} /></Field>
+      <Field label="كلمة المرور الأولى *" hint="10 أحرف على الأقل، وليست من الكلمات الشائعة."><input name="password" type="password" required minLength={10} maxLength={64} autoComplete="new-password" /></Field>
+      <div className="adm-grid two">
+        <Field label="الدور *"><select name="role" required defaultValue="Driver">{roles.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
+        <Field label="ربط بسائق"><select name="driverId"><option value="">—</option>{drivers.data?.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select></Field>
+      </div>
+      <Button type="submit" variant="primary" icon={Plus} loading={act.busy}>إنشاء مستخدم</Button>
+    </form>
+  </SideCard>
+
+  const toolbar = <Toolbar end={<span className="sub"><b className="num">{view === 'list' ? rows?.length ?? 0 : mrows?.length ?? 0}</b> حساب</span>}>
+    <SearchInput value={q} onChange={e => setQ(e.target.value)} placeholder="بحث بالاسم أو اسم المستخدم" aria-label="تصفية المستخدمين" maxLength={60} />
+    <select aria-label="الدور" value={roleFilter} data-empty={roleFilter ? undefined : ''} onChange={e => setRoleFilter(e.target.value)}><option value="">كل الأدوار</option>{roles.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+  </Toolbar>
 
   return (
     <>
-      <PageHeader title="المستخدمون والصلاحيات" icon={UsersIcon} subtitle="الحسابات وأدوارها، وصلاحية كل قسم: بدون، اطلاع، أو تعديل. لا يمنح أحد صلاحية أعلى من صلاحيته." />
-      {all && <StatStrip min={170} label="ملخص الحسابات">
-        <StatTile compact icon={UsersIcon} label="كل الحسابات" value={all.length} />
-        <StatTile compact icon={UserRoundCheck} tone="ok" label="نشطة" value={all.filter(u => u.isActive).length} />
-        <StatTile compact icon={UserX} label="معطّلة" value={all.filter(u => !u.isActive).length} />
-        <StatTile compact icon={ShieldCheck} tone="info" label="التحقق بخطوتين مفعّل" value={all.filter(u => u.mfaEnabled).length} sub={`من ${all.length}`} />
-      </StatStrip>}
-      <div className="adm-body">
-        {!editing && act.banner}
-        <Tabs label="طريقة العرض" value={view} onChange={setView} items={[{ key: 'list', label: 'المستخدمون', count: all?.length }, { key: 'matrix', label: 'مصفوفة الصلاحيات' }]} />
-        {view === 'list' ? (
-          <div className={`adm-split${edit ? '' : ' solo'}`}>
-            <Card flush title="المستخدمون" icon={UsersIcon} actions={<><SearchInput value={q} onChange={e => setQ(e.target.value)} placeholder="بحث بالاسم أو المستخدم" aria-label="تصفية المستخدمين" maxLength={60} /><Count n={rows?.length} unit="حساب" /></>}
-              footer={<span className="sub">التعطيل، وإنهاء الجلسات، وإعادة ضبط التحقق بخطوتين: من صفحة «الأمان والجلسات».</span>}>
-              <DataTable columns={cols} rows={rows} rowKey={u => u.id} loading={users.isLoading} error={users.error} empty="لا يوجد مستخدمون." />
-            </Card>
-            {edit && <Card title="إنشاء مستخدم" icon={UserPlus} className="adm-side" sub="حسابات الإدارة تُطالَب بالتحقق بخطوتين عند أول دخول.">
-              <form className="adm-form" onSubmit={create}>
-                <div className="adm-grid one">
-                  <Field label="اسم المستخدم *"><input name="username" required pattern="[a-zA-Z0-9._\-]{3,32}" maxLength={32} dir="ltr" autoComplete="off" /></Field>
-                  <Field label="الاسم الظاهر *"><input name="displayName" required minLength={2} maxLength={80} /></Field>
-                  <Field label="كلمة المرور الأولى *" hint="10 أحرف على الأقل، وليست من الكلمات الشائعة."><input name="password" type="password" required minLength={10} maxLength={64} autoComplete="new-password" /></Field>
-                  <Field label="الدور *"><select name="role" required defaultValue="Driver">{roles.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
-                  <Field label="ربط بسائق (لحسابات السائقين)"><select name="driverId"><option value="">—</option>{drivers.data?.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select></Field>
-                </div>
-                <div className="adm-actions"><Button type="submit" variant="primary" icon={Plus} loading={act.busy}>إنشاء مستخدم</Button></div>
-              </form>
-            </Card>}
+      <PageHeader title="المستخدمون والصلاحيات" icon={UsersIcon} subtitle="الحسابات وأدوارها، وصلاحية كل قسم: بدون، اطلاع، أو تعديل. لا يمنح أحد صلاحية أعلى من صلاحيته."
+        actions={<Button variant="quiet" icon={ShieldCheck} to="/security">الأمان والجلسات</Button>} />
+      {!editing && act.banner}
+      <div className="adm-pagetabs"><Tabs label="طريقة العرض" value={view} onChange={setView} items={[{ key: 'list', label: 'المستخدمون', count: all?.length }, { key: 'matrix', label: 'مصفوفة الصلاحيات' }]} /></div>
+      {view === 'list' ? (
+        <SplitLayout side={createForm} main={
+          <ListCard className="usr-list"
+            tabs={<StatusTabs label="حالة الحساب" value={status} onChange={setStatus} items={[
+              { key: '', label: 'الكل', count: base?.length ?? '—' },
+              { key: 'active', label: 'نشطة', count: cnt(u => u.isActive) },
+              { key: 'disabled', label: 'معطّلة', count: cnt(u => !u.isActive), tone: cnt(u => !u.isActive) ? 'warn' : undefined },
+              { key: 'nomfa', label: 'بلا تحقق بخطوتين', count: cnt(u => !u.mfaEnabled && u.role !== 'Driver'), tone: cnt(u => !u.mfaEnabled && u.role !== 'Driver') ? 'warn' : undefined, title: 'حسابات الإدارة التي لم تفعّل التحقق بخطوتين' },
+            ]} />}
+            toolbar={toolbar}
+            footer={<>{pg.total > 0 && <Pager page={pg.page} size={pg.size} total={pg.total} onPage={pg.setPage} unit="حساب" />}</>}>
+            <DataTable className="usr-table" columns={cols} rows={pg.rows} rowKey={u => u.id} loading={users.isLoading} error={users.error} onRowClick={edit ? startEdit : undefined}
+              rowClass={u => u.isActive ? undefined : 'usr-off'} rowAttrs={u => ({ 'data-user': u.username })} empty={<EmptyState icon={UsersIcon} title="لا يوجد مستخدمون مطابقون." />} />
+            <div className="ds-list-note sub">التعطيل، وإنهاء الجلسات، وإعادة ضبط التحقق بخطوتين: من صفحة «الأمان والجلسات».</div>
+          </ListCard>} />
+      ) : (
+        <ListCard className="perm-card" toolbar={<Toolbar end={<span className="perm-legend sub"><LevelMark level="Edit" /> تعديل <LevelMark level="View" /> اطلاع <LevelMark level="None" /> بدون</span>}>
+            <SearchInput value={q} onChange={e => setQ(e.target.value)} placeholder="بحث بالاسم" aria-label="تصفية المصفوفة" maxLength={60} />
+            <select aria-label="الدور" value={roleFilter} data-empty={roleFilter ? undefined : ''} onChange={e => setRoleFilter(e.target.value)}><option value="">كل الأدوار</option>{roles.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+          </Toolbar>}>
+          <div className="perm-matrix-w">
+            <table className="perm-matrix">
+              <thead>
+                <tr><th rowSpan={2} className="perm-user">المستخدم</th>{groups.map(([g, ss], gi) => <th key={g} colSpan={ss.length} className={`perm-g g${gi}`}>{g}</th>)}</tr>
+                <tr>{groups.flatMap(([g, ss], gi) => ss.map(([s, short], i) => <th key={s} className={`perm-h g${gi}${i === 0 ? ' gs' : ''}`} title={secName(s)} data-group={g}><span>{short}</span></th>))}</tr>
+              </thead>
+              <tbody>{mrows?.map(u => (
+                <tr key={u.id} className={edit ? 'click' : undefined} onClick={edit ? () => startEdit(u) : undefined}>
+                  <td className="perm-user"><span className="adm-who"><Avatar name={u.displayName} size={28} /><span><b>{u.displayName}</b><span className="sub">{roleName(u.role)}{!u.isActive && ' · معطّل'}</span></span></span></td>
+                  {groups.flatMap(([, ss], gi) => ss.map(([s], i) => <td key={s} className={`perm-c g${gi}${i === 0 ? ' gs' : ''}`}><LevelMark level={levelOf(u, s)} /></td>))}
+                </tr>))}</tbody>
+            </table>
           </div>
-        ) : (
-          <Card flush title="مصفوفة الصلاحيات" icon={KeyRound} actions={<span className="perm-legend sub"><LevelMark level="Edit" /> تعديل <LevelMark level="View" /> اطلاع <LevelMark level="None" /> بدون</span>}>
-            <div className="tblw perm-matrix-w">
-              <table className="perm-matrix">
-                <thead>
-                  <tr><th rowSpan={2} className="perm-user">المستخدم</th>{groups.map(([g, ss]) => <th key={g} colSpan={ss.length} className="perm-g">{g}</th>)}</tr>
-                  <tr>{groups.flatMap(([g, ss]) => ss.map(([s, short], i) => <th key={s} className={`perm-h${i === 0 ? ' gs' : ''}`} title={secName(s)} data-group={g}>{short}</th>))}</tr>
-                </thead>
-                <tbody>{all?.map(u => (
-                  <tr key={u.id} className={edit ? 'click' : undefined} onClick={edit ? () => startEdit(u) : undefined}>
-                    <td className="perm-user"><b>{u.displayName}</b><span className="sub">{roleName(u.role)}{!u.isActive && ' · معطّل'}</span></td>
-                    {groups.flatMap(([, ss]) => ss.map(([s], i) => <td key={s} className={`perm-c${i === 0 ? ' gs' : ''}`}><LevelMark level={levelOf(u, s)} /></td>))}
-                  </tr>))}</tbody>
-              </table>
-            </div>
-          </Card>
-        )}
-      </div>
+          {/* phones: one compact card per user (the grid needs a wide screen) */}
+          <ul className="perm-cards">{mrows?.map(u => {
+            const ed = u.permissions.filter(p => p.level === 'Edit').length, vw = u.permissions.filter(p => p.level === 'View').length
+            return <li key={u.id}><button type="button" disabled={!edit} onClick={() => startEdit(u)}>
+              <Avatar name={u.displayName} size={32} /><span className="perm-cards-t"><b>{u.displayName}</b><span className="sub">{roleName(u.role)}</span></span>
+              <span className="perm-cards-n"><span className="perm-mark edit"><Pencil size={12} aria-hidden /></span><b className="num">{ed}</b><span className="perm-mark view"><Eye size={12} aria-hidden /></span><b className="num">{vw}</b></span>
+            </button></li> })}</ul>
+        </ListCard>
+      )}
 
       <Drawer open={!!editing} onClose={() => setEditing(null)} width={620} title={`صلاحيات ${editing?.displayName ?? ''}`}
         footer={<><Button variant="primary" onClick={save} loading={act.busy}>حفظ</Button><Button onClick={() => setEditing(null)}>إلغاء</Button></>}>
         {editing && <>
           {act.banner}
-          <div className="row"><Avatar name={editing.displayName} size={40} /><div><b>{editing.displayName}</b><div className="sub num">{editing.username} · {roleName(editing.role)}</div></div></div>
+          <div className="perm-who"><Avatar name={editing.displayName} size={40} /><div><b>{editing.displayName}</b><div className="sub"><span className="num">{editing.username}</span> · {roleName(editing.role)}</div></div>
+            <span className="perm-who-n sub"><span className="perm-mark edit"><Pencil size={12} aria-hidden /></span><b className="num">{Object.values(levels).filter(l => l === 'Edit').length}</b> تعديل · <span className="perm-mark view"><Eye size={12} aria-hidden /></span><b className="num">{Object.values(levels).filter(l => l === 'View').length}</b> اطلاع</span></div>
           {groups.map(([g, ss]) => (
             <section key={g} className="perm-group">
               <div className="perm-group-h"><h3>{g}</h3>

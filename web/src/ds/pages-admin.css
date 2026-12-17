@@ -215,3 +215,161 @@
 
 /* stacked tables on phones: secondary lines sit inline after the main value, so keep a gap */
 @media (max-width: 640px) { .ds-table.stack td .cus-sub, .ds-table.stack td .doc-sub, .ds-table.stack td span > .sub { margin-inline-start: 6px } }
+
+/* ════ admin redesign (list / detail / calm forms) ════ */
+/* shared */
+.adm-pagetabs { margin-bottom: var(--sp-4) }
+.adm-h2 { display: flex; align-items: center; gap: 8px; font-size: var(--fs-lg); font-weight: 700; color: var(--ink) } .adm-h2 > svg { color: var(--ink-3) }
+.adm-formcard { padding: 0; overflow: visible }
+.adm-formcard > .okmsg, .adm-formcard > .err { margin: 14px 24px 0 }
+.cus-body, .md-body { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0 }
+.cus-body > *, .ds-split-m > * { margin: 0 }
+.ds-split-s .ds-side .adm-grid { grid-template-columns: minmax(0, 1fr) }
+.ds-split-s .ds-side .adm-grid.two { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+.ds-side-b .adm-actions { margin: 0 } .ds-side-b .btn.pri { width: 100% }
+
+/* documents */
+.doc-clip { display: inline-grid; place-items: center; color: var(--ink-3) }
+.doc-pv-h { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px } .doc-pv-h .doc-owner { margin-inline-start: auto; display: inline-flex; align-items: center; gap: 6px }
+.doc-preview .ds-facts { margin: 12px 0 }
+.doc-files { display: flex; flex-direction: column; gap: 8px; min-width: 0 }
+.doc-file { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; width: 100%; min-height: 160px; padding: 14px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-2); color: var(--ink-2); text-align: center; cursor: zoom-in; overflow: hidden }
+.doc-file.img { padding: 0; background: var(--surface-3) } .doc-file.img img { display: block; width: 100%; max-height: 260px; object-fit: contain }
+.doc-file.lg { min-height: 260px } .doc-file.lg.img img { max-height: 520px }
+.doc-file.pdf svg { color: var(--crit) } .doc-file.pdf b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.doc-file.empty { cursor: default; border-style: dashed; background: var(--surface) } .doc-file.empty svg { color: var(--ink-3) }
+.doc-file:not(.empty):hover { border-color: var(--brand-line) }
+.doc-more { display: flex; flex-wrap: wrap; gap: 6px }
+.doc-days-big { display: flex; align-items: baseline; gap: 8px } .doc-days-big b { font-size: 40px; line-height: 1; font-weight: 800; color: var(--ink) } .doc-days-big span { color: var(--ink-3); font-size: var(--fs-sm) }
+.doc-a-status.expired .doc-days-big b { color: var(--crit) } .doc-a-status.soon .doc-days-big b { color: var(--warn) } .doc-a-status.valid .doc-days-big b { color: var(--ok) }
+.doc-a-status.expired { border-top: 3px solid var(--crit) } .doc-a-status.soon { border-top: 3px solid var(--warn) } .doc-a-status.valid { border-top: 3px solid var(--ok) }
+.doc-a-chip { display: flex; flex-direction: column; align-items: flex-start; gap: 4px }
+.doc-a-owner { display: flex; align-items: center; gap: 10px; min-width: 0 } .doc-a-owner b { overflow: hidden; text-overflow: ellipsis }
+
+/* truck file */
+.tf-ready.bad { border-top: 3px solid var(--crit) } .tf-ready.good { border-top: 3px solid var(--ok) }
+.tf-ready-h { display: flex; flex-wrap: wrap; gap: 6px }
+.tf-ready .tf-blocks { margin: 0 }
+.tf-driver { display: flex; align-items: center; gap: 10px; min-width: 0 }
+.tf-driver-t { display: flex; flex-direction: column; min-width: 0 } .tf-driver-t b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.tf-cost { display: flex; flex-direction: column; gap: 2px } .tf-cost b { font-size: var(--fs-2xl); font-weight: 800 }
+.tf-desc { display: block; max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.tf-coll .ds-table-w, .tf-coll .ds-table { margin: 0 }
+
+/* part view */
+.ds-apanel.pv-label { display: flex; flex-direction: column; align-items: stretch; padding: 14px 16px; gap: 10px }
+.pv-label-in { display: flex; align-items: center; gap: 14px; min-width: 0 }
+.pv-where-p.warn { border-top: 3px solid var(--warn) }
+.pv-note { margin: 0; padding: 8px 16px 12px; font-size: var(--fs-xs) }
+.pv-actions { margin: 0 }
+
+/* users & permissions */
+.perm-txt { min-width: 0 }
+.usr-off td { color: var(--ink-3) } .usr-off td b { color: var(--ink-2) }
+.perm-who { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding-bottom: 12px; margin-bottom: 12px; border-bottom: 1px solid var(--line) }
+.perm-who > div { min-width: 0; flex: 1 } .perm-who-n { display: inline-flex; align-items: center; gap: 5px }
+.perm-card .perm-matrix-w { max-height: none; overflow-x: auto; overflow-y: visible; scrollbar-width: thin }
+.perm-matrix { width: 100%; border-collapse: separate; border-spacing: 0 }
+.perm-matrix th, .perm-matrix td { border-bottom: 1px solid var(--line) }
+.perm-matrix thead th { position: static; background: var(--surface-2) }
+.perm-matrix th.perm-g { top: auto; background: var(--surface-2); text-align: center; padding: 8px 4px; border-bottom: 0; color: var(--ink-2); font-weight: 700 }
+.perm-matrix th.perm-h { top: auto; min-width: 54px; max-width: 72px; padding: 6px 3px 8px; font-weight: 600; color: var(--ink-3); font-size: 11px; line-height: 1.3 }
+.perm-matrix th.perm-h span { display: block }
+.perm-matrix th.g0, .perm-matrix td.g0 { --g: var(--brand-soft) } .perm-matrix th.g1, .perm-matrix td.g1 { --g: var(--info-soft) }
+.perm-matrix th.g2, .perm-matrix td.g2 { --g: var(--ok-soft) } .perm-matrix th.g3, .perm-matrix td.g3 { --g: var(--warn-soft) }
+.perm-matrix th.perm-g { box-shadow: inset 0 -3px 0 var(--g) }
+.perm-matrix td.perm-c { padding: 7px 3px }
+.perm-matrix td.perm-user { padding: 7px 12px; min-width: 190px }
+.perm-matrix .perm-user { box-shadow: inset -1px 0 0 var(--line) }
+.perm-cards { display: none; list-style: none; margin: 0; padding: 0 }
+.perm-cards li + li { border-top: 1px solid var(--line) }
+.perm-cards button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 14px; border: 0; background: none; text-align: start; color: var(--ink); cursor: pointer }
+.perm-cards button:disabled { cursor: default } .perm-cards button:not(:disabled):hover { background: var(--surface-2) }
+.perm-cards-t { display: flex; flex-direction: column; min-width: 0; flex: 1 } .perm-cards-t b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.perm-cards-n { display: inline-flex; align-items: center; gap: 4px; flex: none } .perm-cards-n b { min-width: 16px }
+/* wide screens: the whole grid fits, so the header can stick under the top bar while the page scrolls */
+@media (min-width: 1280px) {
+  .perm-card .perm-matrix-w { overflow: visible }
+  .perm-matrix thead th { position: sticky; z-index: 2 }
+  .perm-matrix thead tr:first-child th { top: var(--top-h) }
+  .perm-matrix thead tr:nth-child(2) th { top: calc(var(--top-h) + 34px) }
+  .perm-matrix thead th.perm-user { z-index: 3; top: var(--top-h) }
+  .perm-matrix thead tr:first-child th { height: 34px }
+}
+@media (max-width: 760px) { .perm-card .perm-matrix-w { display: none } .perm-cards { display: block } }
+
+/* security */
+.sec-me { display: grid; grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); gap: 0; margin-bottom: var(--sp-4); overflow: hidden }
+.sec-me-mfa { display: flex; align-items: center; gap: 12px; padding: 16px 18px; background: var(--surface-2); border-inline-end: 1px solid var(--line) }
+.sec-me-ic { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; background: var(--surface-3); color: var(--ink-2); flex: none }
+.sec-me-mfa.t-ok .sec-me-ic { background: var(--ok-soft); color: var(--ok) } .sec-me-mfa.t-warn .sec-me-ic { background: var(--warn-soft); color: var(--warn) } .sec-me-mfa.t-crit .sec-me-ic { background: var(--crit-soft); color: var(--crit) }
+.sec-me-t { display: flex; flex-direction: column; min-width: 0 } .sec-me-t b { font-size: var(--fs-lg) }
+.sec-me-f { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin: 0 }
+.sec-me-f > div { padding: 14px 18px; border-inline-start: 1px solid var(--line); min-width: 0 } .sec-me-f > div:first-child { border-inline-start: 0 }
+.sec-me-f dt { display: flex; align-items: center; gap: 6px; color: var(--ink-3); font-size: var(--fs-xs); margin-bottom: 4px }
+.sec-me-f dd { margin: 0; font-weight: 700; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 6px } .sec-me-f dd small { font-weight: 400; color: var(--ink-3) }
+.sec-me-f dd.t-warn { color: var(--warn) }
+.sec-users, .sec-events { margin-top: var(--sp-4) }
+@media (max-width: 760px) {
+  .sec-me { grid-template-columns: minmax(0, 1fr) } .sec-me-mfa { border-inline-end: 0; border-bottom: 1px solid var(--line) }
+  .sec-me-f { grid-template-columns: repeat(2, minmax(0, 1fr)) } .sec-me-f > div { border-inline-start: 0; border-bottom: 1px solid var(--line); padding: 10px 14px }
+  .sec-me-f > div:nth-child(odd) { border-inline-end: 1px solid var(--line) }
+}
+
+/* attendance */
+.att-mini { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin: 0; grid-column: 1 / -1; grid-row: 2; padding-top: 12px; border-top: 1px solid color-mix(in srgb, currentColor 22%, transparent) }
+.att-hero > .att-act { grid-row: 1; grid-column: 2 }
+.att-mini > div { display: flex; align-items: baseline; gap: 6px } .att-mini dt { color: inherit; opacity: .78; font-size: var(--fs-sm) } .att-mini dd { margin: 0; font-weight: 700 }
+.att-mini > div.bad dd { text-decoration: underline 2px; text-underline-offset: 4px }
+.att-mini-l { margin-inline-start: auto; font-size: var(--fs-xs); opacity: .7 }
+@media (max-width: 640px) { .att-hero > .att-act { grid-row: auto; grid-column: auto } .att-mini { grid-row: auto } }
+.att-io { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap } .att-io > span { color: var(--ink-3) }
+.att-team-h { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap }
+.att-mine { margin-bottom: var(--sp-4) }
+
+/* master data */
+.md-jump { display: none }
+@media (max-width: 1100px) { .md-jump { display: inline-flex } }
+.md-add { scroll-margin-top: calc(var(--top-h) + 12px) }
+
+/* company settings */
+.co-head { display: flex; align-items: flex-start; gap: 12px; padding: 18px 24px; border-bottom: 1px solid var(--line) }
+.co-head > div { flex: 1; min-width: 0 } .co-head h2 { font-size: var(--fs-lg) } .co-head p { margin: 2px 0 0 }
+.co-ro { padding: 12px 24px 18px }
+@media (max-width: 640px) { .co-head { padding: 14px 16px; flex-wrap: wrap } .co-ro { padding: 12px 16px } }
+
+/* custody */
+.cus-over { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: var(--sp-4); align-items: stretch }
+.cus-over > .ds-card { padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; margin: 0 }
+.cus-over-t { display: flex; align-items: center; gap: 8px; font-size: var(--fs-md); font-weight: 700 } .cus-over-t .sub { font-weight: 400; font-size: var(--fs-xs) }
+.cus-states-g { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px }
+.cus-state { display: flex; align-items: center; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); color: var(--ink); text-decoration: none; min-width: 0 }
+.cus-state:hover { border-color: var(--brand-line); background: var(--surface-2) }
+.cus-state-ic { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: var(--surface-3); color: var(--ink-2); flex: none }
+.cus-state.t-ok .cus-state-ic { background: var(--ok-soft); color: var(--ok) } .cus-state.t-info .cus-state-ic { background: var(--info-soft); color: var(--info) } .cus-state.t-warn .cus-state-ic { background: var(--warn-soft); color: var(--warn) }
+.cus-state-l { flex: 1; min-width: 0; font-size: var(--fs-sm); color: var(--ink-2); line-height: 1.4 } .cus-state b { font-size: var(--fs-xl); font-weight: 800 }
+.cus-todo ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column }
+.cus-todo li + li { border-top: 1px solid var(--line) }
+.cus-todo a { display: flex; align-items: center; gap: 10px; padding: 9px 4px; color: var(--ink); text-decoration: none; border-radius: var(--r-sm) }
+.cus-todo a:hover { background: var(--surface-2) } .cus-todo a > svg:first-child { color: var(--ink-3); flex: none }
+.cus-todo a span { flex: 1; min-width: 0; font-size: var(--fs-sm) } .cus-todo a b { font-weight: 800 }
+.cus-todo a.t-crit > svg:first-child, .cus-todo a.t-crit b { color: var(--crit) } .cus-todo a.t-warn > svg:first-child, .cus-todo a.t-warn b { color: var(--warn) }
+.cus-todo-c { color: var(--ink-3); flex: none }
+.cus-todo-ok { display: flex; align-items: center; gap: 8px; color: var(--ok); font-size: var(--fs-sm) }
+.cus-w { font-weight: 600 } .cus-w.t-warn { color: var(--warn) } .cus-w.t-ok { color: var(--ok) } .cus-w.t-neutral { color: var(--ink-3) }
+.cus-wo-d { margin: 0; color: var(--ink-2); line-height: 1.7 }
+.cus-wo-desc { display: block; max-width: 380px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.cus-np-sub { margin: 0 0 4px }
+.cus-search { margin: 0 }
+@media (max-width: 900px) { .cus-over { grid-template-columns: minmax(0, 1fr) } }
+@media (max-width: 640px) { .cus-wo-desc, .tf-desc { white-space: normal; max-width: none } }
+
+/* phones: my custody header chips wrap */
+.my-cus .ds-ph .chip { white-space: normal }
+
+@media print {
+  .ds-detail { display: block } .ds-detail-a { position: static; margin-bottom: 8px }
+  .ds-split { display: block } .ds-split-s { display: none }
+  .ds-stabs, .ds-toolbar, .ds-pager, .adm-pagetabs, .ds-amenu { display: none }
+  .perm-matrix thead th { position: static }
+}

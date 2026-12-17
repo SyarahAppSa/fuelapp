@@ -2,10 +2,10 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowRight, CalendarClock, Gauge, History, MapPin, Package, Pencil, Printer, QrCode, Route, Truck, Zap } from 'lucide-react'
+import { ArrowRight, Gauge, History, MapPin, Package, Pencil, Printer, QrCode, Route, Truck, Zap } from 'lucide-react'
 import { api, ksa, post } from '../api'
 import { useAction } from '../ui'
-import { Alert, Button, Card, DataTable, Drawer, Field, KeyValue, PageHeader, Skeleton, StatStrip, StatTile } from '../ds'
+import { ActionMenu, Alert, AsidePanel, Badge, Button, Card, CellText, Collapsible, DataTable, DetailLayout, Drawer, FactList, Field, PageHeader, Skeleton } from '../ds'
 import { day, fateOf, money, num, parseHolder, qrDataUrl, str, useMeta, useParts, type Movement, type Part, type PartStatus, type Transfer } from '../custody'
 import { FateFields, HolderSelect, PartPicker, VehicleSelect, WarehouseSelect, WoOrReason } from './CustodyForms'
 import { MovesTable, TransfersTable } from './Custody'
@@ -55,46 +55,64 @@ export default function PartView() {
     ['الموقع والحالة', ['الشاحنة', 'التركيب', 'حامل العهدة', 'المستودع', 'الحالة الفنية', 'آخر فحص / القادم', 'تاريخ الانتهاء', 'سبب الحالة']],
     ['الإصلاح والمراجعة', ['الإصلاح', 'مطالبة الضمان', 'آخر موقع (تالف/مفقود)', 'نتيجة المراجعة', 'ملاحظات']]]
   const fact = new Map(facts)
+  const empty = (v: ReactNode) => v == null || v === '—' || v === '— / —' || v === ' ' || (typeof v === 'string' && /^[\s—·/]*$/.test(v))
+  const wTone = p.warranty === 'ينتهي قريبًا' ? 'warn' : p.warranty === 'ساري' ? 'ok' : 'neutral'
+
+  const aside = <>
+    <AsidePanel title="ملصق القطعة" className="pv-label">
+      <div className="pv-label-in">
+        <img className="pv-qr" src={qrDataUrl(p.internalNo)} alt={`QR ${p.internalNo}`} />
+        <div className="pv-label-t"><b className="num pv-no">{p.internalNo}</b><span className="sub">{p.code} · {p.category}</span><PartChip s={p.status} label={p.statusLabel} /></div>
+      </div>
+      <Button size="sm" icon={QrCode} onClick={() => nav(`/custody/labels?ids=${p.id}`)}>طباعة الملصق</Button>
+    </AsidePanel>
+    <AsidePanel title="أين هي الآن" className={p.pendingTransfer ? 'pv-where-p warn' : 'pv-where-p'}>
+      <div className="pv-where"><MapPin size={16} aria-hidden /><b>{p.location || '—'}</b></div>
+      <span className="sub">{p.pendingTransfer ? `تسليم معلّق ${p.pendingTransfer}` : p.holderSince ? `منذ ${ksa(p.holderSince)}` : p.installedAt ? `مركّبة منذ ${ksa(p.installedAt)}` : ''}</span>
+      {p.vehicleId && <Button size="sm" icon={Truck} to={`/custody/truck/${p.vehicleId}`}>ملف الشاحنة</Button>}
+    </AsidePanel>
+    <AsidePanel title="الاستخدام والضمان">
+      <FactList items={[
+        { k: 'على الشاحنات', v: <span className="num">{d.totalKm.toLocaleString('en-US')} كم</span> },
+        { k: 'مدة التركيب', v: <span className="num">{d.totalDays} يومًا · {d.life.length} فترة</span> },
+        { k: 'الضمان', v: <Badge tone={wTone} dot>{p.warranty}</Badge> },
+        !!p.warrantyEnd && { k: 'ينتهي', v: <span className="num">{day(p.warrantyEnd)}</span> },
+        !!p.nextInspection && { k: 'الفحص القادم', v: <span className="num">{day(p.nextInspection)}</span> },
+      ]} />
+    </AsidePanel>
+  </>
+  const main = <>
+    {canEdit && <PartActions p={p} />}
+    <Card title="بيانات القطعة" icon={Package} actions={canEdit && <EditPart p={p} />}>
+      <div className="pv-facts">{groups.map(([g, keys]) => { const items = keys.filter(k => fact.has(k) && !empty(fact.get(k))); return items.length === 0 ? null : <section key={g}><h4 className="adm-fs">{g}</h4>
+        <FactList items={items.map(k => ({ key: k, k, v: fact.get(k) }))} /></section> })}</div>
+    </Card>
+    {d.meter && <Card title="عداد الوقود المرتبط" icon={Gauge}><FactList items={[
+      { k: 'الرقم التسلسلي', v: <span className="num">{d.meter.serial}</span> }, { k: 'النوع', v: d.meter.kind ?? '—' },
+      { k: 'آخر معايرة', v: <span className="num">{day(d.meter.lastCalibration)}</span> }, { k: 'المعايرة القادمة', v: <span className="num">{day(d.meter.nextCalibration)}</span> },
+      { k: 'التصفير/الاستبدال', v: d.meterResets.map(r => `${ksa(r.at)} ${r.type}: ${r.reason}`).join(' · ') || '—' }]} /></Card>}
+    {d.life.length > 0 && <Card flush title="فترات التركيب" icon={Truck} className="ds-list" sub="العمر والكيلومترات على كل شاحنة">
+      <DataTable columns={[
+        { key: 'p', header: 'الشاحنة', sm: 'lead', render: l => <CellText main={l.plate} sub={l.position} mainNum strong /> },
+        { key: 'f', header: 'الفترة', render: l => <CellText main={<span className="num">{ksa(l.from).split(',')[0]} ← {l.to ? ksa(l.to).split(',')[0] : 'الآن'}</span>} sub={l.endReason} /> },
+        { key: 'd', header: 'الأيام', num: true, render: l => l.days }, { key: 'km', header: 'كم', num: true, render: l => l.km != null ? l.km.toLocaleString('en-US') : '—' },
+        { key: 't', header: 'الحالة', render: l => l.to ? <Badge tone="neutral">فُكّت</Badge> : <Badge tone="ok" dot>ما زالت مركّبة</Badge> }]} rows={d.life} rowKey={(_, i) => String(i)} />
+    </Card>}
+    {d.transfers.length > 0 && <Card flush title="التسليمات" icon={Route} className="ds-list"><TransfersTable rows={d.transfers} canDecide={canEdit} /></Card>}
+    <Collapsible title="سجل الحركات" icon={History} count={d.movements.length} open={d.movements.length <= 6}>
+      <p className="sub pv-note">لا يُحذف أي سطر؛ التصحيح حركة جديدة.</p>
+      <MovesTable rows={d.movements} showPart={false} />
+    </Collapsible>
+    <Attachments ownerType="part" ownerId={p.id} files={d.attachments} canEdit={canEdit} />
+  </>
   return (
     <>
       <PageHeader className="noprint" icon={Package} crumbs={[{ label: 'العُهد وقطع الغيار', to: '/custody' }, { label: 'القطع', to: '/custody?tab=parts' }]}
         title={<span className="num">{p.internalNo}</span>} chips={<PartChip s={p.status} label={p.statusLabel} />}
-        subtitle={<>{p.name} · <span className="num">{p.serial ?? 'بدون رقم مصنع'}</span></>}
-        actions={<><Button icon={QrCode} onClick={() => nav(`/custody/labels?ids=${p.id}`)}>طباعة الملصق</Button><Button icon={Printer} onClick={() => window.print()}>طباعة السجل</Button></>} />
-      <div className="hub-tools noprint"><Button variant="quiet" size="sm" icon={ArrowRight} onClick={() => nav(-1)}>رجوع</Button><Button variant="quiet" size="sm" icon={Package} to="/custody?tab=parts">القطع</Button>
-        {canEdit && <EditPart p={p} />}</div>
-      <div className="pv-top">
-        <section className="ds-card pv-label">
-          <img className="pv-qr" src={qrDataUrl(p.internalNo)} alt={`QR ${p.internalNo}`} />
-          <div className="pv-label-t"><span className="sub">{p.code} · {p.category}</span><b className="num pv-no">{p.internalNo}</b><span>{p.name}</span><PartChip s={p.status} label={p.statusLabel} /></div>
-        </section>
-        <StatStrip min={200} label="القطعة الآن">
-          <StatTile icon={MapPin} label="أين هي الآن" value={<span className="pv-where">{p.location || '—'}</span>} sub={p.pendingTransfer ? `تسليم معلّق ${p.pendingTransfer}` : p.holderSince ? `منذ ${ksa(p.holderSince)}` : undefined} tone={p.pendingTransfer ? 'warn' : ''} />
-          <StatTile icon={Route} label="الاستخدام على الشاحنات" value={d.totalKm.toLocaleString('en-US')} unit="كم" sub={`${d.totalDays} يومًا في ${d.life.length} فترة تركيب`} />
-          <StatTile icon={CalendarClock} label="الضمان" value={<span className="pv-where">{p.warranty}</span>} sub={p.warrantyEnd ? `حتى ${day(p.warrantyEnd)}` : undefined} tone={p.warranty === 'ينتهي قريبًا' ? 'warn' : ''} />
-        </StatStrip>
-      </div>
-      {canEdit && <PartActions p={p} />}
-      <Card title="بيانات القطعة" icon={Package} className="adm-gap">
-        <div className="pv-facts">{groups.map(([g, keys]) => <section key={g}><h4 className="adm-fs">{g}</h4>
-          <KeyValue min={200} items={keys.filter(k => fact.has(k)).map(k => ({ key: k, k, v: fact.get(k) }))} /></section>)}</div>
-      </Card>
-      <div className="ds-stack adm-gap">
-        {d.meter && <Card title="عداد الوقود المرتبط" icon={Gauge}><KeyValue items={[
-          { k: 'الرقم التسلسلي', v: <span className="num">{d.meter.serial}</span> }, { k: 'النوع', v: d.meter.kind ?? '—' },
-          { k: 'آخر معايرة', v: <span className="num">{day(d.meter.lastCalibration)}</span> }, { k: 'المعايرة القادمة', v: <span className="num">{day(d.meter.nextCalibration)}</span> },
-          { k: 'التصفير/الاستبدال', v: d.meterResets.map(r => `${ksa(r.at)} ${r.type}: ${r.reason}`).join(' · ') || '—' }]} /></Card>}
-        {d.life.length > 0 && <Card flush title="فترات التركيب (العمر والكيلومترات)" icon={Truck}>
-          <DataTable columns={[
-            { key: 'p', header: 'الشاحنة', sm: 'lead', render: l => <b className="num">{l.plate}</b> }, { key: 'pos', header: 'الموضع', render: l => l.position ?? '—' },
-            { key: 'f', header: 'من', render: l => <span className="num">{ksa(l.from)}</span> }, { key: 't', header: 'إلى', render: l => l.to ? <span className="num">{ksa(l.to)}</span> : <span className="chip tone-ok">ما زالت مركّبة</span> },
-            { key: 'd', header: 'الأيام', num: true, render: l => l.days }, { key: 'km', header: 'كم', num: true, render: l => l.km ?? '' }, { key: 'h', header: 'ساعات', num: true, render: l => l.hours ?? '' },
-            { key: 'r', header: 'سبب الفك', wrap: true, render: l => l.endReason ?? '' }]} rows={d.life} rowKey={(_, i) => String(i)} />
-        </Card>}
-        <Card flush title="سجل الحركات (لا يُحذف؛ التصحيح حركة جديدة)" icon={History}><MovesTable rows={d.movements} showPart={false} /></Card>
-        {d.transfers.length > 0 && <Card flush title="التسليمات" icon={Route}><TransfersTable rows={d.transfers} canDecide={canEdit} /></Card>}
-        <Attachments ownerType="part" ownerId={p.id} files={d.attachments} canEdit={canEdit} />
-      </div>
+        subtitle={<>{p.name} · <span className="num">{p.serial ?? 'بدون رقم مصنع'}</span>{p.location ? <> · {p.location}</> : ''}</>}
+        actions={<><Button icon={Printer} onClick={() => window.print()}>طباعة السجل</Button>
+          <ActionMenu items={[{ label: 'طباعة الملصق', icon: QrCode, onClick: () => nav(`/custody/labels?ids=${p.id}`) }, { label: 'كل القطع', icon: Package, to: '/custody?tab=parts' }, { label: 'رجوع', icon: ArrowRight, onClick: () => nav(-1) }]} /></>} />
+      <DetailLayout className="pv-detail" main={main} aside={aside} />
     </>
   )
 }
@@ -111,7 +129,7 @@ function PartActions({ p }: { p: Part }) {
   const act = useAction()
   const base = `/api/custody/parts/${p.id}`
   const s = (f: FormData, k: string) => str(f.get(k))
-  if (p.pendingTransfer) return <div className="adm-gap"><Alert tone="warn">القطعة في تسليم معلّق ({p.pendingTransfer}). أكمل التسليم أو ارفضه من قائمة التسليمات قبل أي إجراء آخر.</Alert></div>
+  if (p.pendingTransfer) return <div><Alert tone="warn">القطعة في تسليم معلّق ({p.pendingTransfer}). أكمل التسليم أو ارفضه من قائمة التسليمات قبل أي إجراء آخر.</Alert></div>
 
   const forms: Record<string, [ReactNode, (f: FormData) => Promise<unknown>, string]> = {
     issue: [<><HolderSelect /><WoOrReason /><Field label="سلّمها"><input name="handoverBy" maxLength={100} /></Field><Field label="ملاحظة"><input name="note" maxLength={500} /></Field>
@@ -167,7 +185,7 @@ function PartActions({ p }: { p: Part }) {
     act.run(() => cur[1](f), cur[2])
   }
   return (
-    <Card title="إجراء على القطعة" icon={Zap} className="noprint adm-gap" sub="الإجراءات المتاحة لحالتها الحالية فقط؛ كل إجراء يُسجَّل حركة في السجل.">
+    <Card title="إجراء على القطعة" icon={Zap} className="noprint pv-actions" sub="الإجراءات المتاحة لحالتها الحالية فقط؛ كل إجراء يُسجَّل حركة في السجل.">
       <div className="cus-acts" role="group" aria-label="الإجراء">{opts.map(([k, l]) => <button type="button" key={k} className={k === action ? 'on' : ''} aria-pressed={k === action} onClick={() => setAction(k)}>{l}</button>)}</div>
       <form className="adm-form" onSubmit={submit} key={action + p.status}>
         {act.banner}
@@ -191,7 +209,7 @@ function EditPart({ p }: { p: Part }) {
   }
   return (
     <>
-      <Button variant="quiet" size="sm" icon={Pencil} onClick={() => setOpen(true)}>تعديل بيانات القطعة…</Button>
+      <Button variant="ghost" size="sm" icon={Pencil} onClick={() => setOpen(true)}>تعديل البيانات</Button>
       <Drawer open={open} onClose={() => setOpen(false)} width={640} title="تعديل بيانات القطعة">
         <form className="adm-form" onSubmit={save}>
           <Alert tone="info">يُحفظ سبب التعديل والقيم السابقة في سجل التعديلات.</Alert>
