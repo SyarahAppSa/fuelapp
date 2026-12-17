@@ -157,7 +157,7 @@ else if (MfaService.Exempt.Count > 0) app.Logger.LogWarning("Trial environment: 
     await Bootstrap.RunAsync(owner, tenant, cfg, app.Logger);
     await PresetSync.RunAsync(owner, tenant, app.Logger);
     await DocumentService.SeedAsync(owner, tenant);
-    await OrderDocs.SeedAsync(owner, tenant);
+    await OrderDocs.SeedAsync(owner, tenant, cfg.GetValue("OrderDocs:RequirePurchaseOrder", true));
     await DemoKit.RunAsync(owner, tenant, cfg, app.Logger);
     if (cfg.GetValue<bool>("Seed:OpsScenario"))
     {

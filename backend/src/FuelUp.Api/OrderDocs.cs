@@ -33,14 +33,17 @@ public static class OrderDocs
     /// <summary>
     /// Once per company: stores the default policy («أمر الشراء من العميل» required for both order types) starting now, so orders
     /// created before this release are never blocked by it. A company that edits the list keeps its own.
+    /// <paramref name="requirePurchaseOrder"/> false (config «OrderDocs:RequirePurchaseOrder»): the stored policy starts with no
+    /// required documents, so dispatch is never blocked until the company adds one.
     /// </summary>
-    public static async Task SeedAsync(FuelUpDb db, TenantContext tenant)
+    public static async Task SeedAsync(FuelUpDb db, TenantContext tenant, bool requirePurchaseOrder = true)
     {
         foreach (var company in await db.Companies.IgnoreQueryFilters().Select(c => c.Id).ToListAsync())
         {
             tenant.Set(company);
             if (await db.Settings.AnyAsync(s => s.Key == OrderDocPolicy.Key)) continue;
-            db.Settings.Add(new Setting { Key = OrderDocPolicy.Key, Value = OrderDocPolicy.Default(DateTimeOffset.UtcNow).ToJson() });
+            var policy = requirePurchaseOrder ? OrderDocPolicy.Default(DateTimeOffset.UtcNow) : new OrderDocPolicy([], DateTimeOffset.UtcNow);
+            db.Settings.Add(new Setting { Key = OrderDocPolicy.Key, Value = policy.ToJson() });
             await db.SaveChangesAsync();
         }
         tenant.Clear();
