@@ -26,7 +26,7 @@ public static class DemoKit
     private static async Task<CustomerOrder> DemoOrderAsync(FuelUpDb db, Actor boss, Customer customer, decimal qty = 20000)
     {
         var audit = new AuditWriter(db);
-        var orders = new OrderService(db, new TripService(db, new MeterLedger(db), new AssignmentService(db, audit), audit), audit, new DocumentService(db));
+        var orders = new OrderService(db, new TripService(db, new MeterLedger(db), new AssignmentService(db, audit), audit), audit, new ReadinessService(db, new DocumentService(db), audit));
         var n = await db.Orders.CountAsync(o => o.CustomerId == customer.Id) + 1;
         return await orders.CreateAsync(boss, new CreateOrderInput(customer.Id, OrderType.TransportAndSupply, "ديزل", qty, OrderPriority.Urgent, DateTimeOffset.UtcNow,
             DateTimeOffset.UtcNow.AddDays(1), $"PO-DEMO-{n:000}", "طلب تجريبي لتطبيق السائق", 0.12m, 1.70m));
@@ -105,7 +105,18 @@ public static class DemoKit
         // one trip always waiting for the demo driver (not started, no report yet), part of a customer order so the app shows its order no.
         var waiting = await db.Trips.Where(t => t.DriverId == driver.Id && t.Status == TripStatus.WaitingLoad).OrderByDescending(t => t.CreatedAt).ToListAsync();
         var ready = waiting.FirstOrDefault(t => !db.FillReports.Any(r => r.TripId == t.Id));
-        if (ready is null)
+        // Never stack a new booking on the demo truck while it is in a running trip or the driver still has a report to finish:
+        // each restart used to add one more «بانتظار التحميل» trip next to the running one (seen on «ت ج ر 2026»).
+        var limits = await new ReadinessService(db, new DocumentService(db), audit).LimitsAsync();
+        var busy = ready is null ? (await db.Trips.Include(t => t.Loading).Include(t => t.Deliveries).Include(t => t.Handovers)
+                .Where(t => (t.VehicleId == vehicle.Id || t.DriverId == driver.Id) && t.Status != TripStatus.Approved && t.Status != TripStatus.Cancelled
+                            && t.Status != TripStatus.AwaitingApproval && t.Status != TripStatus.UnderReview).ToListAsync())
+            .FirstOrDefault(t => TripPhases.Of(t, DateTimeOffset.UtcNow, limits).Phase != TripPhases.Stale
+                                 && (TripPhases.IsRunningStatus(t.Status) || db.FillReports.Any(r => r.TripId == t.Id && (r.Status == FillReportStatus.Draft || r.Status == FillReportStatus.Returned))))
+            : null;
+        if (busy != null)
+            log.LogWarning("Demo kit: no new trip, {Plate} / {User} still on {Trip} («{Status}»)", vehicle.Plate, DriverUser, busy.No, TripWorkflow.Label(busy.Status));
+        else if (ready is null)
         {
             var customer = await DemoCustomerAsync(db);
             var station = await db.Stations.FirstOrDefaultAsync(s => s.Type == StationType.Aramco)

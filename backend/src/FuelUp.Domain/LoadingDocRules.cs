@@ -46,7 +46,10 @@ public static class LoadingDocRules
     /// <param name="latest">The newest photo of each slot of the record (<see cref="Kinds"/>).</param>
     /// <param name="open">Open retake requests on any slot of the report.</param>
     /// <returns>Status, review reasons, and the stage names still required (in order).</returns>
-    public static (string Status, List<string> Reasons, List<string> Missing) Evaluate(IReadOnlyCollection<Photo> latest, IReadOnlyCollection<OpenRetake> open, decimal? loadedQty, bool postFillConfirmed, DateTimeOffset now)
+    /// <param name="tripLoadedQty">Quantity of the trip's loading record (loading document), when the trip was loaded through the trip workflow.</param>
+    /// <param name="tolerance">Allowed difference between the report's loaded quantity and the trip's.</param>
+    public static (string Status, List<string> Reasons, List<string> Missing) Evaluate(IReadOnlyCollection<Photo> latest, IReadOnlyCollection<OpenRetake> open, decimal? loadedQty, bool postFillConfirmed, DateTimeOffset now,
+        decimal? tripLoadedQty = null, decimal tolerance = 0)
     {
         var mine = latest.Where(p => Kinds.Contains(p.Kind)).ToList();
         var missing = Required.Where(r => mine.All(p => p.Kind != r.Kind)).Select(r => r.Stage).ToList();
@@ -61,6 +64,8 @@ public static class LoadingDocRules
         var post = mine.FirstOrDefault(p => p.Kind == PostFill);
         if (post is not null && loadedQty is not > 0 && (postFillConfirmed || now - post.UploadedAt > QtyGrace))
             reasons.Add("الكمية المحمّلة غير مسجّلة بعد التعبئة");
+        if (loadedQty is { } lq && tripLoadedQty is { } tq && Math.Abs(lq - tq) > tolerance)
+            reasons.Add($"الكمية المحمّلة في التقرير ({lq:#,0}) تختلف عن سند التحميل في الرحلة ({tq:#,0})");
         if (reasons.Count > 0) return (NeedsReview, reasons, missing);
         return (missing.Count > 0 ? Incomplete : Complete, reasons, missing);
     }

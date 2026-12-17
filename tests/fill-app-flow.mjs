@@ -52,8 +52,10 @@ if (mode === 'verify') {
   ok(r.photos.filter(p => p.lat != null).length >= 4 && r.photos.some(p => p.lat == null && /GPS/.test(p.locationNote ?? '')), 'capture location saved, or the driver’s reason when unavailable');
   ok(r.driver.nationalId === '1098765432' && r.driver.phone === '0551112233', 'supervisor (Fill reports: edit) sees the full driver ID and phone');
   ok(r.history.some(h => h.action === 'إرسال تقرير التعبئة'), 'submission recorded in the history');
+  // «التقرير يحرّك الرحلة»: the report's stages recorded the trip (loading, arrival, delivery with the receipt typed in the app)
+  ok(r.trip?.loaded === 19500 && r.trip.delivered === 12000 && r.trip.receiptNo === 'RC-LIVE-1' && r.trip.status === 'UnderReview', `trip moved by the report: loaded ${r.trip?.loaded}, delivered ${r.trip?.delivered}, receipt ${r.trip?.receiptNo}, «${r.trip?.statusLabel}» (partial)`);
   const ap = await call(sup, 'POST', `/api/fill-reports/${r.id}/approve`, { note: 'التفريغ الجزئي مؤكد مع العميل' });
-  ok(ap.s === 200 && ap.j.status === 'Approved', 'operations approve the report with a note');
+  ok(ap.s === 200 && ap.j.status === 'Approved' && ap.j.trip?.status === 'Approved', 'operations approve the operation with a note: report and trip («اعتماد العملية»)');
 }
 
 if (mode === 'loading') {

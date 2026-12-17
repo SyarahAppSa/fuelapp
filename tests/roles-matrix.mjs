@@ -1,0 +1,442 @@
+// Roles, sections and company isolation: a server-side permission matrix.
+// For every API endpoint (all 162, enumerated from the controllers) it states which accounts may view / edit / export,
+// calls it as each role and compares what the server actually allows with what the role's sections allow.
+// Then company B («الخليج») tries every list / detail / export / attachment endpoint of company A, including by id.
+// Prints both tables and fails on any violation.
+//
+// Run on a fresh database with the demo seed AND the sample data (Seed__Sample=true Seed__SamplePassword=…):
+//   API=http://127.0.0.1:5104 node tests/roles-matrix.mjs
+// Accounts: admin, supervisor (OpsSupervisor), driver1, gulf.admin (demo seed); the test creates a storekeeper, a viewer
+// («اطلاع فقط») and a fill-report reviewer (Custom: FillReports=Edit only).
+import { readdirSync, readFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { call as rawCall, login, B } from './fuauth.mjs';
+
+async function call(...a) { for (let i = 0; ; i++) { const r = await rawCall(...a); if (r.s !== 429 || i > 30) return r; await new Promise(res => setTimeout(res, 3000)); } }
+let fails = 0;
+const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) { fails++; process.exitCode = 1 } };
+const G = (t, p) => call(t, 'GET', p);
+const tag = Date.now().toString(36).slice(-5);
+
+// ── 0. every endpoint in the code must be in the matrix (a new endpoint without a row fails the test) ───────────────
+const ctlDir = new URL('../backend/src/FuelUp.Api/Controllers/', import.meta.url).pathname;
+const codeEndpoints = [];
+for (const f of readdirSync(ctlDir)) {
+  let base = '';
+  for (const line of readFileSync(ctlDir + f, 'utf8').split('\n')) {
+    const r = line.match(/\[ApiController, Route\("([^"]+)"\)/); if (r) base = r[1];
+    for (const m of line.matchAll(/\[Http(Get|Post|Put|Delete)(?:\("([^"]*)"\))?/g)) codeEndpoints.push(`${m[1].toUpperCase()} /${base}${m[2] ? '/' + m[2] : ''}`.replace(/:guid/g, ''));
+  }
+}
+
+// ── 1. accounts ─────────────────────────────────────────────────────────────────────────────────────────────────
+const admin = (await login('admin')).token;
+const mk = async (username, role, levels, password) => {
+  const r = await call(admin, 'POST', '/api/users', { username, displayName: username, password, role, ...(levels ? { levels } : {}) });
+  ok(r.s === 200, `admin creates ${username} (${role})`);
+  return (await login(username, password)).token;
+};
+const tok = {
+  admin,
+  ops: (await login('supervisor')).token,
+  reviewer: await mk(`rev.${tag}`, 'Custom', { FillReports: 'Edit' }, 'Reviewer-Matrix-Pass-26'),
+  driver: (await login('driver1')).token,
+  storekeeper: await mk(`store.${tag}`, 'Storekeeper', null, 'Store-Matrix-Pass-2026'),
+  viewer: await mk(`view.${tag}`, 'Viewer', null, 'Viewer-Matrix-Pass-2026'),
+};
+const ROLES = Object.keys(tok);
+const me = {};
+for (const r of ROLES) { const m = await G(tok[r], '/api/me'); me[r] = m.j; ok(m.s === 200, `${r} signed in as ${m.j.username} (${m.j.role})`); }
+const gulf = (await login('gulf.admin')).token, gulfDrv = (await login('gulf.driver')).token;
+
+// customer portal: no customer role or customer-facing API exists (recorded as a gap, not a failure)
+const roleNames = new Set(['Admin', 'OpsSupervisor', 'Storekeeper', 'Driver', 'Viewer', 'Custom']);
+console.log('INFO customer portal: ' + (codeEndpoints.some(e => /portal|customer-portal|\/api\/customer\//.test(e)) ? 'found' : 'none (no customer role, no customer login, no customer endpoints) → gap'));
+
+// ── 2. data of company A (sample data) ────────────────────────────────────────────────────────────────────────────
+const d1 = me.driver.driverId;
+const trips = (await G(admin, '/api/trips?size=100')).j.items.map(x => x.trip);
+const tripOwn = trips.find(t => t.driverId === d1) ?? trips[0];
+const tripOther = trips.find(t => t.driverId !== d1 && t.status === 'Approved') ?? trips.find(t => t.driverId !== d1);
+const orders = (await G(admin, '/api/orders?size=50')).j.items;
+const order = orders.find(o => o.status === 'Closed' || o.status === 'Cancelled') ?? orders[0];
+const frs = (await G(admin, '/api/fill-reports')).j.items;
+const frApproved = frs.find(r => r.status === 'Approved') ?? frs[0];
+const frOther = frs[0];
+const frTrips = new Set((await Promise.all(frs.slice(0, 30).map(r => G(admin, `/api/fill-reports/${r.id}`)))).map(r => r.j.tripId));
+const parts = (await G(admin, '/api/custody/parts')).j;
+const partScrapped = parts.find(p => p.status === 'Scrapped' || p.status === 'Lost') ?? parts[0];
+const wos = (await G(admin, '/api/custody/workorders')).j;
+const woClosed = wos.find(w => w.closed) ?? wos[0];
+const transfers = (await G(admin, '/api/custody/transfers')).j;
+const trDone = transfers.find(t => t.status !== 'Pending') ?? transfers[0];
+const docs = (await G(admin, '/api/documents')).j.rows;
+const doc = docs[0];
+const docDetail = (await G(admin, `/api/documents/${doc.id}`)).j;
+const att = (await G(admin, '/api/attendance')).j.records;
+const attRec = att[0];
+const vehicles = (await G(admin, '/api/master/vehicles')).j, customers = (await G(admin, '/api/master/customers')).j, meters = (await G(admin, '/api/master/meters')).j;
+const users = (await G(admin, '/api/users')).j;
+const warehouses = (await G(admin, '/api/custody/warehouses')).j, employees = (await G(admin, '/api/custody/employees')).j, catalog = (await G(admin, '/api/custody/catalog')).j;
+const docMeta = (await G(admin, '/api/documents/meta')).j;
+// one attachment of each owner type
+const frDet = (await G(admin, `/api/fill-reports/${frApproved.id}`)).j;
+const attFill = frDet.photos.find(p => p.id)?.id;
+const woDet = (await G(admin, `/api/custody/workorders/${woClosed.id}`)).j;
+const attWo = woDet.attachments?.[0]?.id;
+const attDoc = docs.map(() => null) && (await (async () => { for (const d of docs.filter(x => x.hasCopy).slice(0, 5)) { const v = (await G(admin, `/api/documents/${d.id}`)).j.versions.find(v => v.files?.length); if (v) return v.files[0].id; } })());
+ok(tripOwn && tripOther && order && frApproved && partScrapped && woClosed && trDone && doc && attRec && attFill, 'sample data of company A found (trips, orders, fill reports, parts, work orders, transfers, documents, attendance, photos)');
+const X = randomUUID();   // an id that exists nowhere
+const limits = (await G(admin, '/api/readiness/limits')).j;   // PUT back unchanged: the probe changes nothing
+const ownMeter = me.driver.vehicles.find(v => v.meterId)?.meterId;
+const otherMeter = meters.find(m => m.id !== ownMeter && m.vehicleId)?.id;
+ok(ownMeter && otherMeter, "driver1's truck meter and another truck's meter found");
+
+// ── 3. the matrix ─────────────────────────────────────────────────────────────────────────────────────────────────
+// rule(p, m): may this account do it? p = its section levels from /api/me, m = /api/me. V/E = at least View / Edit.
+const V = (p, s) => p[s] === 'View' || p[s] === 'Edit', E = (p, s) => p[s] === 'Edit';
+const any = () => true;
+const isDriverRole = (m) => m.role === 'Driver';
+const officeVehicleFile = (p, m) => V(p, 'Custody') || (V(p, 'VehicleFile') && !isDriverRole(m));   // the truck file is an office tool; drivers see their own custody only
+const readinessRead = (p, m) => V(p, 'Ops') || V(p, 'Assign') || (V(p, 'VehicleFile') && !isDriverRole(m));   // ReadinessController.CanRead
+const docsView = (p, m) => V(p, 'Documents') || V(p, 'Ops') || V(p, 'Master') || (V(p, 'VehicleFile') && !isDriverRole(m));
+const ownDriver = (driverId) => (p, m) => E(p, 'Driver') && m.driverId === driverId;
+const driverStep = (p, m) => E(p, 'Driver') && (m.driverId === tripOther.driverId || E(p, 'Ops'));
+const okBody = {
+  attendanceFix: { checkInAt: new Date(Date.now() - 9 * 3600e3).toISOString(), checkOutAt: new Date(Date.now() - 8 * 3600e3).toISOString(), reason: 'اختبار مصفوفة الصلاحيات' },
+};
+
+// [kind, method, path, rule, body?, note?]  kind: view | edit | export | self (own account) | auth (sign-in, anonymous)
+// write probes use a random id (allowed → 404) or an object in a final state (allowed → 400), so the matrix changes nothing.
+const M = [
+  // account and own data (every signed-in user)
+  ['self', 'GET', '/api/me', any], ['self', 'GET', '/api/me/security', any], ['self', 'GET', '/api/me/sessions', any],
+  ['self', 'POST', `/api/me/sessions/${X}/revoke`, any, {}, 'own sessions only (random id → 404)'],
+  ['self', 'GET', '/api/notifications', any], ['self', 'GET', '/api/attendance/me', any],
+  ['self', 'GET', '/api/custody/my', any],
+  // attendance
+  ['view', 'GET', '/api/attendance', (p) => V(p, 'Attendance')],
+  ['export', 'GET', '/api/attendance?format=xlsx', (p) => V(p, 'Attendance') && E(p, 'Export')],
+  ['edit', 'PUT', `/api/attendance/${X}`, (p) => E(p, 'Attendance'), okBody.attendanceFix],
+  // master data
+  ...['stations', 'vehicles', 'drivers', 'customers', 'meters'].map(x => ['view', 'GET', `/api/master/${x}`, (p) => V(p, 'Master') || V(p, 'Ops')]),
+  ['edit', 'POST', '/api/master/stations', (p) => E(p, 'Master'), { name: `محطة المصفوفة ${tag}`, type: 'Station' }],
+  ['edit', 'PUT', `/api/master/vehicles/${X}?reason=x`, (p) => E(p, 'Master'), { plate: 'X 1', capacity: 1 }],
+  // assignments
+  ['view', 'GET', '/api/assignments/vehicles', (p) => V(p, 'Assign')], ['view', 'GET', '/api/assignments/customers', (p) => V(p, 'Assign')],
+  ['view', 'GET', `/api/assignments/who-at?at=${encodeURIComponent(new Date().toISOString())}`, (p) => V(p, 'Assign')],
+  ['edit', 'POST', `/api/assignments/vehicles/${X}`, (p) => E(p, 'Assign'), { driverId: null }],
+  ['edit', 'POST', `/api/assignments/customers/${X}`, (p) => E(p, 'Assign'), { driverId: null }],
+  // meters
+  // a driver reads / starts the ledger of his own truck's meter only
+  ['view', 'GET', `/api/meters/${ownMeter}/ledger`, (p, m) => V(p, 'Meters') || (E(p, 'Driver') && m.driverId === d1)],
+  ['view', 'GET', `/api/meters/${otherMeter}/ledger`, (p) => V(p, 'Meters')],
+  ['edit', 'POST', `/api/meters/${otherMeter}/baseline`, (p) => E(p, 'Meters'), { reading: 1 }, 'meter already has a baseline → 400 for Meters:Edit'],
+  ['edit', 'POST', `/api/meters/${ownMeter}/baseline`, (p, m) => E(p, 'Meters') || (E(p, 'Driver') && m.driverId === d1), { reading: 1 }, 'meter already has a baseline → 400'],
+  ['edit', 'POST', `/api/meters/${X}/approve-baseline`, (p) => E(p, 'Meters')],
+  ['edit', 'POST', `/api/meters/${X}/reset`, (p) => E(p, 'Meters'), { type: 'تصفير', reason: 'اختبار المصفوفة', newBaseline: 0 }],
+  // trips
+  ['view', 'GET', '/api/trips', (p, m) => V(p, 'Ops') || !!m.driverId],
+  ['view', 'GET', `/api/trips/${tripOther.id}`, (p) => V(p, 'Ops')],
+  ['view', 'GET', `/api/trips/${tripOwn.id}`, (p, m) => V(p, 'Ops') || m.driverId === tripOwn.driverId],
+  ['edit', 'POST', '/api/trips', (p) => E(p, 'Ops'), { customerId: X, stationId: X, sourceRef: 'x', product: 'ديزل', qtyRequested: 1 }],
+  ...['depart', 'unload'].map(s => ['edit', 'POST', `/api/trips/${tripOther.id}/${s}`, driverStep, s === 'unload' ? { sealsOk: true } : undefined]),
+  ['edit', 'POST', `/api/trips/${tripOther.id}/load`, driverStep, { vehicleId: X, qty: 1, docNo: 'x', odometer: 1 }],
+  ['edit', 'POST', `/api/trips/${tripOther.id}/arrive`, driverStep, { location: 'x' }],
+  ['edit', 'POST', `/api/trips/${tripOther.id}/deliver`, driverStep, { received: 1, leftInTank: 0, returned: 0, receiptNo: 'x' }],
+  ['edit', 'POST', `/api/trips/${tripOther.id}/approve`, (p) => E(p, 'Approve'), {}],
+  ['edit', 'POST', `/api/trips/${tripOther.id}/resolve`, (p) => E(p, 'Approve'), { note: 'x' }],
+  ['edit', 'POST', `/api/trips/${tripOther.id}/cancel`, (p) => E(p, 'Ops'), { note: 'x' }],
+  ['edit', 'POST', `/api/trips/${tripOther.id}/handover`, (p) => E(p, 'Ops') || E(p, 'Assign'), { toDriverId: X, note: 'x', moveVehicle: false }],
+  ['edit', 'POST', `/api/trips/${tripOther.id}/handover/ack`, (p, m) => false, { confirmed: true }, 'only the receiving driver of a pending hand-over (no hand-over on this trip → 400 for everyone)', { refused400: true }],
+  ['edit', 'POST', `/api/trips/${tripOther.id}/corrections`, (p, m) => E(p, 'Ops') || (E(p, 'Driver') && m.driverId === tripOther.driverId), { field: 'qty', newValue: '1', reason: 'اختبار المصفوفة' }],
+  ['edit', 'POST', `/api/trips/${tripOther.id}/corrections/${X}/decide`, (p) => E(p, 'Approve'), { approve: false }],
+  ['edit', 'POST', `/api/trips/${tripOther.id}/close-stale`, (p) => E(p, 'Ops'), { reason: 'اختبار المصفوفة' }, 'not a stale trip → 400 for Ops:Edit'],
+  // fleet readiness: read by dispatch, assignment and the office truck file; changes by assignment (statuses, leaves) and master data (limits)
+  ['view', 'GET', `/api/readiness/check?vehicleId=${vehicles[0].id}`, (p) => V(p, 'Ops')],
+  ['view', 'GET', '/api/readiness/limits', readinessRead],
+  ['edit', 'PUT', '/api/readiness/limits', (p) => E(p, 'Master'), limits, 'the current limits sent back unchanged'],
+  ['view', 'GET', `/api/readiness/vehicles/${vehicles[0].id}`, readinessRead],
+  ['edit', 'POST', `/api/readiness/vehicles/${X}/status`, (p) => E(p, 'Assign'), { status: 'Active', reason: 'اختبار المصفوفة' }],
+  ['view', 'GET', '/api/readiness/leaves', readinessRead],
+  ['edit', 'POST', '/api/readiness/leaves', (p) => E(p, 'Assign'), { driverId: X, from: '2027-01-01', to: '2027-01-02', kind: 'إجازة' }],
+  ['edit', 'POST', `/api/readiness/leaves/${X}/cancel`, (p) => E(p, 'Assign'), { reason: 'اختبار المصفوفة' }],
+  // reports and dashboard
+  ['view', 'GET', '/api/reports/fill-operations', (p) => V(p, 'Moves')],
+  ['export', 'GET', '/api/reports/fill-operations?format=xlsx', (p) => V(p, 'Moves') && E(p, 'Export')],
+  ['view', 'GET', '/api/dashboard/summary', (p) => V(p, 'Ops')],
+  // customer orders and dispatch
+  ['view', 'GET', '/api/orders', (p) => V(p, 'Ops')], ['view', 'GET', `/api/orders/${order.id}`, (p) => V(p, 'Ops')],
+  ['view', 'GET', `/api/orders/${order.id}/linkable`, (p) => V(p, 'Ops')], ['view', 'GET', '/api/dispatch', (p) => V(p, 'Ops')],
+  ['edit', 'POST', '/api/orders', (p) => E(p, 'Ops'), { customerId: X, type: 'Transport', product: 'ديزل', qtyRequested: 1 }],
+  ['edit', 'PUT', `/api/orders/${X}`, (p) => E(p, 'Ops'), { customerId: X, type: 'Transport', product: 'ديزل', qtyRequested: 1, reason: 'اختبار' }],
+  ['edit', 'POST', `/api/orders/${X}/trips`, (p) => E(p, 'Ops'), { vehicleId: X, stationId: X, sourceRef: 'x', qty: 1 }],
+  ['edit', 'POST', `/api/orders/${X}/close`, (p) => E(p, 'Ops'), { reason: 'اختبار' }],
+  ['edit', 'POST', `/api/orders/${X}/cancel`, (p) => E(p, 'Ops'), { reason: 'اختبار' }],
+  ['edit', 'POST', `/api/orders/${X}/link-trip`, (p) => E(p, 'Ops'), { tripId: X }],
+  // fill reports and loading documentation
+  ['view', 'GET', '/api/fill-reports/mine', (p, m) => E(p, 'Driver') && !!m.driverId],
+  ['edit', 'POST', '/api/fill-reports/start', (p, m) => (E(p, 'Driver') && m.driverId === tripOther.driverId) || (E(p, 'FillReports') && frTrips.has(tripOther.id)), { tripId: tripOther.id }, 'a report that exists is returned to its reviewers (read only)'],
+  ['view', 'GET', '/api/fill-reports', (p) => V(p, 'FillReports')],
+  ['view', 'GET', `/api/fill-reports/${frOther.id}`, (p) => V(p, 'FillReports')],
+  ['edit', 'POST', `/api/fill-reports/${frApproved.id}/approve`, (p) => E(p, 'FillReports'), {}],
+  ['edit', 'POST', `/api/fill-reports/${frApproved.id}/return`, (p) => E(p, 'FillReports'), { note: 'x' }],
+  ['edit', 'PUT', `/api/fill-reports/${frApproved.id}/fields`, (p) => E(p, 'FillReports'), { field: 'tankState', value: 'فارغ', reason: 'اختبار' }],
+  ['edit', 'POST', `/api/fill-reports/${frApproved.id}/retakes`, (p) => E(p, 'FillReports'), { kind: 'nope', note: 'اختبار' }],
+  ['edit', 'POST', `/api/fill-reports/${frApproved.id}/stages/pre-fill`, (p, m) => false, {}, 'only the report\'s own driver'],
+  ['edit', 'POST', `/api/fill-reports/${frApproved.id}/submit`, (p, m) => false, {}, 'only the report\'s own driver'],
+  ['edit', 'POST', `/api/fill-reports/${frApproved.id}/photos`, (p, m) => false, 'FORM', 'only the report\'s own driver'],
+  ['view', 'GET', '/api/fill-reports/loading', (p) => V(p, 'FillReports')],
+  ['export', 'GET', '/api/fill-reports/loading?format=xlsx', (p) => V(p, 'FillReports') && E(p, 'Export')],
+  ['view', 'GET', `/api/fill-reports/${frApproved.id}/loading`, (p) => V(p, 'FillReports')],
+  // attachments (object-level rules per owner)
+  ['view', 'GET', `/api/attachments/by-owner/${tripOther.id}?ownerType=trip`, (p) => V(p, 'Ops') || V(p, 'Moves') || V(p, 'Approve')],
+  ['view', 'GET', `/api/attachments/${attFill}`, (p) => V(p, 'FillReports')],
+  ['view', 'GET', `/api/attachments/by-owner/${frApproved.id}?ownerType=fillreport`, (p) => V(p, 'FillReports')],
+  ...(attWo ? [['view', 'GET', `/api/attachments/${attWo}`, officeVehicleFile]] : []),
+  ['view', 'GET', `/api/attachments/by-owner/${woClosed.id}?ownerType=workorder`, officeVehicleFile],
+  ['view', 'GET', `/api/attachments/by-owner/${partScrapped.id}?ownerType=part`, (p) => V(p, 'Custody')],
+  ['view', 'GET', `/api/attachments/by-owner/${docDetail.currentVersionId}?ownerType=docversion`, (p) => V(p, 'Documents')],
+  ...(attDoc ? [['view', 'GET', `/api/attachments/${attDoc}`, (p) => V(p, 'Documents')]] : []),
+  ['edit', 'POST', '/api/attachments', (p) => E(p, 'Custody'), 'ATTACH-PART', 'upload to a part'],
+  // notifications
+  ['self', 'POST', '/api/notifications/read-all', any],
+  // custody: lists and details
+  ['view', 'GET', '/api/custody/meta', (p, m) => V(p, 'Custody') || V(p, 'VehicleFile') || !!m.driverId],
+  ...['warehouses', 'employees', 'holders', 'catalog', 'parts', 'transfers', 'stock', 'counts', 'meters', 'reports', 'reports/custody', 'reports/issues'].map(x => ['view', 'GET', `/api/custody/${x}`, (p) => V(p, 'Custody')]),
+  ['view', 'GET', `/api/custody/parts/${partScrapped.id}`, (p) => V(p, 'Custody')],
+  ['view', 'GET', '/api/custody/reports/costs', (p) => V(p, 'Custody') && (V(p, 'Costs') || E(p, 'Custody'))],
+  ['export', 'GET', '/api/custody/reports/custody?format=xlsx', (p) => V(p, 'Custody') && E(p, 'Export')],
+  ['view', 'GET', '/api/custody/workorders', officeVehicleFile], ['view', 'GET', `/api/custody/workorders/${woClosed.id}`, officeVehicleFile],
+  ['view', 'GET', '/api/custody/search?q=WO', officeVehicleFile], ['view', 'GET', '/api/custody/vehicles', officeVehicleFile],
+  ['view', 'GET', `/api/custody/vehicles/${vehicles[0].id}`, officeVehicleFile],
+  // custody: changes (Custody: Edit)
+  ...[['POST', '/api/custody/warehouses', { name: `مستودع المصفوفة ${tag}` }], ['PUT', `/api/custody/warehouses/${X}`, { name: 'مستودع' }], ['POST', '/api/custody/employees', { name: `موظف المصفوفة ${tag}` }],
+    ['PUT', `/api/custody/employees/${X}`, { name: 'موظف' }], ['POST', '/api/custody/catalog', { code: `MX-${tag}`, name: 'صنف المصفوفة', tracking: 'Individual', category: 'إطار' }],
+    ['PUT', `/api/custody/catalog/${X}`, { code: 'X', name: 'صنف', tracking: 'Individual', category: 'إطار' }], ['POST', '/api/custody/parts', { catalogId: X, warehouseId: X }],
+    ['PUT', `/api/custody/parts/${X}`, { catalogId: X, reason: 'اختبار' }], ['POST', `/api/custody/parts/${X}/issue`, { holderKind: 'driver', holderId: X, reason: 'اختبار' }],
+    ['POST', `/api/custody/parts/${X}/transfer`, { toKind: 'warehouse', toId: X }], ['POST', `/api/custody/parts/${X}/install`, { vehicleId: X, reason: 'اختبار' }],
+    ['POST', `/api/custody/parts/${X}/remove`, { reason: 'اختبار', fate: { fate: 'stock' } }], ['POST', '/api/custody/replace', { oldPartId: X, newPartId: X, reason: 'اختبار', fate: { fate: 'stock' } }],
+    ['POST', `/api/custody/parts/${X}/repair-send`, { vendor: 'ورشة', reason: 'اختبار' }], ['POST', `/api/custody/parts/${X}/repair-return`, { fixed: true }],
+    ['POST', `/api/custody/parts/${X}/damaged`, { reason: 'اختبار' }], ['POST', `/api/custody/parts/${X}/lost`, { reason: 'اختبار' }],
+    ['POST', `/api/custody/parts/${X}/review`, { outcome: 'اختبار' }], ['POST', `/api/custody/parts/${X}/scrap`, { reason: 'اختبار', approval: 'مدير' }],
+    ['POST', `/api/custody/parts/${X}/claim`, { claimRef: '1', reason: 'اختبار' }], ['POST', `/api/custody/parts/${X}/claim-result`, { accepted: true, result: 'تم' }],
+    ['POST', `/api/custody/parts/${X}/return`, { warehouseId: X }], ['POST', `/api/custody/parts/${X}/inspect`, { passed: true }],
+    ['POST', `/api/custody/parts/${X}/correct`, { reason: 'اختبار التصحيح', warehouseId: X }], ['POST', '/api/custody/clearance', { holderKind: 'driver', holderId: X, warehouseId: X }],
+    ['POST', '/api/custody/stock/receive', { catalogId: X, warehouseId: X, qty: 1 }], ['POST', '/api/custody/stock/issue', { catalogId: X, warehouseId: X, qty: 1, reason: 'اختبار' }],
+    ['POST', '/api/custody/stock/return', { catalogId: X, warehouseId: X, qty: 1, holderKind: 'driver', holderId: X }],
+    ['POST', '/api/custody/stock/consume', { catalogId: X, qty: 1, holderKind: 'driver', holderId: X, vehicleId: X, reason: 'اختبار' }],
+    ['POST', '/api/custody/stock/adjust', { catalogId: X, warehouseId: X, newQty: 1, reason: 'اختبار' }], ['POST', '/api/custody/stock/move', { catalogId: X, fromWarehouseId: X, toWarehouseId: X, qty: 1 }],
+    ['POST', '/api/custody/holders/transfer', { catalogId: X, qty: 1, fromKind: 'driver', fromId: X, toKind: 'employee', toId: X }],
+    ['POST', '/api/custody/counts', { warehouseId: X, lines: [] }],
+  ].map(([m, path, b]) => ['edit', m, path, (p) => E(p, 'Custody'), b]),
+  ['edit', 'POST', `/api/custody/transfers/${trDone.id}/accept`, (p) => E(p, 'Custody'), {}, 'decided hand-over → 400 for custody staff'],
+  ['edit', 'POST', `/api/custody/transfers/${trDone.id}/reject`, (p) => E(p, 'Custody'), { reason: 'اختبار' }],
+  ['edit', 'POST', '/api/custody/workorders', (p) => E(p, 'Custody') || (E(p, 'VehicleFile') && V(p, 'Custody')), { vehicleId: X, type: 'صيانة', description: 'اختبار' }],
+  ['edit', 'PUT', `/api/custody/workorders/${woClosed.id}`, (p) => E(p, 'Custody') || (E(p, 'VehicleFile') && V(p, 'Custody')), { description: 'اختبار', reason: 'اختبار' }],
+  ['edit', 'POST', `/api/custody/workorders/${woClosed.id}/close`, (p) => E(p, 'Custody') || (E(p, 'VehicleFile') && V(p, 'Custody')), {}],
+  // fleet documents
+  ['view', 'GET', '/api/documents/meta', docsView], ['view', 'GET', '/api/documents', docsView], ['view', 'GET', '/api/documents/expiring', docsView],
+  ['view', 'GET', `/api/documents/${doc.id}`, docsView],
+  ['export', 'GET', '/api/documents?format=xlsx', (p, m) => docsView(p, m) && E(p, 'Export')],
+  ['edit', 'POST', '/api/documents', (p) => E(p, 'Documents'), { typeId: X, ownerId: X }],
+  ['edit', 'POST', `/api/documents/${X}/renew`, (p) => E(p, 'Documents'), {}],
+  ['edit', 'PUT', `/api/documents/${X}`, (p) => E(p, 'Documents'), { reason: 'اختبار' }],
+  ['edit', 'POST', '/api/documents/types', (p) => E(p, 'Documents'), { name: 'نوع', appliesTo: 'vehicle', fields: [] }],
+  ['edit', 'PUT', `/api/documents/types/${X}`, (p) => E(p, 'Documents'), { name: 'نوع', appliesTo: 'vehicle', fields: [] }],
+  ['edit', 'PUT', '/api/documents/settings', (p) => E(p, 'Documents'), { offsets: [] }],
+  ['edit', 'POST', '/api/documents/run-alerts', (p, m) => m.role === 'Admin', undefined, 'administrators only (runs the daily check)'],
+  // users and security log
+  ['view', 'GET', '/api/users', (p) => V(p, 'Users')], ['view', 'GET', '/api/security/events', (p) => V(p, 'Users')],
+  ['edit', 'POST', '/api/users', (p) => E(p, 'Users'), { username: 'matrix.probe', displayName: 'xx', password: 'short', role: 'Viewer' }],
+  ...['disable', 'enable', 'revoke-sessions', 'reset-mfa'].map(x => ['edit', 'POST', `/api/users/${X}/${x}`, (p) => E(p, 'Users'), {}]),
+  ['edit', 'POST', `/api/users/${X}/password`, (p) => E(p, 'Users'), { newPassword: 'short' }],
+  ['edit', 'PUT', `/api/users/${X}/permissions`, (p) => E(p, 'Users'), { username: 'xxx', displayName: 'xx', role: 'Viewer' }],
+];
+// endpoints exercised elsewhere (sign-in, own account changes that would lock the test out, punches): listed so coverage is complete
+const ELSEWHERE = {
+  'POST /api/auth/login': 'anonymous sign-in (security.mjs)', 'POST /api/auth/mfa': 'anonymous (security.mjs)', 'POST /api/auth/mfa/enroll': 'anonymous (security.mjs)',
+  'POST /api/auth/refresh': 'anonymous (security.mjs)', 'POST /api/auth/logout': 'own session (section 5 below)',
+  'POST /api/me/sessions/revoke-others': 'own sessions (section 5 below)', 'POST /api/me/password': 'own account (security.mjs)',
+  'POST /api/me/mfa/setup': 'own account (security.mjs)', 'POST /api/me/mfa/confirm': 'own account (security.mjs)', 'POST /api/me/mfa/recovery-codes': 'own account (security.mjs)',
+  'POST /api/me/mfa/disable': 'own account (security.mjs)', 'POST /api/attendance/check-in': 'own attendance (section 4 below)', 'POST /api/attendance/check-out': 'own attendance (section 4 below)',
+  'POST /api/master/drivers': 'Master:Edit (same rule as stations)', 'POST /api/master/customers': 'Master:Edit (same rule as stations)', 'POST /api/master/meters': 'Master:Edit (same rule as stations)',
+  'POST /api/master/vehicles': 'Master:Edit (same rule as stations)',
+};
+const norm = (method, path) => `${method} ${path.split('?')[0].replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, '{id}')}`;
+const pattern = (e) => e.replace(/\{[a-zA-Z]+\}/g, '{id}');
+const covered = new Set([...M.map(([, m, p]) => norm(m, p)), ...Object.keys(ELSEWHERE)]);
+const keyMap = { '/api/custody/reports/custody': '/api/custody/reports/{id}', '/api/custody/reports/issues': '/api/custody/reports/{id}', '/api/custody/reports/costs': '/api/custody/reports/{id}', '/api/fill-reports/{id}/stages/pre-fill': '/api/fill-reports/{id}/stages/{id}' };
+for (const k of [...covered]) { const [m, p] = k.split(' '); if (keyMap[p]) covered.add(`${m} ${keyMap[p]}`); }
+const missing = codeEndpoints.map(pattern).filter(e => !covered.has(e));
+ok(codeEndpoints.length >= 160 && missing.length === 0, `all ${codeEndpoints.length} endpoints of the controllers are in the matrix` + (missing.length ? ` — missing: ${missing.join(', ')}` : ''));
+
+const jpeg = Buffer.concat([Buffer.from([0xFF, 0xD8, 0xFF, 0xE0, 0, 16, 0x4A, 0x46, 0x49, 0x46, 0, 1]), Buffer.alloc(200, 7), Buffer.from([0xFF, 0xD9])]);
+async function send(t, method, path, body) {
+  if (body === 'FORM' || body === 'ATTACH-PART') {
+    const f = new FormData(); f.append('file', new Blob([jpeg], { type: 'image/jpeg' }), 'm.jpg');
+    if (body === 'FORM') { f.append('kind', 'tank-pre-fill'); f.append('clientId', randomUUID()); }
+    else { f.append('ownerType', 'part'); f.append('ownerId', partScrapped.id); f.append('kind', 'part-photo'); }
+    const r = await fetch(B + path, { method, headers: { authorization: 'Bearer ' + t }, body: f });
+    return { s: r.status };
+  }
+  if (method === 'GET') { const r = await fetch(B + path, { headers: { authorization: 'Bearer ' + t } }); await r.arrayBuffer(); return { s: r.status }; }
+  return call(t, method, path, body ?? (method === 'GET' ? undefined : {}));
+}
+// outcome: A = allowed (2xx; for writes also 400/404/409, i.e. the permission check passed and a rule or a missing record stopped it), D = denied (403)
+const outcome = (s, kind) => s === 403 || s === 401 ? 'D' : s < 300 ? 'A' : (kind !== 'view' && kind !== 'export' && kind !== 'self') ? (s === 400 || s === 404 || s === 409 ? 'A' : '?') : s === 404 ? 'A' : '?';
+const rows = [], violations = [];
+for (const [kind, method, path, rule, body, note, opts] of M) {
+  const row = { kind, ep: `${method} ${path.split('?')[0].replace(/[0-9a-f-]{36}/g, '{id}')}${path.includes('format=xlsx') ? ' (xlsx)' : ''}`, cells: {} };
+  for (const r of ROLES) {
+    const exp = rule(me[r].permissions, me[r]) ? 'A' : 'D';
+    const res = await send(tok[r], method, path, body);
+    const act = opts?.refused400 && res.s === 400 ? 'D' : outcome(res.s, kind);
+    row.cells[r] = { exp, act, s: res.s };
+    if (act !== exp) violations.push(`${r} · ${method} ${path} → ${res.s} (expected ${exp === 'A' ? 'allowed' : 'refused'})${note ? ' — ' + note : ''}`);
+  }
+  rows.push(row);
+}
+const pad = (s, n) => (s + ' '.repeat(n)).slice(0, n);
+console.log('\nPERMISSION MATRIX (expected/actual: ✓ allowed, · refused, ✗ mismatch; status code in brackets when it differs)');
+console.log(pad('kind', 7) + pad('endpoint', 64) + ROLES.map(r => pad(r, 13)).join(''));
+for (const row of rows) console.log(pad(row.kind, 7) + pad(row.ep, 64) + ROLES.map(r => { const c = row.cells[r]; return pad(c.exp === c.act ? (c.exp === 'A' ? '✓' : '·') : `✗ ${c.act}(${c.s})`, 13); }).join(''));
+console.log('');
+ok(violations.length === 0, `server permission matrix: ${rows.length} endpoints × ${ROLES.length} roles match the section levels` + (violations.length ? '\n  ' + violations.join('\n  ') : ''));
+
+// meter ledger integrity: no ledger rows for a meter that does not exist
+ok((await call(admin, 'POST', `/api/meters/${randomUUID()}/reset`, { type: 'تصفير', reason: 'عداد غير موجود', newBaseline: 0 })).s === 404, 'resetting an unknown meter → 404 (no orphan ledger rows)');
+ok((await G(admin, `/api/meters/${randomUUID()}/ledger`)).s === 404, 'ledger of an unknown meter → 404');
+
+// personal data: national ID / phone only for account managers (Users:Edit), Master:Edit and fill-report approvers
+const vDrivers = (await G(tok.viewer, '/api/master/drivers')).j;
+ok(vDrivers.every(d => d.nationalId == null), 'viewer («اطلاع فقط») does not see drivers\' national IDs in master data');
+const vFr = (await G(tok.viewer, `/api/fill-reports/${frApproved.id}`)).j;
+ok(vFr.driver?.masked === true, 'viewer sees the driver\'s ID and phone masked in a fill report');
+const rFr = (await G(tok.reviewer, `/api/fill-reports/${frApproved.id}`)).j;
+ok(rFr.driver?.masked === false, 'fill-report reviewer (FillReports: Edit) sees the full identity to verify it');
+
+// ── 4. workflows per role ────────────────────────────────────────────────────────────────────────────────────────
+// attendance: every account punches its own record; only Attendance:Edit corrects, with a reason kept in the log
+for (const r of ['driver', 'storekeeper', 'reviewer']) {
+  const i = await call(tok[r], 'POST', '/api/attendance/check-in', {});
+  const o = await call(tok[r], 'POST', '/api/attendance/check-out', { note: 'نهاية الدوام' });
+  ok((i.s === 200 || i.s === 400) && o.s === 200 && o.j.checkOutAt, `${r}: check-in and check-out recorded`);
+}
+const punched = (await G(admin, '/api/attendance')).j.records.find(x => x.userId === me.storekeeper.id);
+ok((await call(tok.ops, 'PUT', `/api/attendance/${punched.id}`, okBody.attendanceFix)).s === 403, 'ops supervisor (Attendance: View) cannot correct attendance');
+ok((await call(tok.storekeeper, 'PUT', `/api/attendance/${punched.id}`, okBody.attendanceFix)).s === 403, 'storekeeper cannot correct his own attendance');
+const fixed = await call(admin, 'PUT', `/api/attendance/${punched.id}`, okBody.attendanceFix);
+ok(fixed.s === 200 && fixed.j.corrected, 'admin (Attendance: Edit) corrects it with a reason');
+
+// meter reading correction: driver requests, Approve:Edit decides; a reviewer/storekeeper/viewer cannot decide
+const dTrips = (await G(tok.driver, '/api/trips?size=100')).j.items.map(x => x.trip);
+ok(dTrips.every(t => t.driverId === d1), 'a driver lists only his own trips');
+const loadedTrip = (await G(admin, '/api/trips?size=100')).j.items.map(x => x.trip).find(t => t.loading && t.status !== 'Cancelled');
+if (loadedTrip) {
+  const own = me.driver.driverId === loadedTrip.driverId;
+  const corr = await call(own ? tok.driver : tok.ops, 'POST', `/api/trips/${loadedTrip.id}/corrections`, { field: 'odometer', newValue: String((loadedTrip.loading.odometer ?? 0) + 1), reason: 'خطأ في إدخال العداد' });
+  ok(corr.s === 200 && corr.j.state === 'Pending', 'correction of the odometer reading recorded as pending approval');
+  for (const r of ['reviewer', 'storekeeper', 'viewer', 'driver']) ok((await call(tok[r], 'POST', `/api/trips/${loadedTrip.id}/corrections/${corr.j.id}/decide`, { approve: true })).s === 403, `${r} cannot approve the correction`);
+  ok((await call(tok.ops, 'POST', `/api/trips/${loadedTrip.id}/corrections/${corr.j.id}/decide`, { approve: false })).s === 204, 'ops supervisor (Approve: Edit) decides the correction');
+}
+
+// ── 5. sessions («الأمان والجلسات») ────────────────────────────────────────────────────────────────────────────
+const second = (await login('driver1')).token;
+const sess = (await G(second, '/api/me/sessions')).j;
+ok(sess.length >= 2 && sess.filter(s => s.current).length === 1, 'driver sees his own sessions, one marked current');
+const other = sess.find(s => !s.current);
+const adminSessions = (await G(admin, '/api/me/sessions')).j;
+ok((await call(second, 'POST', `/api/me/sessions/${adminSessions[0].id}/revoke`)).s === 404, "a user cannot end another user's session by id");
+ok((await G(admin, '/api/me')).s === 200, "admin's session still open");
+ok((await call(second, 'POST', `/api/me/sessions/${other.id}/revoke`)).s === 204, 'driver ends his other session');
+ok((await G(tok.driver, '/api/me')).s === 401, 'the ended session is refused at once');
+tok.driver = second;
+ok((await call(gulf, 'POST', `/api/users/${me.viewer.id}/revoke-sessions`)).s === 404, "company B's admin cannot end company A's sessions");
+
+// ── 6. company isolation: company B against every endpoint with company A's ids ────────────────────────────────
+const A = {
+  trip: tripOther.id, order: order.id, fr: frApproved.id, part: partScrapped.id, wo: woClosed.id, tr: trDone.id, doc: doc.id, docVer: docDetail.currentVersionId,
+  att: attRec.id, meter: meters[0].id, vehicle: vehicles[0].id, customer: customers[0].id, user: users.find(u => u.username === 'supervisor').id,
+  wh: warehouses[0]?.id, emp: employees[0]?.id, cat: catalog[0]?.id, attFill, attWo, attDoc,
+};
+const iso = [
+  ['GET', `/api/trips/${A.trip}`], ['GET', `/api/attachments/by-owner/${A.trip}?ownerType=trip`], ['GET', `/api/orders/${A.order}`], ['GET', `/api/orders/${A.order}/linkable`],
+  ['GET', `/api/fill-reports/${A.fr}`], ['GET', `/api/fill-reports/${A.fr}/loading`], ['GET', `/api/attachments/by-owner/${A.fr}?ownerType=fillreport`], ['GET', `/api/attachments/${A.attFill}`],
+  ['GET', `/api/custody/parts/${A.part}`], ['GET', `/api/attachments/by-owner/${A.part}?ownerType=part`], ['GET', `/api/custody/workorders/${A.wo}`], ['GET', `/api/attachments/by-owner/${A.wo}?ownerType=workorder`],
+  ...(A.attWo ? [['GET', `/api/attachments/${A.attWo}`]] : []), ['GET', `/api/custody/vehicles/${A.vehicle}`], ['GET', `/api/custody/reports/history?partId=${A.part}`],
+  ['GET', `/api/documents/${A.doc}`], ['GET', `/api/attachments/by-owner/${A.docVer}?ownerType=docversion`], ...(A.attDoc ? [['GET', `/api/attachments/${A.attDoc}`]] : []),
+  ['GET', `/api/meters/${A.meter}/ledger`],
+  ['PUT', `/api/attendance/${A.att}`, okBody.attendanceFix], ['PUT', `/api/master/vehicles/${A.vehicle}?reason=x`, { plate: 'غزو 1', capacity: 1 }],
+  ['POST', `/api/assignments/vehicles/${A.vehicle}`, { driverId: null }], ['POST', `/api/meters/${A.meter}/reset`, { type: 'تصفير', reason: 'اختبار', newBaseline: 0 }],
+  ['POST', `/api/trips/${A.trip}/cancel`, { note: 'غزو' }], ['POST', `/api/trips/${A.trip}/corrections`, { field: 'qty', newValue: '1', reason: 'غزو' }],
+  ['POST', `/api/orders/${A.order}/cancel`, { reason: 'غزو بين الشركات' }], ['PUT', `/api/orders/${A.order}`, { customerId: A.customer, type: 'Transport', product: 'ديزل', qtyRequested: 1, reason: 'غزو بين الشركات' }],
+  ['POST', `/api/fill-reports/${A.fr}/return`, { note: 'غزو' }], ['POST', `/api/fill-reports/${A.fr}/retakes`, { kind: 'tank-pre-fill', note: 'غزو بين الشركات' }],
+  ['POST', `/api/custody/parts/${A.part}/lost`, { reason: 'غزو بين الشركات' }], ['POST', `/api/custody/transfers/${A.tr}/reject`, { reason: 'غزو بين الشركات' }],
+  ['PUT', `/api/custody/workorders/${A.wo}`, { description: 'غزو بين الشركات', reason: 'غزو' }], ['PUT', `/api/custody/warehouses/${A.wh}`, { name: 'غزو' }],
+  ['PUT', `/api/custody/employees/${A.emp}`, { name: 'غزو' }], ['PUT', `/api/custody/catalog/${A.cat}`, { code: 'X', name: 'غزو', tracking: 'Individual', category: 'إطار' }],
+  ['POST', `/api/custody/stock/receive`, { catalogId: A.cat, warehouseId: A.wh, qty: 1 }],
+  ['POST', `/api/documents/${A.doc}/renew`, { expiry: '2099-01-01' }], ['PUT', `/api/documents/${A.doc}`, { number: 'غزو', reason: 'غزو' }],
+  ['POST', `/api/documents`, { typeId: docMeta.types[0].id, ownerId: A.vehicle, expiry: '2099-01-01' }],
+  ['POST', `/api/users/${A.user}/disable`, {}], ['PUT', `/api/users/${A.user}/permissions`, { username: 'supervisor', displayName: 'غزو', role: 'Viewer' }],
+  ['POST', '/api/orders', { customerId: A.customer, type: 'Transport', product: 'ديزل', qtyRequested: 10 }],
+  ['POST', '/api/trips', { customerId: A.customer, stationId: X, sourceRef: 'x', product: 'ديزل', qtyRequested: 1 }],
+  ['POST', '/api/custody/workorders', { vehicleId: A.vehicle, type: 'صيانة', description: 'غزو بين الشركات' }],
+  ['POST', '/api/attachments', 'ISO-ATTACH'],
+];
+const isoRows = [];
+for (const [m, p, b] of iso) {
+  let s;
+  if (b === 'ISO-ATTACH') {
+    const f = new FormData(); f.append('file', new Blob([jpeg], { type: 'image/jpeg' }), 'g.jpg'); f.append('ownerType', 'trip'); f.append('ownerId', A.trip); f.append('kind', 'other');
+    s = (await fetch(B + p, { method: m, headers: { authorization: 'Bearer ' + gulf }, body: f })).status;
+  } else s = (await send(gulf, m, p, b)).s;
+  isoRows.push([m, p.replace(/[0-9a-f-]{36}/g, '{A}'), s]);
+}
+// lists and exports of company B must not contain a single id or name of company A
+const aIds = new Set([...trips.map(t => t.id), ...orders.map(o => o.id), ...frs.map(r => r.id), ...parts.map(x => x.id), ...wos.map(w => w.id), ...docs.map(d => d.id),
+  ...vehicles.map(v => v.id), ...customers.map(c => c.id), ...users.map(u => u.id), ...transfers.map(t => t.id), ...att.map(a => a.id), ...warehouses.map(w => w.id), ...catalog.map(c => c.id)]);
+const lists = ['/api/trips?size=100', '/api/orders?size=100', '/api/dispatch', '/api/fill-reports', '/api/fill-reports/loading', '/api/custody/parts', '/api/custody/workorders', '/api/custody/transfers',
+  '/api/custody/warehouses', '/api/custody/catalog', '/api/custody/vehicles', '/api/custody/holders', '/api/documents', '/api/documents/expiring', '/api/attendance', '/api/master/vehicles',
+  '/api/master/customers', '/api/master/drivers', '/api/master/meters', '/api/users', '/api/assignments/vehicles', '/api/reports/fill-operations', '/api/notifications', '/api/security/events', '/api/dashboard/summary',
+  '/api/custody/reports/custody', '/api/custody/reports/issues', `/api/documents?ownerId=${A.vehicle}`, `/api/custody/workorders?vehicleId=${A.vehicle}`, `/api/custody/parts?vehicleId=${A.vehicle}`,
+  `/api/attendance?userId=${A.user}`, `/api/reports/fill-operations?driverId=${trips[0].driverId}`, `/api/trips?driverId=${trips[0].driverId}`];
+for (const p of lists) {
+  const r = await call(gulf, 'GET', p);
+  const leak = [...JSON.stringify(r.j).matchAll(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g)].map(x => x[0]).filter(id => aIds.has(id));
+  isoRows.push(['GET', p + ' (list)', r.s, leak.length]);
+}
+for (const p of ['/api/reports/fill-operations?format=xlsx', '/api/documents?format=xlsx', '/api/attendance?format=xlsx', '/api/fill-reports/loading?format=xlsx', '/api/custody/reports/custody?format=xlsx']) {
+  const r = await fetch(B + p, { headers: { authorization: 'Bearer ' + gulf } });
+  const buf = Buffer.from(await r.arrayBuffer());
+  // the workbook is zipped: company A's distinctive names must not be inside (checked on the uncompressed shared strings via a crude scan of every stored entry)
+  const { inflateRawSync } = await import('node:zlib');
+  let text = '';
+  for (let i = 0; i < buf.length - 30; i++) if (buf.readUInt32LE(i) === 0x04034b50) {
+    const method = buf.readUInt16LE(i + 8), csize = buf.readUInt32LE(i + 18), nlen = buf.readUInt16LE(i + 26), xlen = buf.readUInt16LE(i + 28);
+    const data = buf.subarray(i + 30 + nlen + xlen, i + 30 + nlen + xlen + csize);
+    try { text += method === 8 ? inflateRawSync(data).toString() : data.toString(); } catch { }
+  }
+  const aNames = ['مقاولات الجبيل', 'سالم العتيبي', 'خالد الدوسري', 'مصنع الدمام'];
+  isoRows.push(['GET', p + ' (export)', r.status, aNames.filter(n => text.includes(n)).length]);
+}
+// the other company's driver cannot see A's trips either
+const gd = (await G(gulfDrv, '/api/trips?size=100')).j.items ?? [];
+isoRows.push(['GET', '/api/trips (gulf.driver)', 200, gd.filter(x => aIds.has(x.trip.id)).length]);
+
+console.log('\nCOMPANY ISOLATION (company B «الخليج» admin against company A)');
+const isoBad = [];
+for (const [m, p, s, leak] of isoRows) {
+  const bad = leak !== undefined ? leak > 0 || !(s === 200 || s === 403) : s < 300 || (s !== 403 && s !== 404 && s !== 400);
+  // a 400 on a write means a rule refused it; check below that nothing of A changed
+  console.log(`${bad ? 'LEAK' : 'ok  '}  ${pad(m, 5)} ${pad(p, 70)} ${s}${leak !== undefined ? ` · A ids/names in answer: ${leak}` : ''}`);
+  if (bad) isoBad.push(`${m} ${p} → ${s}${leak ? ` (${leak} of A)` : ''}`);
+}
+ok(isoBad.length === 0, `company isolation: ${isoRows.length} requests by company B, none read or changed company A` + (isoBad.length ? '\n  ' + isoBad.join('\n  ') : ''));
+// nothing of A changed by those attempts
+ok((await G(admin, `/api/orders/${A.order}`)).j.order.status === order.status, "company A's order status unchanged");
+ok((await G(admin, '/api/users')).j.find(u => u.id === A.user).isActive, "company A's supervisor still active");
+ok(!(await G(admin, `/api/custody/workorders/${A.wo}`)).j.description.includes('غزو'), "company A's work order unchanged");
+ok((await G(admin, `/api/documents/${A.doc}`)).j.document.number !== 'غزو', "company A's document unchanged");
+
+console.log(fails ? `\n${fails} check(s) failed` : '\nall checks passed');

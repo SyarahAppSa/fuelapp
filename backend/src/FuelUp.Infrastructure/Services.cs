@@ -67,10 +67,16 @@ public class MeterLedger(FuelUpDb db)
             db.MeterReadings.Add(new MeterReading { MeterId = meterId, Seq = ++seq, Reading = reading, Kind = kind, TripId = tripId, At = DateTimeOffset.UtcNow, CapturedAt = capturedAt, ByUserId = a.UserId });
     }
 
+    /// <summary>True when the meter is on a truck currently assigned to the acting driver.</summary>
+    public Task<bool> IsDriversMeterAsync(Actor a, Guid meterId, CancellationToken ct = default) =>
+        a.DriverId is not { } d ? Task.FromResult(false)
+            : db.VehicleAssignments.AnyAsync(x => x.DriverId == d && x.To == null && db.Vehicles.Any(v => v.Id == x.VehicleId && v.MeterId == meterId), ct);
+
     public async Task SetBaselineAsync(Actor a, Guid meterId, decimal reading, CancellationToken ct = default)
     {
         if (!a.Can(Section.Meters, PermissionLevel.Edit) && !a.Can(Section.Driver, PermissionLevel.Edit)) throw new ForbiddenException();
         _ = await db.Meters.FindAsync([meterId], ct) ?? throw new NotFoundException("العداد");
+        if (!a.Can(Section.Meters, PermissionLevel.Edit) && !await IsDriversMeterAsync(a, meterId, ct)) throw new ForbiddenException();   // a driver: his own truck's meter only
         await LockAsync(meterId, ct);
         if (await db.MeterBaselines.AnyAsync(x => x.MeterId == meterId, ct) || await db.MeterReadings.AnyAsync(r => r.MeterId == meterId, ct))
             throw new DomainException("للعداد قراءة تأسيسية مسجلة. لتغييرها استخدم «استبدال / تصفير».");
@@ -82,6 +88,7 @@ public class MeterLedger(FuelUpDb db)
     public async Task ApproveBaselineAsync(Actor a, Guid meterId, CancellationToken ct = default)
     {
         a.Require(Section.Meters, PermissionLevel.Edit);
+        if (!await db.Meters.AnyAsync(m => m.Id == meterId, ct)) throw new NotFoundException("العداد");
         var b = await db.MeterBaselines.Where(x => x.MeterId == meterId).OrderByDescending(x => x.At).FirstOrDefaultAsync(ct) ?? throw new NotFoundException("القراءة التأسيسية");
         b.State = ApprovalState.Approved; b.ApprovedBy = a.UserId; b.ApprovedAt = DateTimeOffset.UtcNow;
     }
@@ -90,6 +97,7 @@ public class MeterLedger(FuelUpDb db)
     public async Task ResetAsync(Actor a, Guid meterId, string type, string reason, decimal newBaseline, string? newSerial, CancellationToken ct = default)
     {
         a.Require(Section.Meters, PermissionLevel.Edit);
+        if (!await db.Meters.AnyAsync(m => m.Id == meterId, ct)) throw new NotFoundException("العداد");   // never write ledger rows for an unknown meter (or another company's)
         if (string.IsNullOrWhiteSpace(reason)) throw new DomainException("سبب الاستبدال أو التصفير مطلوب.");
         await LockAsync(meterId, ct);
         var last = await LastAsync(meterId, ct);
@@ -152,16 +160,18 @@ public class AssignmentService(FuelUpDb db, AuditWriter audit)
         db.VehicleAssignments.Where(x => x.From <= at && (x.To == null || x.To > at)).ToListAsync(ct);
 }
 
-public record CreateTrip(Guid CustomerId, Guid? DriverId, Guid? VehicleId, Guid StationId, [Required, StringLength(60)] string SourceRef, [Required, StringLength(40)] string Product, [Range(typeof(decimal), "0", "200000")] decimal QtyRequested, DateTimeOffset? Eta, [Range(typeof(decimal), "0", "100000")] decimal? Rate);
-public record LoadInput(Guid VehicleId, [Range(typeof(decimal), "0", "200000")] decimal Qty, [Required, StringLength(60)] string DocNo, [Range(typeof(decimal), "0", "9999999")] decimal Odometer, [Range(typeof(decimal), "0", "999999999")] decimal? MeterBaseline, [Range(typeof(decimal), "0", "999999999")] decimal? MeterStart, [Range(typeof(decimal), "0", "999999999")] decimal? MeterEnd, [StringLength(200)] string? OutletSeals, [StringLength(200)] string? Location, [Range(-90, 90)] double? Lat, [Range(-180, 180)] double? Lng, DateTimeOffset? CapturedAt);
+public record CreateTrip(Guid CustomerId, Guid? DriverId, Guid? VehicleId, Guid StationId, [Required, StringLength(60)] string SourceRef, [Required, StringLength(40)] string Product, [Range(typeof(decimal), "0", "200000")] decimal QtyRequested, DateTimeOffset? Eta, [Range(typeof(decimal), "0", "100000")] decimal? Rate, [StringLength(500)] string? OverrideReason = null);
+public record LoadInput(Guid VehicleId, [Range(typeof(decimal), "0", "200000")] decimal Qty, [Required, StringLength(60)] string DocNo, [Range(typeof(decimal), "0", "9999999")] decimal? Odometer, [Range(typeof(decimal), "0", "999999999")] decimal? MeterBaseline, [Range(typeof(decimal), "0", "999999999")] decimal? MeterStart, [Range(typeof(decimal), "0", "999999999")] decimal? MeterEnd, [StringLength(200)] string? OutletSeals, [StringLength(200)] string? Location, [Range(-90, 90)] double? Lat, [Range(-180, 180)] double? Lng, DateTimeOffset? CapturedAt);
 public record ArriveInput([Required, StringLength(200)] string Location, [Range(-90, 90)] double? Lat, [Range(-180, 180)] double? Lng);
 public record UnloadInput(bool SealsOk, [StringLength(1000)] string? SealNotes);
 public record DeliverInput([Range(typeof(decimal), "0", "999999999")] decimal? MeterBefore, [Range(typeof(decimal), "0", "999999999")] decimal? MeterAfter, [StringLength(60)] string? TicketNo, [Range(typeof(decimal), "0", "200000")] decimal Received, [Range(typeof(decimal), "0", "200000")] decimal LeftInTank, [Range(typeof(decimal), "0", "200000")] decimal Returned, [Required, StringLength(60)] string ReceiptNo, bool HasMoreStops, DateTimeOffset? CapturedAt);
-public record HandoverInput(Guid ToDriverId, Guid? VehicleId, [Range(typeof(decimal), "0", "200000")] decimal? Remaining, [Range(typeof(decimal), "0", "999999999")] decimal? MeterReading, [Required, StringLength(1000)] string Note, bool MoveVehicle);
+public record HandoverInput(Guid ToDriverId, Guid? VehicleId, [Range(typeof(decimal), "0", "200000")] decimal? Remaining, [Range(typeof(decimal), "0", "999999999")] decimal? MeterReading, [Required, StringLength(1000)] string Note, bool MoveVehicle, [StringLength(500)] string? OverrideReason = null);
 
 public class TripService(FuelUpDb db, MeterLedger meters, AssignmentService assign, AuditWriter audit)
 {
-    public async Task<Tolerance> ToleranceAsync(CancellationToken ct = default)
+    public Task<Tolerance> ToleranceAsync(CancellationToken ct = default) => ToleranceOf(db, ct);
+
+    public static async Task<Tolerance> ToleranceOf(FuelUpDb db, CancellationToken ct = default)
     {
         var s = await db.Settings.Where(x => x.Key == "tolAbs" || x.Key == "tolPct").ToDictionaryAsync(x => x.Key, x => x.Value, ct);
         decimal P(string k, decimal d) => s.TryGetValue(k, out var v) && decimal.TryParse(v, NumberStyles.Number, CultureInfo.InvariantCulture, out var x) ? x : d;
@@ -172,6 +182,19 @@ public class TripService(FuelUpDb db, MeterLedger meters, AssignmentService assi
         db.Trips.Include(t => t.Loading).Include(t => t.Deliveries).Include(t => t.Handovers).Include(t => t.Corrections).FirstOrDefaultAsync(t => t.Id == id, ct);
 
     private async Task<Trip> GetAsync(Guid id, CancellationToken ct) => await FindAsync(id, ct) ?? throw new NotFoundException("الطلب");
+
+    /// <summary>A transaction of its own, unless the caller already runs one (the fill report drives the trip inside its own transaction).</summary>
+    private async Task<Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction?> BeginAsync(CancellationToken ct) =>
+        db.IsPostgres && db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
+
+    /// <summary>Row lock on the trip (inside the caller's transaction) so two requests never advance it twice.</summary>
+    public async Task LockAsync(Guid tripId, CancellationToken ct = default)
+    {
+        if (db.IsPostgres && db.Database.CurrentTransaction is not null)
+            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM trips WHERE id = {tripId} FOR UPDATE", ct);
+    }
+
+    private static string From(string? report) => report is null ? "" : $" · من تقرير التعبئة {report}";
 
     private static void RequireDriverOf(Actor a, Trip t)
     {
@@ -261,16 +284,19 @@ public class TripService(FuelUpDb db, MeterLedger meters, AssignmentService assi
         return t;
     }
 
-    public async Task<Trip> LoadAsync(Actor a, Guid id, LoadInput input, CancellationToken ct = default)
+    /// <param name="at">When it happened (the fill report stage time); default now.</param>
+    /// <param name="fromReport">The fill report no. when «تقرير التعبئة» records the loading (its post-fill stage). The loading meter readings are then
+    /// optional (the report carries the unloading readings); when given they are validated and appended exactly as here.</param>
+    public async Task<Trip> LoadAsync(Actor a, Guid id, LoadInput input, CancellationToken ct = default, DateTimeOffset? at = null, string? fromReport = null)
     {
-        await using var tx = db.IsPostgres ? await db.Database.BeginTransactionAsync(ct) : null;
+        await using var tx = await BeginAsync(ct);
         var t = await GetAsync(id, ct);
         RequireDriverOf(a, t);
         var mine = await assign.VehiclesOfDriverAsync(t.DriverId, ct);
         if (!mine.Contains(input.VehicleId)) throw new DomainException("المركبة المختارة ليست مسندة لك.");
         if (input.Qty <= 0) throw new DomainException("أدخل الكمية المحمّلة.");
         var meterId = await db.Vehicles.Where(x => x.Id == input.VehicleId).Select(x => x.MeterId).FirstOrDefaultAsync(ct);
-        if (meterId is { } mid)
+        if (meterId is { } mid && !(fromReport != null && input.MeterStart is null && input.MeterEnd is null))
         {
             if (input.MeterStart is null || input.MeterEnd is null) throw new DomainException("أدخل قراءتي العداد عند بداية التعبئة ونهايتها.");
             if (input.MeterBaseline is { } bl) await meters.SetBaselineAsync(a, mid, bl, ct);
@@ -280,43 +306,46 @@ public class TripService(FuelUpDb db, MeterLedger meters, AssignmentService assi
         TripWorkflow.Move(t, TripStatus.Loaded);
         t.VehicleId = input.VehicleId;
         t.MeterId = meterId;
-        t.Loading = new TripLoading { TripId = t.Id, Qty = input.Qty, DocNo = input.DocNo, Odometer = input.Odometer, MeterStart = input.MeterStart, MeterEnd = input.MeterEnd, OutletSeals = input.OutletSeals, Location = input.Location, Lat = input.Lat, Lng = input.Lng, At = DateTimeOffset.UtcNow, ByUserId = a.UserId };
+        t.Loading = new TripLoading { TripId = t.Id, Qty = input.Qty, DocNo = input.DocNo, Odometer = input.Odometer, MeterStart = input.MeterStart, MeterEnd = input.MeterEnd, OutletSeals = input.OutletSeals, Location = input.Location, Lat = input.Lat, Lng = input.Lng, At = at ?? DateTimeOffset.UtcNow, ByUserId = a.UserId };
         t.Snapshot = await SnapshotAsync(t, ct);
-        audit.Write(a, "trip", t.Id, "بدء التنفيذ واعتماد التحميل", $"{input.Qty} لتر · سند {input.DocNo}" + (input.MeterStart is { } s ? $" · عداد {s}←{input.MeterEnd}" : ""));
+        audit.Write(a, "trip", t.Id, "بدء التنفيذ واعتماد التحميل", $"{input.Qty} لتر · سند {input.DocNo}" + (input.MeterStart is { } s ? $" · عداد {s}←{input.MeterEnd}" : "") + From(fromReport));
         await SyncOrderAsync(a, t, ct);
         await db.SaveChangesAsync(ct);
         if (tx != null) await tx.CommitAsync(ct);
         return t;
     }
 
-    public async Task<Trip> DepartAsync(Actor a, Guid id, CancellationToken ct = default)
+    public async Task<Trip> DepartAsync(Actor a, Guid id, CancellationToken ct = default, DateTimeOffset? at = null, string? fromReport = null)
     {
         var t = await GetAsync(id, ct); RequireDriverOf(a, t);
-        TripWorkflow.Move(t, TripStatus.EnRoute); t.DepartedAt = DateTimeOffset.UtcNow;
-        audit.Write(a, "trip", t.Id, "بدء الرحلة"); await db.SaveChangesAsync(ct); return t;
+        TripWorkflow.Move(t, TripStatus.EnRoute); t.DepartedAt = at ?? DateTimeOffset.UtcNow;
+        audit.Write(a, "trip", t.Id, "بدء الرحلة", fromReport is null ? null : From(fromReport)[3..]); await db.SaveChangesAsync(ct); return t;
     }
 
-    public async Task<Trip> ArriveAsync(Actor a, Guid id, ArriveInput input, CancellationToken ct = default)
+    /// <param name="fromReport">The fill report no. when its arrival stage records the arrival: the destination site is taken as the location.</param>
+    public async Task<Trip> ArriveAsync(Actor a, Guid id, ArriveInput input, CancellationToken ct = default, DateTimeOffset? at = null, string? fromReport = null)
     {
         var t = await GetAsync(id, ct); RequireDriverOf(a, t);
         var site = await db.Customers.Where(c => c.Id == t.CustomerId).Select(c => c.Site).FirstAsync(ct);
+        var location = fromReport != null && string.IsNullOrWhiteSpace(input.Location) ? site : input.Location;
         TripWorkflow.Move(t, TripStatus.Arrived);
-        t.Deliveries.Add(new TripDelivery { TripId = t.Id, Seq = t.Deliveries.Count + 1, Site = site, ArrivedAt = DateTimeOffset.UtcNow, ArrivalLocation = input.Location, Lat = input.Lat, Lng = input.Lng, SiteMismatch = input.Location != site });
-        audit.Write(a, "trip", t.Id, "الوصول للتفريغ", input.Location); await db.SaveChangesAsync(ct); return t;
+        t.Deliveries.Add(new TripDelivery { TripId = t.Id, Seq = t.Deliveries.Count + 1, Site = site, ArrivedAt = at ?? DateTimeOffset.UtcNow, ArrivalLocation = location, Lat = input.Lat, Lng = input.Lng, SiteMismatch = location != site });
+        audit.Write(a, "trip", t.Id, "الوصول للتفريغ", location + From(fromReport)); await db.SaveChangesAsync(ct); return t;
     }
 
-    public async Task<Trip> UnloadAsync(Actor a, Guid id, UnloadInput input, CancellationToken ct = default)
+    public async Task<Trip> UnloadAsync(Actor a, Guid id, UnloadInput input, CancellationToken ct = default, DateTimeOffset? at = null, string? fromReport = null)
     {
         var t = await GetAsync(id, ct); RequireDriverOf(a, t);
         var d = t.Deliveries.OrderBy(x => x.Seq).Last();
         TripWorkflow.Move(t, TripStatus.Unloading);
-        d.SealsBroken = !input.SealsOk; d.SealNotes = input.SealNotes; d.UnloadStartAt = DateTimeOffset.UtcNow;
-        audit.Write(a, "trip", t.Id, "فحص الأختام وبدء التفريغ", input.SealsOk ? "الأختام سليمة" : "أختام مختلفة: " + input.SealNotes); await db.SaveChangesAsync(ct); return t;
+        d.SealsBroken = !input.SealsOk; d.SealNotes = input.SealNotes; d.UnloadStartAt = at ?? DateTimeOffset.UtcNow;
+        audit.Write(a, "trip", t.Id, fromReport is null ? "فحص الأختام وبدء التفريغ" : "بدء التفريغ",
+            fromReport is not null ? $"لم يُسجَّل فحص الأختام{From(fromReport)}" : input.SealsOk ? "الأختام سليمة" : "أختام مختلفة: " + input.SealNotes); await db.SaveChangesAsync(ct); return t;
     }
 
-    public async Task<Trip> DeliverAsync(Actor a, Guid id, DeliverInput input, CancellationToken ct = default)
+    public async Task<Trip> DeliverAsync(Actor a, Guid id, DeliverInput input, CancellationToken ct = default, DateTimeOffset? at = null, string? fromReport = null)
     {
-        await using var tx = db.IsPostgres ? await db.Database.BeginTransactionAsync(ct) : null;
+        await using var tx = await BeginAsync(ct);
         var t = await GetAsync(id, ct); RequireDriverOf(a, t);
         if (t.Status != TripStatus.Unloading) throw new DomainException("سجّل فحص الأختام وبدء التفريغ أولًا.");
         if (t.MeterId is { } mid)
@@ -326,12 +355,12 @@ public class TripService(FuelUpDb db, MeterLedger meters, AssignmentService assi
         }
         var d = t.Deliveries.OrderBy(x => x.Seq).Last();
         d.MeterBefore = input.MeterBefore; d.MeterAfter = input.MeterAfter; d.TicketNo = input.TicketNo; d.Received = input.Received; d.LeftInTank = input.LeftInTank;
-        d.Returned = input.Returned; d.ReceiptNo = input.ReceiptNo; d.HasMoreStops = input.HasMoreStops; d.SubmittedAt = DateTimeOffset.UtcNow;
+        d.Returned = input.Returned; d.ReceiptNo = input.ReceiptNo; d.HasMoreStops = input.HasMoreStops; d.SubmittedAt = at ?? DateTimeOffset.UtcNow;
         var (status, reason) = TripWorkflow.Finalize(t, await ToleranceAsync(ct), await meters.BaselinePendingAsync(t.MeterId, ct));
         TripWorkflow.Move(t, status);
         if (status == TripStatus.UnderReview) t.ReviewReason = reason;
         t.Snapshot = await SnapshotAsync(t, ct);
-        audit.Write(a, "trip", t.Id, "تسجيل التسليم", $"عداد {d.MeterQty} لتر · سند {d.Received}");
+        audit.Write(a, "trip", t.Id, "تسجيل التسليم", $"عداد {d.MeterQty} لتر · سند {d.Received}" + From(fromReport));
         if (status != TripStatus.EnRoute) audit.Write(a, "trip", t.Id, status == TripStatus.AwaitingApproval ? "مطابقة سليمة، بانتظار اعتماد المشرف" : "تحويل للمراجعة", reason);
         await SyncOrderAsync(a, t, ct);
         await db.SaveChangesAsync(ct);
@@ -339,35 +368,113 @@ public class TripService(FuelUpDb db, MeterLedger meters, AssignmentService assi
         return t;
     }
 
-    public async Task<Trip> ApproveAsync(Actor a, Guid id, string? note, CancellationToken ct = default)
+    /// <param name="withReport">«اعتماد العملية» also approves the trip's sent fill report (same save, audited on both). False when the
+    /// report's own approval calls this.</param>
+    public async Task<Trip> ApproveAsync(Actor a, Guid id, string? note, CancellationToken ct = default, bool withReport = true)
     {
         a.Require(Section.Approve, PermissionLevel.Edit);
         var t = await GetAsync(id, ct);
         if (t.Status != TripStatus.AwaitingApproval) throw new DomainException("تُعتمد فقط العمليات «بانتظار الاعتماد». العمليات تحت المراجعة تحتاج قرارًا مكتوبًا.");
+        if (withReport) await ApproveReportAsync(a, t, note, ct);
         TripWorkflow.Move(t, TripStatus.Approved);
         t.ApprovedBy = a.UserId; t.ApprovedAt = t.ClosedAt = DateTimeOffset.UtcNow; t.ApprovalNote = note;
         audit.Write(a, "trip", t.Id, "اعتماد العملية", note); await db.SaveChangesAsync(ct); return t;
     }
 
-    public async Task<Trip> ResolveAsync(Actor a, Guid id, string decision, CancellationToken ct = default)
+    public async Task<Trip> ResolveAsync(Actor a, Guid id, string decision, CancellationToken ct = default, bool withReport = true)
     {
         a.Require(Section.Approve, PermissionLevel.Edit);
         if (string.IsNullOrWhiteSpace(decision)) throw new DomainException("اكتب قرار المراجعة وسببه.");
         var t = await GetAsync(id, ct);
         if (t.Status != TripStatus.UnderReview) throw new DomainException("العملية ليست تحت المراجعة.");
+        if (withReport) await ApproveReportAsync(a, t, decision, ct);
         TripWorkflow.Move(t, TripStatus.Approved);
         t.Resolution = decision; t.ApprovedBy = a.UserId; t.ApprovedAt = t.ClosedAt = DateTimeOffset.UtcNow;
         audit.Write(a, "trip", t.Id, "اعتماد العملية بقرار مراجعة", decision); await db.SaveChangesAsync(ct); return t;
     }
 
+    /// <summary>
+    /// One approval for the operation: approving the trip approves its sent fill report too (when the approver may approve fill reports).
+    /// A report returned to the driver blocks the approval until he sends it again; a report «بحاجة إلى مراجعة» needs the written decision.
+    /// A report still being documented (draft) is left as it is.
+    /// </summary>
+    private async Task ApproveReportAsync(Actor a, Trip t, string? note, CancellationToken ct)
+    {
+        var rep = await db.FillReports.FirstOrDefaultAsync(r => r.TripId == t.Id, ct);
+        if (rep is null) return;
+        if (rep.Status == FillReportStatus.Returned)
+            throw new DomainException($"أُعيد تقرير التعبئة {rep.No} للسائق ولم يُرسله بعد؛ تُعتمد العملية بعد إعادة إرساله.");
+        if (rep.Status is not (FillReportStatus.Submitted or FillReportStatus.NeedsReview) || !a.Can(Section.FillReports, PermissionLevel.Edit)) return;
+        if (rep.Status == FillReportStatus.NeedsReview && string.IsNullOrWhiteSpace(note))
+            throw new DomainException($"تقرير التعبئة {rep.No} بحاجة إلى مراجعة: اكتب قرار المراجعة قبل الاعتماد.");
+        (rep.Status, rep.ReviewedBy, rep.ReviewedAt, rep.ReviewNote) = (FillReportStatus.Approved, a.UserId, DateTimeOffset.UtcNow, note?.Trim());
+        audit.Write(a, "fillreport", rep.Id, "اعتماد تقرير التعبئة مع العملية", $"الرحلة {t.No}" + (string.IsNullOrWhiteSpace(note) ? "" : $" — {note.Trim()}"));
+    }
+
+    /// <summary>
+    /// «إعادة للسائق» on the trip's fill report: a trip awaiting approval goes to «تحت المراجعة» (it is no longer ready to approve), and one already
+    /// under review keeps the reason. Saved by the caller, in the report's transaction.
+    /// </summary>
+    public async Task ReviewForReturnedReportAsync(Actor a, Trip t, string reportNo, string note, CancellationToken ct = default)
+    {
+        if (t.Status is not (TripStatus.AwaitingApproval or TripStatus.UnderReview)) return;
+        var reason = $"أُعيد تقرير التعبئة {reportNo} للسائق: {note.Trim()}";
+        var old = t.Status;
+        if (t.Status == TripStatus.AwaitingApproval) TripWorkflow.Move(t, TripStatus.UnderReview);
+        t.ReviewReason = string.IsNullOrEmpty(t.ReviewReason) ? reason : $"{t.ReviewReason}، {reason}";
+        audit.Write(a, "trip", t.Id, "تحويل للمراجعة: أُعيد تقرير التعبئة للسائق", reason, old.ToString(), t.Status.ToString());
+        await SyncOrderAsync(a, t, ct);
+    }
+
+    /// <summary>A failed unloading documented in the fill report («تعذّر التفريغ»): the running trip goes to «تحت المراجعة» with the reason.</summary>
+    public async Task ReviewFailedUnloadingAsync(Actor a, Trip t, string reportNo, string? reason, CancellationToken ct = default)
+    {
+        if (!TripPhases.IsRunningStatus(t.Status)) return;
+        var old = t.Status;
+        TripWorkflow.ForceReview(t, $"تعذّر التفريغ حسب تقرير التعبئة {reportNo}: {reason}");
+        audit.Write(a, "trip", t.Id, "تحويل للمراجعة", t.ReviewReason, old.ToString(), t.Status.ToString());
+        await SyncOrderAsync(a, t, ct);
+        await db.SaveChangesAsync(ct);
+    }
+
     public async Task<Trip> CancelAsync(Actor a, Guid id, string reason, CancellationToken ct = default)
     {
         a.Require(Section.Ops, PermissionLevel.Edit);
+        if (string.IsNullOrWhiteSpace(reason)) throw new DomainException("سبب الإلغاء مطلوب.");
         var t = await GetAsync(id, ct);
         TripWorkflow.Move(t, TripStatus.Cancelled);
-        audit.Write(a, "trip", t.Id, "إلغاء الطلب", reason); audit.Notify(t.DriverId, $"أُلغي الطلب {t.No}", t.No);
+        t.ClosedAt = DateTimeOffset.UtcNow;
+        audit.Write(a, "trip", t.Id, "إلغاء الطلب", reason.Trim()); audit.Notify(t.DriverId, $"أُلغي الطلب {t.No}", t.No);
         await SyncOrderAsync(a, t, ct);
         await db.SaveChangesAsync(ct); return t;
+    }
+
+    /// <summary>
+    /// «إغلاق رحلة قديمة» (the caller has checked that the trip is stale): a booking never loaded and not documented is cancelled;
+    /// a trip that carried fuel, or one documented by a sent fill report, goes to «تحت المراجعة» for a supervisor's decision. Reason required, audited.
+    /// </summary>
+    public async Task<Trip> CloseStaleAsync(Actor a, Guid id, string reason, string staleReason, bool documented, CancellationToken ct = default)
+    {
+        a.Require(Section.Ops, PermissionLevel.Edit);
+        reason = reason?.Trim() ?? "";
+        if (reason.Length < 3) throw new DomainException("اكتب سبب إغلاق الرحلة القديمة.");
+        var t = await GetAsync(id, ct);
+        if (t.Status == TripStatus.WaitingLoad && !documented)
+        {
+            TripWorkflow.Move(t, TripStatus.Cancelled);
+            t.ClosedAt = DateTimeOffset.UtcNow;
+            audit.Write(a, "trip", t.Id, "إغلاق رحلة قديمة (إلغاء)", $"{reason} — {staleReason}", TripStatus.WaitingLoad.ToString(), TripStatus.Cancelled.ToString());
+            audit.Notify(t.DriverId, $"أُلغي الطلب {t.No}: {reason}", t.No);
+        }
+        else
+        {
+            var old = t.Status;
+            TripWorkflow.ForceReview(t, $"إغلاق إداري لرحلة قديمة: {reason} ({staleReason})");
+            audit.Write(a, "trip", t.Id, "إغلاق رحلة قديمة (تحويل للمراجعة)", $"{reason} — {staleReason}", old.ToString(), t.Status.ToString());
+        }
+        await SyncOrderAsync(a, t, ct);
+        await db.SaveChangesAsync(ct);
+        return t;
     }
 
     /// <summary>Move an order to another driver. Once loading started, hand-over is documented and the receiver confirms.</summary>
@@ -377,7 +484,7 @@ public class TripService(FuelUpDb db, MeterLedger meters, AssignmentService assi
         if (string.IsNullOrWhiteSpace(input.Note)) throw new DomainException("سبب النقل مطلوب.");
         await Refs.EnsureAsync<Driver>(db, input.ToDriverId, "السائق", ct);
         await Refs.EnsureAsync<Vehicle>(db, input.VehicleId, "المركبة", ct);
-        await using var tx = db.IsPostgres ? await db.Database.BeginTransactionAsync(ct) : null;
+        await using var tx = await BeginAsync(ct);
         var t = await GetAsync(id, ct);
         if (!TripWorkflow.IsOpen(t.Status)) throw new DomainException("لا يمكن نقل طلب مغلق.");
         var from = t.DriverId;

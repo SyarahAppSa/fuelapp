@@ -3,7 +3,8 @@ import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, blobUrl, can, fmt, ksa, post, signed } from '../api'
 import { useMe } from '../App'
-import { Field, Panel, useAction } from '../ui'
+import { Field, Hint, Panel, useAction } from '../ui'
+import { DEF, TERMS } from '../glossary'
 
 type Status = 'Draft' | 'Submitted' | 'NeedsReview' | 'Returned' | 'Approved'
 interface Row { id: string; no: string; tripNo: string; plate: string; driverName: string; customerName: string; deliverySite: string; status: Status; startedAt: string; submittedAt?: string; qtyRequested: number; loadedQty?: number; deliveredQty?: number; difference?: number; flagged: boolean; stagesDone: number }
@@ -14,6 +15,8 @@ interface Detail {
   stages: { preFill: { done: boolean; at?: string }; postFill: { done: boolean; at?: string; loadedQty?: number; loadedFromTrip: boolean }; arrival: { done: boolean; at?: string; meterBefore?: number; secretMeterSerial?: string }; postUnload: { done: boolean; at?: string; meterAfter?: number; outcome: 'Full' | 'Partial' | 'Failed'; outcomeReason?: string; tankState?: string } }
   quantities: { requested: number; loaded?: number; delivered?: number; difference?: number; allowed: number }
   photos: Photo[]; missing: string[]; reviewReasons?: string; reviewNote?: string; reviewedAt?: string; reviewedBy?: string
+  /** The trip this report drives (its stages record the trip's loading, arrival and delivery). */
+  trip?: { status: string; statusLabel: string; loaded?: number; delivered?: number; receipt?: number; receiptNo?: string; loadingDocNo?: string; approvedAt?: string }
   history: { at: string; action: string; detail?: string; oldValue?: string; newValue?: string; by?: string }[]
 }
 
@@ -58,7 +61,7 @@ export default function FillReports() {
     setFilters({ q: String(f.get('q') ?? ''), status: String(f.get('status') ?? ''), from: String(f.get('from') ?? ''), to: String(f.get('to') ?? '') })
   }
 
-  if (openId) return <ReportView id={openId} canEdit={can(me, 'FillReports', 'Edit')} onBack={() => setOpenId(null)} />
+  if (openId) return <ReportView id={openId} canEdit={can(me, 'FillReports', 'Edit')} canApproveTrip={can(me, 'Approve', 'Edit')} onBack={() => setOpenId(null)} />
   return (
     <>
       <h1>تقارير التعبئة</h1>
@@ -73,7 +76,7 @@ export default function FillReports() {
       </form>
       <Panel title={`التقارير (${list.data?.total ?? 0})`}>
         <div className="tblw"><table>
-          <thead><tr><th>رقم التقرير</th><th>التاريخ</th><th>اللوحة</th><th>السائق</th><th>العميل</th><th>المحمّلة</th><th>المسلّمة (العداد)</th><th>الفرق</th><th>المراحل</th><th>الحالة</th></tr></thead>
+          <thead><tr><th>رقم التقرير</th><th>التاريخ</th><th>اللوحة</th><th>السائق</th><th>العميل</th><th>المحمّل</th><th>المسلّم (عداد)</th><th title={DEF.loadedVsDelivered}>{TERMS.loadedVsDelivered} <Hint text={DEF.loadedVsDelivered} /></th><th>المراحل</th><th>الحالة</th></tr></thead>
           <tbody>{list.data?.items.map(r => (
             <tr key={r.id} className={`click ${r.flagged ? 'flag' : ''}`} onClick={() => setOpenId(r.id)}>
               <td className="num"><b>{r.no}</b><div className="sub">{r.tripNo}</div></td><td className="num">{ksa(r.submittedAt ?? r.startedAt)}</td><td className="num">{r.plate}</td>
@@ -88,7 +91,8 @@ export default function FillReports() {
   )
 }
 
-function ReportView({ id, canEdit, onBack }: { id: string; canEdit: boolean; onBack: () => void }) {
+function ReportView({ id, canEdit, canApproveTrip, onBack }: { id: string; canEdit: boolean; canApproveTrip: boolean; onBack: () => void }) {
+  const { data: me } = useMe()
   const act = useAction()
   const q = useQuery({ queryKey: ['fill-report', id], queryFn: () => api<Detail>(`/api/fill-reports/${id}`) })
   const [zoom, setZoom] = useState<{ url: string; label: string } | null>(null)
@@ -101,7 +105,7 @@ function ReportView({ id, canEdit, onBack }: { id: string; canEdit: boolean; onB
   function decide(e: FormEvent<HTMLFormElement>, kind: 'approve' | 'return') {
     e.preventDefault()
     const note = String(new FormData(e.currentTarget).get('note') ?? '')
-    act.run(() => post(`/api/fill-reports/${id}/${kind}`, { note }), kind === 'approve' ? 'اعتُمد التقرير.' : 'أُعيد التقرير للسائق مع ملاحظتك.')
+    act.run(() => post(`/api/fill-reports/${id}/${kind}`, { note }), kind === 'approve' ? 'اعتُمدت العملية: التقرير والرحلة.' : 'أُعيد التقرير للسائق مع ملاحظتك؛ الرحلة تحت المراجعة حتى يعيد إرساله.')
   }
   function edit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -121,17 +125,21 @@ function ReportView({ id, canEdit, onBack }: { id: string; canEdit: boolean; onB
       <section className="hero" style={{ marginTop: 14 }}>
         <div><div>{r.customerName}</div><div className="big" style={{ fontSize: 26 }}>{r.plate}{r.trailerPlate && <small> · مقطورة {r.trailerPlate}</small>}</div>
           <div>{r.loadingSite} ← {r.deliverySite}</div><div className="num">الرحلة {r.tripNo} · {r.product}</div>
-          {r.orderNo && r.orderId && <div>طلب العميل <Link to={`/orders/${r.orderId}`} className="num" style={{ color: '#fff', fontWeight: 800 }}>{r.orderNo}</Link>{r.customerRef && <span className="num"> · أمر الشراء {r.customerRef}</span>}</div>}</div>
+          {r.orderNo && r.orderId && <div>طلب العميل {can(me, 'Ops') ? <Link to={`/orders/${r.orderId}`} className="num" style={{ color: '#fff', fontWeight: 800 }}>{r.orderNo}</Link> : <span className="num">{r.orderNo}</span>}{r.customerRef && <span className="num"> · أمر الشراء {r.customerRef}</span>}</div>}</div>
         <div className="tiles">
           <div className="tile"><div>السائق</div><div className="v" style={{ fontSize: 17 }}>{r.driver.name}</div>
             <div className="num">الهوية {r.driver.nationalId ?? '—'} · الجوال {r.driver.phone ?? '—'}</div>{r.driver.masked && <div style={{ fontSize: 11 }}>مخفية جزئيًا حسب صلاحيتك</div>}</div>
           <div className="tile"><div>المطلوب / المحمّل / المسلّم</div><div className="v num" style={{ fontSize: 18 }}>{fmt(qd.requested)} / {fmt(qd.loaded)} / {fmt(qd.delivered)}</div>
-            <div className="num">الفرق {signed(qd.difference)} لتر (المسموح ±{fmt(qd.allowed)})</div></div>
+            <div className="num">{TERMS.loadedVsDelivered} {signed(qd.difference)} لتر (المسموح ±{fmt(qd.allowed)}) <Hint text={DEF.loadedVsDelivered} /></div></div>
         </div>
       </section>
 
       {(r.reviewReasons || over) && <div className="card" style={{ padding: 12, marginTop: 12, color: 'var(--crit)' }}><b>أسباب المراجعة:</b> {r.reviewReasons ?? 'الفرق يتجاوز المسموح'}</div>}
       {r.reviewNote && <div className="card" style={{ padding: 12, marginTop: 12 }}><b>ملاحظة المراجعة:</b> {r.reviewNote} {r.reviewedBy && <span className="sub">— {r.reviewedBy} {ksa(r.reviewedAt)}</span>}</div>}
+      {r.trip && <div className="card" style={{ padding: 12, marginTop: 12 }}>
+        <b>الرحلة {r.tripNo}:</b> <span className={`chip st-${r.trip.status}`}>{r.trip.statusLabel}</span>
+        <span className="num"> · المحمّل {fmt(r.trip.loaded)} · المسلّم {fmt(r.trip.delivered)} · السند {fmt(r.trip.receipt)}{r.trip.receiptNo && ` (${r.trip.receiptNo})`}</span>
+        <div className="sub">مراحل هذا التقرير تسجّل تحميل الرحلة ووصولها وتسليمها؛ لا يُعاد إدخالها في الرحلة.</div></div>}
       {r.missing.length > 0 && <div className="card" style={{ padding: 12, marginTop: 12 }}><b>ناقص:</b> {r.missing.join('، ')}</div>}
 
       {stageNames.map(([k, name], i) => {
@@ -158,7 +166,10 @@ function ReportView({ id, canEdit, onBack }: { id: string; canEdit: boolean; onB
           <div className="frdecide">
             <form className="filter" style={{ boxShadow: 'none' }} onSubmit={e => decide(e, 'approve')}>
               <Field label={r.status === 'NeedsReview' ? 'قرار المراجعة (مطلوب)' : 'ملاحظة (اختياري)'}><input name="note" maxLength={1000} required={r.status === 'NeedsReview'} /></Field>
-              <div className="actions"><button className="btn ok" disabled={act.busy}>اعتماد التقرير</button></div>
+              <div className="actions"><button className="btn ok" disabled={act.busy}>اعتماد العملية</button></div>
+              <div className="sub">{canApproveTrip
+                ? `يعتمد التقرير والرحلة ${r.tripNo} معًا${r.trip && r.trip.status !== 'AwaitingApproval' && r.trip.status !== 'UnderReview' ? ` (الرحلة «${r.trip.statusLabel}» الآن فلا تُعتمد معه)` : r.trip?.status === 'UnderReview' ? ' (الرحلة تحت المراجعة: القرار مطلوب)' : ''}.`
+                : 'يعتمد التقرير فقط؛ اعتماد الرحلة يحتاج صلاحية «الاعتماد».'}</div>
             </form>
             <form className="filter" style={{ boxShadow: 'none' }} onSubmit={e => decide(e, 'return')}>
               <Field label="المطلوب من السائق تحديدًا"><input name="note" required maxLength={1000} placeholder="مثال: صورة العداد بعد التفريغ غير واضحة، أعد تصويرها" /></Field>

@@ -9,7 +9,7 @@ export type HolderKind = 'driver' | 'employee'
 export interface Meta {
   statuses: { value: PartStatus; label: string }[]; moves: Record<string, string>; fates: Record<string, string>
   issueReasons: string[]; categories: string[]; tyrePositions: string[]; workOrderTypes: string[]
-  canEdit: boolean; canSeeCost: boolean; canExport: boolean
+  canEdit: boolean; canEditWorkOrders?: boolean; canSeeCost: boolean; canExport: boolean
 }
 export interface Warehouse { id: string; name: string; location?: string; keeper?: string; isActive: boolean }
 export interface Employee { id: string; name: string; role?: string; empNo?: string; phone?: string; isActive: boolean }

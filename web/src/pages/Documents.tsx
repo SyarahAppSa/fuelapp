@@ -3,7 +3,8 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { api, blobUrl, download, fmt, ksa, post, upload } from '../api'
+import { api, blobUrl, can, download, fmt, ksa, post, upload } from '../api'
+import { useMe } from '../App'
 import { Field, Panel, useAction, useDrivers, useVehicles } from '../ui'
 import { dateOnly, docChip, fieldKeys, useDocMeta, type DocField, type DocMeta, type DocRow, type DocType, type History } from '../orders'
 
@@ -105,6 +106,7 @@ export function DocsPanel({ ownerKind, ownerId }: { ownerKind: 'vehicle' | 'driv
 
 export default function Documents() {
   const meta = useDocMeta()
+  const { data: me } = useMe()
   const [tab, setTab] = useState<'report' | 'settings'>('report')
   const [filters, setFilters] = useState<Record<string, string>>({})
   const [adding, setAdding] = useState(false)
@@ -124,7 +126,7 @@ export default function Documents() {
       <div className="spread"><h1>وثائق المركبات والسائقين</h1>
         <div className="row">
           {m?.canEdit && tab === 'report' && <button className="btn pri" onClick={() => setAdding(!adding)}>{adding ? 'إغلاق' : 'تسجيل وثيقة'}</button>}
-          <button className="btn" onClick={() => act.run(() => download(`/api/documents?format=xlsx&${qs}`, 'fleet-documents.xlsx'), 'نُزّل ملف Excel.')}>تصدير Excel</button>
+          {can(me, 'Export', 'Edit') && <button className="btn" onClick={() => act.run(() => download(`/api/documents?format=xlsx&${qs}`, 'fleet-documents.xlsx'), 'نُزّل ملف Excel.')}>تصدير Excel</button>}
         </div></div>
       {act.banner}
       {m?.canEdit && <div className="tabs"><button className={tab === 'report' ? 'on' : ''} onClick={() => setTab('report')}>التقرير</button><button className={tab === 'settings' ? 'on' : ''} onClick={() => setTab('settings')}>الأنواع والتنبيهات</button></div>}

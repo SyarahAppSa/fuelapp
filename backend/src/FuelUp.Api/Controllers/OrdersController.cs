@@ -25,8 +25,9 @@ public class OrdersController(FuelUpDb db, ActorAccessor actor, OrderService svc
         if (status is { } s) query = query.Where(o => o.Status == s);
         if (type is { } t) query = query.Where(o => o.Type == t);
         if (priority is { } p) query = query.Where(o => o.Priority == p);
-        if (from is { } f) { var fs = new DateTimeOffset(f.ToDateTime(TimeOnly.MinValue), TimeSpan.FromHours(3)); query = query.Where(o => o.CreatedAt >= fs); }
-        if (to is { } t2) { var te = new DateTimeOffset(t2.ToDateTime(TimeOnly.MinValue), TimeSpan.FromHours(3)).AddDays(1); query = query.Where(o => o.CreatedAt < te); }
+        var (fs, te) = KsaPeriod.Bounds(from, to);   // UTC bounds of the KSA days (a +03:00 value made PostgreSQL refuse the query: 500)
+        if (fs != null) query = query.Where(o => o.CreatedAt >= fs);
+        if (te != null) query = query.Where(o => o.CreatedAt < te);
         if (late) { var now = DateTimeOffset.UtcNow; query = query.Where(o => OpenSet.Contains(o.Status) && o.RequestedTo != null && o.RequestedTo < now); }
         if (!string.IsNullOrWhiteSpace(q))
         {
@@ -103,6 +104,7 @@ public class OrdersController(FuelUpDb db, ActorAccessor actor, OrderService svc
                     t.QtyRequested, loaded = t.Loading?.Qty, delivered = OrderRules.Delivered(t), receipt = OrderRules.Receipt(t),
                     receiptNo = done.Count == 0 ? null : string.Join("، ", done.Select(d => d.ReceiptNo).Where(x => !string.IsNullOrEmpty(x))),
                     difference = OrderRules.Delivered(t) is { } dq && t.Loading is { } l ? dq - l.Qty : (decimal?)null, tolerance = tol.For(t.Loading?.Qty),
+                    differenceFlag = Reconciliation.Of(t, tol).DifferenceFlag,
                     t.CreatedAt, loadedAt = t.Loading?.At, deliveredAt = done.LastOrDefault()?.SubmittedAt, t.ApprovedAt,
                     fillReport = rep is null ? null : new { rep.Id, rep.No, status = rep.Status },
                 };
@@ -151,9 +153,11 @@ public class OrdersController(FuelUpDb db, ActorAccessor actor, OrderService svc
     }
 }
 
+internal record BoardTrip(Guid Id, string No, Guid? VehicleId, Guid DriverId, TripStatus Status, DateTimeOffset? Eta, TripPhaseInfo info);
+
 /// <summary>«لوحة التوزيع»: open orders with quantity left to dispatch, trucks and drivers with their readiness, in one call.</summary>
 [ApiController, Route("api/dispatch")]
-public class DispatchController(FuelUpDb db, ActorAccessor actor, TripService trips, DocumentService docs) : ControllerBase
+public class DispatchController(FuelUpDb db, ActorAccessor actor, TripService trips, DocumentService docs, ReadinessService readiness) : ControllerBase
 {
     [HttpGet]
     public async Task<IActionResult> Board()
@@ -176,14 +180,21 @@ public class DispatchController(FuelUpDb db, ActorAccessor actor, TripService tr
         var warn = await docs.WarnDaysAsync();
         var docRows = await db.Documents.Join(db.DocumentTypes.Where(t => t.IsActive), d => d.TypeId, t => t.Id, (d, t) => new { d.OwnerId, d.Expiry, t.Name, t.MandatoryForDispatch }).ToListAsync();
         var docState = docRows.Select(x => (x.OwnerId, x.Name, x.MandatoryForDispatch, st: DocRules.Status(x.Expiry, today, warn), x.Expiry)).ToLookup(x => x.OwnerId);
-        var running = await db.Trips.Where(t => t.Status != TripStatus.Cancelled && t.Status != TripStatus.Approved && t.Status != TripStatus.AwaitingApproval && t.Status != TripStatus.UnderReview)
-            .Select(t => new { t.Id, t.No, t.VehicleId, t.DriverId, t.Status }).ToListAsync();
+        // open trips by readiness phase: a running trip makes the truck / driver busy; a booking (حجز قادم) does not; stale ones are flagged to close
+        var limits = await readiness.LimitsAsync();
+        var now = DateTimeOffset.UtcNow;
+        var openTrips = (await db.Trips.Include(t => t.Loading).Include(t => t.Deliveries).Include(t => t.Handovers)
+                .Where(t => t.Status != TripStatus.Cancelled && t.Status != TripStatus.Approved && t.Status != TripStatus.AwaitingApproval && t.Status != TripStatus.UnderReview)
+                .OrderBy(t => t.CreatedAt).ToListAsync())
+            .Select(t => new BoardTrip(t.Id, t.No, t.VehicleId, t.DriverId, t.Status, t.Eta, TripPhases.Of(t, now, limits))).ToList();
+        static object Trips(IEnumerable<BoardTrip> list) => list.Select(t => new { t.Id, t.No, status = t.Status, statusLabel = TripWorkflow.Label(t.Status), phase = t.info.Phase, phaseLabel = t.info.Label, staleReason = t.info.StaleReason, eta = t.Eta }).ToList();
         var workshop = (await db.WorkOrders.Where(w => !w.Closed).Select(w => new { w.VehicleId, w.No }).ToListAsync()).ToLookup(w => w.VehicleId);
         var assigned = await db.VehicleAssignments.Where(x => x.To == null && x.DriverId != null).Select(x => new { x.VehicleId, x.DriverId }).ToListAsync();
         var drivers = await db.Drivers.OrderBy(d => d.Name).ToListAsync();
         var dname = drivers.ToDictionary(d => d.Id, d => d.Name);
         var vehicles = await db.Vehicles.OrderBy(v => v.Plate).ToListAsync();
         var present = (await db.Users.Where(u => u.DriverId != null && db.Attendance.Any(r => r.UserId == u.Id && (r.CheckOutAt == null || r.Day == today))).Select(u => u.DriverId!.Value).ToListAsync()).ToHashSet();
+        var onLeave = (await db.DriverLeaves.Where(x => x.CancelledAt == null && x.From <= today && x.To >= today).ToListAsync()).ToLookup(x => x.DriverId);
 
         object Docs(Guid owner) => docState[owner].Where(x => x.st is DocRules.Expired or DocRules.Soon)
             .Select(x => new { type = x.Name, mandatory = x.MandatoryForDispatch, status = x.st, label = DocRules.Label(x.st), expiry = x.Expiry }).ToList();
@@ -192,39 +203,55 @@ public class DispatchController(FuelUpDb db, ActorAccessor actor, TripService tr
 
         var trucks = vehicles.Select(v =>
         {
-            var trip = running.FirstOrDefault(t => t.VehicleId == v.Id);
+            var mine = openTrips.Where(t => t.VehicleId == v.Id).ToList();
+            var run = mine.FirstOrDefault(t => t.info.Phase == TripPhases.Running);
+            var upcoming = mine.Where(t => t.info.Phase == TripPhases.Upcoming).ToList();
+            var stale = mine.Where(t => t.info.Phase == TripPhases.Stale).ToList();
             var wo = workshop[v.Id].FirstOrDefault();
             var driverId = assigned.FirstOrDefault(x => x.VehicleId == v.Id)?.DriverId;
             var states = new List<string>();
+            if (v.Status != VehicleStatus.Active) states.Add(ReadinessRules.StatusLabel(v.Status));
             if (wo != null) states.Add("في الصيانة");
-            if (trip != null) states.Add("في رحلة");
+            if (run != null) states.Add("رحلة جارية");
             if (Expired(v.Id)) states.Add("وثيقة منتهية");
             else if (Soon(v.Id)) states.Add("وثيقة تقارب الانتهاء");
-            if (states.Count == 0) states.Add("متاحة");
+            if (upcoming.Count > 0) states.Add(TripPhases.Count(upcoming.Count, "حجز قادم", "حجزان قادمان", "حجوزات قادمة", "حجزًا قادمًا"));
+            if (stale.Count > 0) states.Add("رحلة قديمة تحتاج إغلاقًا");
+            if (v.Status == VehicleStatus.Active && wo == null && run == null && !Expired(v.Id)) states.Insert(0, "متاحة");
             return new
             {
                 v.Id, v.Plate, v.TrailerPlate, v.InternalNo, v.Capacity, driverId, driver = driverId is { } d ? dname.GetValueOrDefault(d) : null,
-                state = states[0], states, available = wo == null && trip == null && !Expired(v.Id), blocked = Expired(v.Id),
-                openTrip = trip?.No, workOrder = wo?.No, documents = Docs(v.Id),
+                state = states[0], states, available = v.Status == VehicleStatus.Active && wo == null && run == null && !Expired(v.Id),
+                blocked = Expired(v.Id) || v.Status != VehicleStatus.Active, status = v.Status, statusLabel = ReadinessRules.StatusLabel(v.Status), v.StatusReason,
+                openTrip = run?.No ?? mine.FirstOrDefault()?.No, runningTrip = run?.No, workOrder = wo?.No, documents = Docs(v.Id),
+                trips = Trips(mine), upcoming = upcoming.Count, stale = stale.Count,
             };
         });
         var people = drivers.Select(d =>
         {
-            var trip = running.FirstOrDefault(t => t.DriverId == d.Id);
+            var mine = openTrips.Where(t => t.DriverId == d.Id).ToList();
+            var run = mine.FirstOrDefault(t => t.info.Phase == TripPhases.Running);
+            var leave = onLeave[d.Id].FirstOrDefault();
             var vehicleId = assigned.FirstOrDefault(x => x.DriverId == d.Id)?.VehicleId;
             var states = new List<string>();
-            if (trip != null) states.Add("في رحلة");
+            if (leave != null) states.Add(leave.Kind);
+            if (run != null) states.Add("رحلة جارية");
             if (Expired(d.Id)) states.Add("وثيقة منتهية");
             if (present.Contains(d.Id)) states.Add("حاضر اليوم");
-            if (trip == null && !Expired(d.Id)) states.Insert(0, "متاح");
+            var upcoming = mine.Count(t => t.info.Phase == TripPhases.Upcoming);
+            if (upcoming > 0) states.Add(TripPhases.Count(upcoming, "حجز قادم", "حجزان قادمان", "حجوزات قادمة", "حجزًا قادمًا"));
+            if (mine.Any(t => t.info.Phase == TripPhases.Stale)) states.Add("رحلة قديمة تحتاج إغلاقًا");
+            var available = run == null && leave == null && !Expired(d.Id);
+            if (available) states.Insert(0, "متاح");
             return new
             {
                 d.Id, d.Name, d.EmpNo, d.Phone, vehicleId, plate = vehicleId is { } vid ? vehicles.FirstOrDefault(v => v.Id == vid)?.Plate : null,
-                state = states[0], states, available = trip == null && !Expired(d.Id), present = present.Contains(d.Id), blocked = Expired(d.Id),
-                openTrip = trip?.No, documents = Docs(d.Id),
+                state = states[0], states, available, present = present.Contains(d.Id), blocked = Expired(d.Id) || leave != null,
+                onLeave = leave == null ? null : new { leave.Kind, leave.From, leave.To },
+                openTrip = run?.No ?? mine.FirstOrDefault()?.No, runningTrip = run?.No, documents = Docs(d.Id), trips = Trips(mine),
             };
         });
         var stations = await db.Stations.OrderBy(s => s.Name).Select(s => new { s.Id, s.Name, s.Type }).ToListAsync();
-        return Ok(new { orders, trucks, drivers = people, stations, canDispatch = a.Can(Section.Ops, PermissionLevel.Edit) });
+        return Ok(new { orders, trucks, drivers = people, stations, limits, canDispatch = a.Can(Section.Ops, PermissionLevel.Edit) });
     }
 }

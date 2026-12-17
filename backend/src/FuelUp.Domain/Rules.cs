@@ -40,23 +40,37 @@ public record Tolerance(decimal Absolute, decimal Percent)
 
 public record Reconciliation(
     decimal? Loaded, decimal? LoadMeterQty, decimal? Delivered, decimal? Receipt, decimal Returned, decimal LeftInTank,
-    decimal? Unsettled, decimal? MeterVsReceipt, decimal Tolerance)
+    decimal? Unsettled, decimal? MeterVsReceipt, decimal Tolerance, bool Final = false)
 {
-    /// <summary>Unsettled = loaded − delivered by meter − documented remaining or returned.</summary>
+    /// <summary>
+    /// Unsettled = loaded − delivered − documented remaining or returned. Delivered is by the unloading meter when the truck has one,
+    /// otherwise by the customer's receipt (the same rule as the customer order, so the trip, the order, the reports and the dashboard agree).
+    /// </summary>
     public static Reconciliation Of(Trip t, Tolerance tol)
     {
         var loaded = t.Loading?.Qty;
         var loadMeter = t.Loading is { MeterStart: { } s, MeterEnd: { } e } ? e - s : (decimal?)null;
         var done = t.Deliveries.Where(d => d.SubmittedAt != null).OrderBy(d => d.Seq).ToList();
-        decimal? delivered = done.Count == 0 ? null : done.Sum(d => d.MeterQty ?? 0);
+        var metered = done.Any(d => d.MeterQty != null);
         decimal? receipt = done.Count == 0 ? null : done.Sum(d => d.Received ?? 0);
+        decimal? delivered = done.Count == 0 ? null : metered ? done.Sum(d => d.MeterQty ?? 0) : receipt;
         var returned = done.Sum(d => d.Returned);
         var last = done.LastOrDefault();
         var left = last is { HasMoreStops: false } ? last.LeftInTank : 0;
         decimal? unsettled = loaded is null || done.Count == 0 ? null : loaded - (delivered ?? 0) - returned - left;
-        decimal? meterVsReceipt = done.Count == 0 ? null : delivered - receipt;
-        return new(loaded, loadMeter, delivered, receipt, returned, left, unsettled, meterVsReceipt, tol.For(loaded));
+        decimal? meterVsReceipt = done.Count == 0 || !metered ? null : delivered - receipt;
+        return new(loaded, loadMeter, delivered, receipt, returned, left, unsettled, meterVsReceipt, tol.For(loaded), last is { HasMoreStops: false });
     }
+
+    /// <summary>«فرق الكمية» shown on every screen: delivered − loaded (negative = the customer got less than was loaded).</summary>
+    public decimal? Difference => Loaded is { } l && Delivered is { } d ? d - l : null;
+
+    /// <summary>
+    /// The one difference flag used by the trip, the order hub, the order totals and the fill-operations report: the delivered quantity
+    /// differs from the loaded one, the unsettled quantity, or the meter differs from the receipt, by more than the tolerance.
+    /// Only once unloading is finished (<see cref="Final"/>): between two stops of the same trip the truck is not short, it is on its way.
+    /// </summary>
+    public bool DifferenceFlag => Final && (Exceeds(Difference) || Exceeds(Unsettled) || Exceeds(MeterVsReceipt));
 
     public bool Exceeds(decimal? v) => v is { } x && Math.Abs(x) > Tolerance;
 }
@@ -86,6 +100,18 @@ public static class TripWorkflow
 
     public static bool IsOpen(TripStatus s) => s is not (TripStatus.Approved or TripStatus.Cancelled);
 
+    /// <summary>
+    /// «إغلاق رحلة قديمة» for a trip that cannot simply be cancelled (fuel was loaded, or a fill report documents it): it goes to
+    /// «تحت المراجعة» with the written reason, so a supervisor closes it with a decision. Only for open trips not already awaiting a decision.
+    /// </summary>
+    public static void ForceReview(Trip t, string reason)
+    {
+        if (!IsOpen(t.Status) || t.Status is TripStatus.AwaitingApproval or TripStatus.UnderReview)
+            throw new DomainException($"لا يمكن تحويل رحلة «{Label(t.Status)}» إلى المراجعة.");
+        t.Status = TripStatus.UnderReview;
+        t.ReviewReason = string.IsNullOrEmpty(t.ReviewReason) ? reason : $"{t.ReviewReason}، {reason}";
+    }
+
     /// <summary>After a delivery: more stops → back on the road; clean match → awaiting supervisor; otherwise review.</summary>
     public static (TripStatus Status, string Reason) Finalize(Trip t, Tolerance tol, bool baselinePending)
     {
@@ -94,6 +120,7 @@ public static class TripWorkflow
         var c = Reconciliation.Of(t, tol);
         var problems = new List<string>();
         if (c.Exceeds(c.Unsettled)) problems.Add($"فرق غير مسوّى {Signed(c.Unsettled)} لتر");
+        else if (c.Exceeds(c.Difference)) problems.Add($"تفريغ جزئي: المسلّم {Signed(c.Difference)} لتر عن المحمّل (متبقٍ في الصهريج {c.LeftInTank.ToString("#,0.##", CultureInfo.InvariantCulture)}، مرتجع {c.Returned.ToString("#,0.##", CultureInfo.InvariantCulture)})");
         if (c.Exceeds(c.MeterVsReceipt)) problems.Add($"فرق العداد عن سند الاستلام {Signed(c.MeterVsReceipt)} لتر");
         if (c.LoadMeterQty is { } lm && c.Loaded is { } ld && Math.Abs(lm - ld) > c.Tolerance) problems.Add($"فرق عداد التعبئة عن سند التعبئة {Signed(lm - ld)} لتر");
         if (t.Deliveries.Any(d => d.SealsBroken)) problems.Add("أختام مختلفة عند الوصول");
@@ -103,7 +130,7 @@ public static class TripWorkflow
         if (t.MeterId is null) problems.Add("المركبة بدون عداد مسجل");
         return problems.Count > 0
             ? (TripStatus.UnderReview, string.Join("، ", problems))
-            : (TripStatus.AwaitingApproval, $"المطابقة سليمة: الفرق {Signed(c.Unsettled)} لتر ضمن الحد");
+            : (TripStatus.AwaitingApproval, $"المطابقة سليمة: فرق المسلّم عن المحمّل {Signed(c.Difference)} لتر ضمن الحد");
     }
 
     public static string Signed(decimal? v) => v is not { } x ? "—" : (x > 0 ? "+" : "") + x.ToString("#,0.##", CultureInfo.InvariantCulture);

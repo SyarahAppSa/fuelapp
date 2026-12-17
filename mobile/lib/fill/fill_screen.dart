@@ -337,9 +337,17 @@ class _FillReportScreenState extends State<FillReportScreen> {
         if (_outcome != 'Full' && c('outcomeReason').text.trim().isEmpty) return _outcome == 'Partial' ? 'اكتب سبب التفريغ الجزئي' : 'اكتب سبب تعذّر التفريغ';
         if (!failed && parseNum(c('meterAfter').text) == null) return 'أدخل قراءة العداد بعد التفريغ';
         if (_tankState == null) return 'حدّد حالة الصهريج بعد التفريغ';
+        if (!failed && !_tripDelivered && c('receiptNo').text.trim().isEmpty) return 'أدخل رقم سند الاستلام';
+        if (!failed && !_tripDelivered && parseNum(c('received').text) == null) return 'أدخل الكمية حسب سند الاستلام';
     }
     return null;
   }
+
+  /// The trip this report drives, as the server has it («التقرير يحرّك الرحلة»).
+  Map<String, dynamic>? get _trip => (r.server?['trip'] as Map?)?.cast<String, dynamic>();
+
+  /// The delivery is already recorded in the trip (by this report or by the older trip screens): the receipt is not asked again.
+  bool get _tripDelivered => const ['AwaitingApproval', 'UnderReview', 'Approved'].contains(_trip?['status']) || _trip?['receiptNo'] != null;
 
   bool _serverHas(String kind) => ((r.server?['photos'] as List?) ?? []).any((p) => p['kind'] == kind && p['id'] != null);
 
@@ -359,6 +367,10 @@ class _FillReportScreenState extends State<FillReportScreen> {
         body['tankState'] = _tankState;
         if (parseNum(c('meterAfter').text) case final v?) body['meterAfter'] = v;
         if (_outcome != 'Full') body['outcomeReason'] = c('outcomeReason').text.trim();
+        // the customer's receipt: with the meter readings it records the delivery in the trip (no need to enter it again in «الطلب الجاري»)
+        if (_outcome != 'Failed' && c('receiptNo').text.trim().isNotEmpty) body['receiptNo'] = c('receiptNo').text.trim();
+        final received = parseNum(c('received').text);
+        if (_outcome != 'Failed' && received != null) body['received'] = received;
     }
     setState(() { _busy = true; _localError = null; });
     await ob.confirmStage(widget.tripId, stage, body);
@@ -569,6 +581,10 @@ class _FillReportScreenState extends State<FillReportScreen> {
       ],
       if (stage == 'post-unload') ...[
         if (!failed) _field('meterAfter', 'قراءة العداد بعد التفريغ'),
+        if (!failed) ...[
+          _field('receiptNo', 'رقم سند الاستلام', number: false, help: _tripDelivered ? 'التسليم مسجّل في الرحلة.' : 'السند الموقّع من العميل؛ يسجّل التسليم في الطلب.'),
+          _field('received', 'الكمية حسب سند الاستلام (لتر)'),
+        ],
         DropdownButtonFormField<String>(
           initialValue: _tankState,
           decoration: const InputDecoration(labelText: 'حالة الصهريج بعد التفريغ'),
@@ -636,6 +652,8 @@ class _FillReportScreenState extends State<FillReportScreen> {
             kv('الفرق عن المحمّل', diff == null ? '—' : '${diff > 0 ? '+' : ''}${fmt(diff)} لتر', color: diff != null && diff.abs() > (q['allowed'] as num? ?? 0) && q['allowed'] != null ? Brand.crit : null),
             kv('نتيجة التفريغ', {'Full': 'كامل', 'Partial': 'جزئي', 'Failed': 'تعذّر'}[_outcome]!),
             kv('حالة الصهريج', _tankState ?? '—'),
+            if (_outcome != 'Failed') kv('سند الاستلام', '${c('receiptNo').text.trim().isEmpty ? '—' : c('receiptNo').text.trim()} · ${fmt(parseNum(c('received').text))} لتر'),
+            if (_trip != null) kv('حالة الرحلة', '${_trip!['statusLabel'] ?? ''}'),
           ]),
         ),
       ),

@@ -43,7 +43,12 @@ public class LoadingDocsController(FuelUpDb db, ActorAccessor actor) : Controlle
         };
         var wanted = LoadingDocRules.Normalize(status);
         var rows = wanted == "" ? all : all.Where(r => r.Status == wanted).ToList();
-        if (format == "xlsx") { a.Require(Section.Export, PermissionLevel.Edit); return Excel(rows); }
+        if (format == "xlsx")
+        {
+            a.Require(Section.Export, PermissionLevel.Edit);
+            return Excel(rows, [("من تاريخ", from?.ToString("yyyy-MM-dd") ?? ""), ("إلى تاريخ", to?.ToString("yyyy-MM-dd") ?? ""), ("بحث", q ?? ""),
+                ("مصدر التحميل", source ?? ""), ("حالة التوثيق", wanted)]);
+        }
         page = Math.Max(page, 1);
         return Ok(new { totals, total = rows.Count, page, size = PageSize, items = rows.Skip((page - 1) * PageSize).Take(PageSize) });
     }
@@ -130,6 +135,7 @@ public class LoadingDocsController(FuelUpDb db, ActorAccessor actor) : Controlle
         var stationIds = trips.Values.Select(t => t.StationId).Distinct().ToList();
         var stations = await db.Stations.Where(s => stationIds.Contains(s.Id)).ToDictionaryAsync(s => s.Id);
         var now = DateTimeOffset.UtcNow;
+        var tol = await TripService.ToleranceOf(db);
 
         var rows = new List<Row>();
         foreach (var r in reports)
@@ -155,7 +161,7 @@ public class LoadingDocsController(FuelUpDb db, ActorAccessor actor) : Controlle
                 .ToList();
             var loadedQty = r.LoadedQty ?? t?.Loading?.Qty;
             var (status, reasons, missing) = LoadingDocRules.Evaluate(facts, open[r.Id].OrderBy(x => x.RequestedAt).Select(x => new LoadingDocRules.OpenRetake(FillReportsController.SlotLabel(x.Kind), x.Note)).ToList(),
-                loadedQty, r.PostFillAt != null, now);
+                loadedQty, r.PostFillAt != null, now, t?.Loading?.Qty, tol.For(t?.Loading?.Qty));
             if (status == LoadingDocRules.NotStarted && !includeNotStarted) continue;
 
             // the driver's number first; otherwise the loading record of the trip; otherwise the loading-order reference
@@ -172,13 +178,13 @@ public class LoadingDocsController(FuelUpDb db, ActorAccessor actor) : Controlle
         return rows.OrderByDescending(x => x.FirstPhotoAt).ToList();   // newest first
     }
 
-    private FileContentResult Excel(List<Row> rows)
+    private FileContentResult Excel(List<Row> rows, IEnumerable<(string, string)> filters)
     {
         using var wb = new XLWorkbook();
         var ws = wb.AddWorksheet("توثيق التعبئة");
         ws.RightToLeft = true;
         string[] head = ["تاريخ ووقت أول صورة (السعودية)", "رقم الطلب", "رقم الرحلة", "رقم التقرير", "السائق", "اللوحة", "مصدر التحميل", "المنشأة / الفرع", "المنتج",
-            "الكمية المطلوبة (لتر)", "الكمية المحمّلة (لتر)", "رقم سند التحميل / الفاتورة", "صورة قبل التعبئة: وقت الالتقاط", "صورة قبل التعبئة: الموقع",
+            "الكمية المطلوبة (لتر)", "الكمية المحمّلة عند موقع التعبئة (لتر)", "رقم سند التحميل / الفاتورة", "صورة قبل التعبئة: وقت الالتقاط", "صورة قبل التعبئة: الموقع",
             "صورة بعد التعبئة: وقت الالتقاط", "صورة بعد التعبئة: الموقع", "صورة قبل التفريغ: وقت الالتقاط", "صورة قبل التفريغ: الموقع",
             "صورة بعد التفريغ: وقت الالتقاط", "صورة بعد التفريغ: الموقع", "صورة السند", "حالة التوثيق", "الصور المطلوبة", "الأسباب"];
         for (var i = 0; i < head.Length; i++) ws.Cell(1, i + 1).Value = head[i];
@@ -200,6 +206,12 @@ public class LoadingDocsController(FuelUpDb db, ActorAccessor actor) : Controlle
         }
         ws.Row(1).Style.Font.Bold = true; ws.Row(1).Style.Fill.BackgroundColor = XLColor.FromHtml("#EBECFC");
         ws.Columns().AdjustToContents(); ws.SheetView.FreezeRows(1);
+        ReportGlossary.AddNotesSheet(wb, "توثيق التعبئة", filters, rows.Count,
+        [
+            ("الكمية المطلوبة (لتر)", rows.Sum(x => x.QtyRequested)), ("الكمية المحمّلة عند موقع التعبئة (لتر)", rows.Sum(x => x.LoadedQty ?? 0)),
+            ("مكتملة", rows.Count(x => x.Status == LoadingDocRules.Complete)), ("غير مكتملة", rows.Count(x => x.Status == LoadingDocRules.Incomplete)),
+            ("تحتاج مراجعة", rows.Count(x => x.Status == LoadingDocRules.NeedsReview)),
+        ], "تاريخ ووقت أول صورة تعبئة");
         using var ms = new MemoryStream(); wb.SaveAs(ms);
         return File(ms.ToArray(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"loading-docs-{DateTime.UtcNow:yyyyMMdd}.xlsx");
     }

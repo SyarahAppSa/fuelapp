@@ -195,6 +195,7 @@ function VersionThumb({ v, label, onZoom }: { v: Version; label: string; onZoom:
 
 function LoadingRecord({ id }: { id: string }) {
   const nav = useNavigate()
+  const { data: me } = useMe()
   const q = useQuery({ queryKey: ['loading-doc', id], queryFn: () => api<DetailResp>(`/api/fill-reports/${id}/loading`) })
   const [zoom, setZoom] = useState<{ url: string; label: string; id: string } | null>(null)
   const act = useAction()
@@ -222,7 +223,7 @@ function LoadingRecord({ id }: { id: string }) {
 
       <section className="hero" style={{ marginTop: 14 }}>
         <div>
-          <div>طلب العميل {r.orderNo && r.orderId ? <Link to={`/orders/${r.orderId}`} className="num" style={{ color: '#fff', fontWeight: 800 }}>{r.orderNo}</Link> : '—'} · الرحلة <span className="num">{r.tripNo}</span></div>
+          <div>طلب العميل {r.orderNo && r.orderId ? (can(me, 'Ops') ? <Link to={`/orders/${r.orderId}`} className="num" style={{ color: '#fff', fontWeight: 800 }}>{r.orderNo}</Link> : <span className="num">{r.orderNo}</span>) : '—'} · الرحلة <span className="num">{r.tripNo}</span></div>
           <div className="big" style={{ fontSize: 26 }}>{r.plate}{r.trailerPlate && <small> · مقطورة {r.trailerPlate}</small>}</div>
           <div>السائق {r.driverName}</div>
           <div>{d.report.customerName} — {d.report.deliverySite}</div>

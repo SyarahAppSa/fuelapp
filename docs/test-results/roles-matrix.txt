@@ -1,0 +1,301 @@
+PASS admin creates rev.6b6x4 (Custom)
+PASS admin creates store.6b6x4 (Storekeeper)
+PASS admin creates view.6b6x4 (Viewer)
+PASS admin signed in as admin (Admin)
+PASS ops signed in as supervisor (OpsSupervisor)
+PASS reviewer signed in as rev.6b6x4 (Custom)
+PASS driver signed in as driver1 (Driver)
+PASS storekeeper signed in as store.6b6x4 (Storekeeper)
+PASS viewer signed in as view.6b6x4 (Viewer)
+INFO customer portal: none (no customer role, no customer login, no customer endpoints) → gap
+PASS sample data of company A found (trips, orders, fill reports, parts, work orders, transfers, documents, attendance, photos)
+PASS driver1's truck meter and another truck's meter found
+PASS all 171 endpoints of the controllers are in the matrix
+
+PERMISSION MATRIX (expected/actual: ✓ allowed, · refused, ✗ mismatch; status code in brackets when it differs)
+kind   endpoint                                                        admin        ops          reviewer     driver       storekeeper  viewer       
+self   GET /api/me                                                     ✓            ✓            ✓            ✓            ✓            ✓            
+self   GET /api/me/security                                            ✓            ✓            ✓            ✓            ✓            ✓            
+self   GET /api/me/sessions                                            ✓            ✓            ✓            ✓            ✓            ✓            
+self   POST /api/me/sessions/{id}/revoke                               ✓            ✓            ✓            ✓            ✓            ✓            
+self   GET /api/notifications                                          ✓            ✓            ✓            ✓            ✓            ✓            
+self   GET /api/attendance/me                                          ✓            ✓            ✓            ✓            ✓            ✓            
+self   GET /api/custody/my                                             ✓            ✓            ✓            ✓            ✓            ✓            
+view   GET /api/attendance                                             ✓            ✓            ·            ·            ·            ✓            
+export GET /api/attendance (xlsx)                                      ✓            ✓            ·            ·            ·            ✓            
+edit   PUT /api/attendance/{id}                                        ✓            ·            ·            ·            ·            ·            
+view   GET /api/master/stations                                        ✓            ✓            ·            ·            ·            ✓            
+view   GET /api/master/vehicles                                        ✓            ✓            ·            ·            ·            ✓            
+view   GET /api/master/drivers                                         ✓            ✓            ·            ·            ·            ✓            
+view   GET /api/master/customers                                       ✓            ✓            ·            ·            ·            ✓            
+view   GET /api/master/meters                                          ✓            ✓            ·            ·            ·            ✓            
+edit   POST /api/master/stations                                       ✓            ·            ·            ·            ·            ·            
+edit   PUT /api/master/vehicles/{id}                                   ✓            ·            ·            ·            ·            ·            
+view   GET /api/assignments/vehicles                                   ✓            ✓            ·            ·            ·            ✓            
+view   GET /api/assignments/customers                                  ✓            ✓            ·            ·            ·            ✓            
+view   GET /api/assignments/who-at                                     ✓            ✓            ·            ·            ·            ✓            
+edit   POST /api/assignments/vehicles/{id}                             ✓            ✓            ·            ·            ·            ·            
+edit   POST /api/assignments/customers/{id}                            ✓            ✓            ·            ·            ·            ·            
+view   GET /api/meters/{id}/ledger                                     ✓            ✓            ·            ✓            ·            ✓            
+view   GET /api/meters/{id}/ledger                                     ✓            ✓            ·            ·            ·            ✓            
+edit   POST /api/meters/{id}/baseline                                  ✓            ✓            ·            ·            ·            ·            
+edit   POST /api/meters/{id}/baseline                                  ✓            ✓            ·            ✓            ·            ·            
+edit   POST /api/meters/{id}/approve-baseline                          ✓            ✓            ·            ·            ·            ·            
+edit   POST /api/meters/{id}/reset                                     ✓            ✓            ·            ·            ·            ·            
+view   GET /api/trips                                                  ✓            ✓            ·            ✓            ·            ✓            
+view   GET /api/trips/{id}                                             ✓            ✓            ·            ·            ·            ✓            
+view   GET /api/trips/{id}                                             ✓            ✓            ·            ✓            ·            ✓            
+edit   POST /api/trips                                                 ✓            ✓            ·            ·            ·            ·            
+edit   POST /api/trips/{id}/depart                                     ✓            ·            ·            ·            ·            ·            
+edit   POST /api/trips/{id}/unload                                     ✓            ·            ·            ·            ·            ·            
+edit   POST /api/trips/{id}/load                                       ✓            ·            ·            ·            ·            ·            
+edit   POST /api/trips/{id}/arrive                                     ✓            ·            ·            ·            ·            ·            
+edit   POST /api/trips/{id}/deliver                                    ✓            ·            ·            ·            ·            ·            
+edit   POST /api/trips/{id}/approve                                    ✓            ✓            ·            ·            ·            ·            
+edit   POST /api/trips/{id}/resolve                                    ✓            ✓            ·            ·            ·            ·            
+edit   POST /api/trips/{id}/cancel                                     ✓            ✓            ·            ·            ·            ·            
+edit   POST /api/trips/{id}/handover                                   ✓            ✓            ·            ·            ·            ·            
+edit   POST /api/trips/{id}/handover/ack                               ·            ·            ·            ·            ·            ·            
+edit   POST /api/trips/{id}/corrections                                ✓            ✓            ·            ·            ·            ·            
+edit   POST /api/trips/{id}/corrections/{id}/decide                    ✓            ✓            ·            ·            ·            ·            
+edit   POST /api/trips/{id}/close-stale                                ✓            ✓            ·            ·            ·            ·            
+view   GET /api/readiness/check                                        ✓            ✓            ·            ·            ·            ✓            
+view   GET /api/readiness/limits                                       ✓            ✓            ·            ·            ✓            ✓            
+edit   PUT /api/readiness/limits                                       ✓            ·            ·            ·            ·            ·            
+view   GET /api/readiness/vehicles/{id}                                ✓            ✓            ·            ·            ✓            ✓            
+edit   POST /api/readiness/vehicles/{id}/status                        ✓            ✓            ·            ·            ·            ·            
+view   GET /api/readiness/leaves                                       ✓            ✓            ·            ·            ✓            ✓            
+edit   POST /api/readiness/leaves                                      ✓            ✓            ·            ·            ·            ·            
+edit   POST /api/readiness/leaves/{id}/cancel                          ✓            ✓            ·            ·            ·            ·            
+view   GET /api/reports/fill-operations                                ✓            ✓            ·            ·            ·            ✓            
+export GET /api/reports/fill-operations (xlsx)                         ✓            ✓            ·            ·            ·            ✓            
+view   GET /api/dashboard/summary                                      ✓            ✓            ·            ·            ·            ✓            
+view   GET /api/orders                                                 ✓            ✓            ·            ·            ·            ✓            
+view   GET /api/orders/{id}                                            ✓            ✓            ·            ·            ·            ✓            
+view   GET /api/orders/{id}/linkable                                   ✓            ✓            ·            ·            ·            ✓            
+view   GET /api/dispatch                                               ✓            ✓            ·            ·            ·            ✓            
+edit   POST /api/orders                                                ✓            ✓            ·            ·            ·            ·            
+edit   PUT /api/orders/{id}                                            ✓            ✓            ·            ·            ·            ·            
+edit   POST /api/orders/{id}/trips                                     ✓            ✓            ·            ·            ·            ·            
+edit   POST /api/orders/{id}/close                                     ✓            ✓            ·            ·            ·            ·            
+edit   POST /api/orders/{id}/cancel                                    ✓            ✓            ·            ·            ·            ·            
+edit   POST /api/orders/{id}/link-trip                                 ✓            ✓            ·            ·            ·            ·            
+view   GET /api/fill-reports/mine                                      ·            ·            ·            ✓            ·            ·            
+edit   POST /api/fill-reports/start                                    ✓            ✓            ✓            ·            ·            ·            
+view   GET /api/fill-reports                                           ✓            ✓            ✓            ·            ·            ✓            
+view   GET /api/fill-reports/{id}                                      ✓            ✓            ✓            ·            ·            ✓            
+edit   POST /api/fill-reports/{id}/approve                             ✓            ✓            ✓            ·            ·            ·            
+edit   POST /api/fill-reports/{id}/return                              ✓            ✓            ✓            ·            ·            ·            
+edit   PUT /api/fill-reports/{id}/fields                               ✓            ✓            ✓            ·            ·            ·            
+edit   POST /api/fill-reports/{id}/retakes                             ✓            ✓            ✓            ·            ·            ·            
+edit   POST /api/fill-reports/{id}/stages/pre-fill                     ·            ·            ·            ·            ·            ·            
+edit   POST /api/fill-reports/{id}/submit                              ·            ·            ·            ·            ·            ·            
+edit   POST /api/fill-reports/{id}/photos                              ·            ·            ·            ·            ·            ·            
+view   GET /api/fill-reports/loading                                   ✓            ✓            ✓            ·            ·            ✓            
+export GET /api/fill-reports/loading (xlsx)                            ✓            ✓            ·            ·            ·            ✓            
+view   GET /api/fill-reports/{id}/loading                              ✓            ✓            ✓            ·            ·            ✓            
+view   GET /api/attachments/by-owner/{id}                              ✓            ✓            ·            ·            ·            ✓            
+view   GET /api/attachments/{id}                                       ✓            ✓            ✓            ·            ·            ✓            
+view   GET /api/attachments/by-owner/{id}                              ✓            ✓            ✓            ·            ·            ✓            
+view   GET /api/attachments/by-owner/{id}                              ✓            ✓            ·            ·            ✓            ✓            
+view   GET /api/attachments/by-owner/{id}                              ✓            ✓            ·            ·            ✓            ✓            
+view   GET /api/attachments/by-owner/{id}                              ✓            ✓            ·            ·            ·            ✓            
+edit   POST /api/attachments                                           ✓            ·            ·            ·            ✓            ·            
+self   POST /api/notifications/read-all                                ✓            ✓            ✓            ✓            ✓            ✓            
+view   GET /api/custody/meta                                           ✓            ✓            ·            ✓            ✓            ✓            
+view   GET /api/custody/warehouses                                     ✓            ✓            ·            ·            ✓            ✓            
+view   GET /api/custody/employees                                      ✓            ✓            ·            ·            ✓            ✓            
+view   GET /api/custody/holders                                        ✓            ✓            ·            ·            ✓            ✓            
+view   GET /api/custody/catalog                                        ✓            ✓            ·            ·            ✓            ✓            
+view   GET /api/custody/parts                                          ✓            ✓            ·            ·            ✓            ✓            
+view   GET /api/custody/transfers                                      ✓            ✓            ·            ·            ✓            ✓            
+view   GET /api/custody/stock                                          ✓            ✓            ·            ·            ✓            ✓            
+view   GET /api/custody/counts                                         ✓            ✓            ·            ·            ✓            ✓            
+view   GET /api/custody/meters                                         ✓            ✓            ·            ·            ✓            ✓            
+view   GET /api/custody/reports                                        ✓            ✓            ·            ·            ✓            ✓            
+view   GET /api/custody/reports/custody                                ✓            ✓            ·            ·            ✓            ✓            
+view   GET /api/custody/reports/issues                                 ✓            ✓            ·            ·            ✓            ✓            
+view   GET /api/custody/parts/{id}                                     ✓            ✓            ·            ·            ✓            ✓            
+view   GET /api/custody/reports/costs                                  ✓            ✓            ·            ·            ✓            ✓            
+export GET /api/custody/reports/custody (xlsx)                         ✓            ✓            ·            ·            ✓            ✓            
+view   GET /api/custody/workorders                                     ✓            ✓            ·            ·            ✓            ✓            
+view   GET /api/custody/workorders/{id}                                ✓            ✓            ·            ·            ✓            ✓            
+view   GET /api/custody/search                                         ✓            ✓            ·            ·            ✓            ✓            
+view   GET /api/custody/vehicles                                       ✓            ✓            ·            ·            ✓            ✓            
+view   GET /api/custody/vehicles/{id}                                  ✓            ✓            ·            ·            ✓            ✓            
+edit   POST /api/custody/warehouses                                    ✓            ·            ·            ·            ✓            ·            
+edit   PUT /api/custody/warehouses/{id}                                ✓            ·            ·            ·            ✓            ·            
+edit   POST /api/custody/employees                                     ✓            ·            ·            ·            ✓            ·            
+edit   PUT /api/custody/employees/{id}                                 ✓            ·            ·            ·            ✓            ·            
+edit   POST /api/custody/catalog                                       ✓            ·            ·            ·            ✓            ·            
+edit   PUT /api/custody/catalog/{id}                                   ✓            ·            ·            ·            ✓            ·            
+edit   POST /api/custody/parts                                         ✓            ·            ·            ·            ✓            ·            
+edit   PUT /api/custody/parts/{id}                                     ✓            ·            ·            ·            ✓            ·            
+edit   POST /api/custody/parts/{id}/issue                              ✓            ·            ·            ·            ✓            ·            
+edit   POST /api/custody/parts/{id}/transfer                           ✓            ·            ·            ·            ✓            ·            
+edit   POST /api/custody/parts/{id}/install                            ✓            ·            ·            ·            ✓            ·            
+edit   POST /api/custody/parts/{id}/remove                             ✓            ·            ·            ·            ✓            ·            
+edit   POST /api/custody/replace                                       ✓            ·            ·            ·            ✓            ·            
+edit   POST /api/custody/parts/{id}/repair-send                        ✓            ·            ·            ·            ✓            ·            
+edit   POST /api/custody/parts/{id}/repair-return                      ✓            ·            ·            ·            ✓            ·            
+edit   POST /api/custody/parts/{id}/damaged                            ✓            ·            ·            ·            ✓            ·            
+edit   POST /api/custody/parts/{id}/lost                               ✓            ·            ·            ·            ✓            ·            
+edit   POST /api/custody/parts/{id}/review                             ✓            ·            ·            ·            ✓            ·            
+edit   POST /api/custody/parts/{id}/scrap                              ✓            ·            ·            ·            ✓            ·            
+edit   POST /api/custody/parts/{id}/claim                              ✓            ·            ·            ·            ✓            ·            
+edit   POST /api/custody/parts/{id}/claim-result                       ✓            ·            ·            ·            ✓            ·            
+edit   POST /api/custody/parts/{id}/return                             ✓            ·            ·            ·            ✓            ·            
+edit   POST /api/custody/parts/{id}/inspect                            ✓            ·            ·            ·            ✓            ·            
+edit   POST /api/custody/parts/{id}/correct                            ✓            ·            ·            ·            ✓            ·            
+edit   POST /api/custody/clearance                                     ✓            ·            ·            ·            ✓            ·            
+edit   POST /api/custody/stock/receive                                 ✓            ·            ·            ·            ✓            ·            
+edit   POST /api/custody/stock/issue                                   ✓            ·            ·            ·            ✓            ·            
+edit   POST /api/custody/stock/return                                  ✓            ·            ·            ·            ✓            ·            
+edit   POST /api/custody/stock/consume                                 ✓            ·            ·            ·            ✓            ·            
+edit   POST /api/custody/stock/adjust                                  ✓            ·            ·            ·            ✓            ·            
+edit   POST /api/custody/stock/move                                    ✓            ·            ·            ·            ✓            ·            
+edit   POST /api/custody/holders/transfer                              ✓            ·            ·            ·            ✓            ·            
+edit   POST /api/custody/counts                                        ✓            ·            ·            ·            ✓            ·            
+edit   POST /api/custody/transfers/{id}/accept                         ✓            ·            ·            ·            ✓            ·            
+edit   POST /api/custody/transfers/{id}/reject                         ✓            ·            ·            ·            ✓            ·            
+edit   POST /api/custody/workorders                                    ✓            ✓            ·            ·            ✓            ·            
+edit   PUT /api/custody/workorders/{id}                                ✓            ✓            ·            ·            ✓            ·            
+edit   POST /api/custody/workorders/{id}/close                         ✓            ✓            ·            ·            ✓            ·            
+view   GET /api/documents/meta                                         ✓            ✓            ·            ·            ✓            ✓            
+view   GET /api/documents                                              ✓            ✓            ·            ·            ✓            ✓            
+view   GET /api/documents/expiring                                     ✓            ✓            ·            ·            ✓            ✓            
+view   GET /api/documents/{id}                                         ✓            ✓            ·            ·            ✓            ✓            
+export GET /api/documents (xlsx)                                       ✓            ✓            ·            ·            ✓            ✓            
+edit   POST /api/documents                                             ✓            ✓            ·            ·            ·            ·            
+edit   POST /api/documents/{id}/renew                                  ✓            ✓            ·            ·            ·            ·            
+edit   PUT /api/documents/{id}                                         ✓            ✓            ·            ·            ·            ·            
+edit   POST /api/documents/types                                       ✓            ✓            ·            ·            ·            ·            
+edit   PUT /api/documents/types/{id}                                   ✓            ✓            ·            ·            ·            ·            
+edit   PUT /api/documents/settings                                     ✓            ✓            ·            ·            ·            ·            
+edit   POST /api/documents/run-alerts                                  ✓            ·            ·            ·            ·            ·            
+view   GET /api/users                                                  ✓            ·            ·            ·            ·            ✓            
+view   GET /api/security/events                                        ✓            ·            ·            ·            ·            ✓            
+edit   POST /api/users                                                 ✓            ·            ·            ·            ·            ·            
+edit   POST /api/users/{id}/disable                                    ✓            ·            ·            ·            ·            ·            
+edit   POST /api/users/{id}/enable                                     ✓            ·            ·            ·            ·            ·            
+edit   POST /api/users/{id}/revoke-sessions                            ✓            ·            ·            ·            ·            ·            
+edit   POST /api/users/{id}/reset-mfa                                  ✓            ·            ·            ·            ·            ·            
+edit   POST /api/users/{id}/password                                   ✓            ·            ·            ·            ·            ·            
+edit   PUT /api/users/{id}/permissions                                 ✓            ·            ·            ·            ·            ·            
+
+PASS server permission matrix: 168 endpoints × 6 roles match the section levels
+PASS resetting an unknown meter → 404 (no orphan ledger rows)
+PASS ledger of an unknown meter → 404
+PASS viewer («اطلاع فقط») does not see drivers' national IDs in master data
+PASS viewer sees the driver's ID and phone masked in a fill report
+PASS fill-report reviewer (FillReports: Edit) sees the full identity to verify it
+PASS driver: check-in and check-out recorded
+PASS storekeeper: check-in and check-out recorded
+PASS reviewer: check-in and check-out recorded
+PASS ops supervisor (Attendance: View) cannot correct attendance
+PASS storekeeper cannot correct his own attendance
+PASS admin (Attendance: Edit) corrects it with a reason
+PASS a driver lists only his own trips
+PASS correction of the odometer reading recorded as pending approval
+PASS reviewer cannot approve the correction
+PASS storekeeper cannot approve the correction
+PASS viewer cannot approve the correction
+PASS driver cannot approve the correction
+PASS ops supervisor (Approve: Edit) decides the correction
+PASS driver sees his own sessions, one marked current
+PASS a user cannot end another user's session by id
+PASS admin's session still open
+PASS driver ends his other session
+PASS the ended session is refused at once
+PASS company B's admin cannot end company A's sessions
+
+COMPANY ISOLATION (company B «الخليج» admin against company A)
+ok    GET   /api/trips/{A}                                                         404
+ok    GET   /api/attachments/by-owner/{A}?ownerType=trip                           404
+ok    GET   /api/orders/{A}                                                        404
+ok    GET   /api/orders/{A}/linkable                                               404
+ok    GET   /api/fill-reports/{A}                                                  404
+ok    GET   /api/fill-reports/{A}/loading                                          404
+ok    GET   /api/attachments/by-owner/{A}?ownerType=fillreport                     404
+ok    GET   /api/attachments/{A}                                                   404
+ok    GET   /api/custody/parts/{A}                                                 404
+ok    GET   /api/attachments/by-owner/{A}?ownerType=part                           404
+ok    GET   /api/custody/workorders/{A}                                            404
+ok    GET   /api/attachments/by-owner/{A}?ownerType=workorder                      404
+ok    GET   /api/custody/vehicles/{A}                                              404
+ok    GET   /api/custody/reports/history?partId={A}                                400
+ok    GET   /api/documents/{A}                                                     404
+ok    GET   /api/attachments/by-owner/{A}?ownerType=docversion                     404
+ok    GET   /api/meters/{A}/ledger                                                 404
+ok    PUT   /api/attendance/{A}                                                    404
+ok    PUT   /api/master/vehicles/{A}?reason=x                                      404
+ok    POST  /api/assignments/vehicles/{A}                                          404
+ok    POST  /api/meters/{A}/reset                                                  404
+ok    POST  /api/trips/{A}/cancel                                                  404
+ok    POST  /api/trips/{A}/corrections                                             404
+ok    POST  /api/orders/{A}/cancel                                                 404
+ok    PUT   /api/orders/{A}                                                        404
+ok    POST  /api/fill-reports/{A}/return                                           404
+ok    POST  /api/fill-reports/{A}/retakes                                          404
+ok    POST  /api/custody/parts/{A}/lost                                            404
+ok    POST  /api/custody/transfers/{A}/reject                                      404
+ok    PUT   /api/custody/workorders/{A}                                            404
+ok    PUT   /api/custody/warehouses/{A}                                            404
+ok    PUT   /api/custody/employees/{A}                                             404
+ok    PUT   /api/custody/catalog/{A}                                               404
+ok    POST  /api/custody/stock/receive                                             404
+ok    POST  /api/documents/{A}/renew                                               404
+ok    PUT   /api/documents/{A}                                                     404
+ok    POST  /api/documents                                                         404
+ok    POST  /api/users/{A}/disable                                                 404
+ok    PUT   /api/users/{A}/permissions                                             404
+ok    POST  /api/orders                                                            404
+ok    POST  /api/trips                                                             404
+ok    POST  /api/custody/workorders                                                404
+ok    POST  /api/attachments                                                       404
+ok    GET   /api/trips?size=100 (list)                                             200 · A ids/names in answer: 0
+ok    GET   /api/orders?size=100 (list)                                            200 · A ids/names in answer: 0
+ok    GET   /api/dispatch (list)                                                   200 · A ids/names in answer: 0
+ok    GET   /api/fill-reports (list)                                               200 · A ids/names in answer: 0
+ok    GET   /api/fill-reports/loading (list)                                       200 · A ids/names in answer: 0
+ok    GET   /api/custody/parts (list)                                              200 · A ids/names in answer: 0
+ok    GET   /api/custody/workorders (list)                                         200 · A ids/names in answer: 0
+ok    GET   /api/custody/transfers (list)                                          200 · A ids/names in answer: 0
+ok    GET   /api/custody/warehouses (list)                                         200 · A ids/names in answer: 0
+ok    GET   /api/custody/catalog (list)                                            200 · A ids/names in answer: 0
+ok    GET   /api/custody/vehicles (list)                                           200 · A ids/names in answer: 0
+ok    GET   /api/custody/holders (list)                                            200 · A ids/names in answer: 0
+ok    GET   /api/documents (list)                                                  200 · A ids/names in answer: 0
+ok    GET   /api/documents/expiring (list)                                         200 · A ids/names in answer: 0
+ok    GET   /api/attendance (list)                                                 200 · A ids/names in answer: 0
+ok    GET   /api/master/vehicles (list)                                            200 · A ids/names in answer: 0
+ok    GET   /api/master/customers (list)                                           200 · A ids/names in answer: 0
+ok    GET   /api/master/drivers (list)                                             200 · A ids/names in answer: 0
+ok    GET   /api/master/meters (list)                                              200 · A ids/names in answer: 0
+ok    GET   /api/users (list)                                                      200 · A ids/names in answer: 0
+ok    GET   /api/assignments/vehicles (list)                                       200 · A ids/names in answer: 0
+ok    GET   /api/reports/fill-operations (list)                                    200 · A ids/names in answer: 0
+ok    GET   /api/notifications (list)                                              200 · A ids/names in answer: 0
+ok    GET   /api/security/events (list)                                            200 · A ids/names in answer: 0
+ok    GET   /api/dashboard/summary (list)                                          200 · A ids/names in answer: 0
+ok    GET   /api/custody/reports/custody (list)                                    200 · A ids/names in answer: 0
+ok    GET   /api/custody/reports/issues (list)                                     200 · A ids/names in answer: 0
+ok    GET   /api/documents?ownerId=6d4940dc-1690-49b0-80f8-d81bd40f370f (list)     200 · A ids/names in answer: 0
+ok    GET   /api/custody/workorders?vehicleId=6d4940dc-1690-49b0-80f8-d81bd40f370f 200 · A ids/names in answer: 0
+ok    GET   /api/custody/parts?vehicleId=6d4940dc-1690-49b0-80f8-d81bd40f370f (lis 200 · A ids/names in answer: 0
+ok    GET   /api/attendance?userId=1ff1823e-fc65-457b-8341-05c23d1e56ab (list)     200 · A ids/names in answer: 0
+ok    GET   /api/reports/fill-operations?driverId=ca7553fb-3531-4cb7-998f-d944eb26 200 · A ids/names in answer: 0
+ok    GET   /api/trips?driverId=ca7553fb-3531-4cb7-998f-d944eb263378 (list)        200 · A ids/names in answer: 0
+ok    GET   /api/reports/fill-operations?format=xlsx (export)                      200 · A ids/names in answer: 0
+ok    GET   /api/documents?format=xlsx (export)                                    200 · A ids/names in answer: 0
+ok    GET   /api/attendance?format=xlsx (export)                                   200 · A ids/names in answer: 0
+ok    GET   /api/fill-reports/loading?format=xlsx (export)                         200 · A ids/names in answer: 0
+ok    GET   /api/custody/reports/custody?format=xlsx (export)                      200 · A ids/names in answer: 0
+ok    GET   /api/trips (gulf.driver)                                               200 · A ids/names in answer: 0
+PASS company isolation: 82 requests by company B, none read or changed company A
+PASS company A's order status unchanged
+PASS company A's supervisor still active
+PASS company A's work order unchanged
+PASS company A's document unchanged
+
+all checks passed

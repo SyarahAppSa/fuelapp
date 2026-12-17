@@ -62,6 +62,7 @@ public class FuelUpDb(DbContextOptions<FuelUpDb> options, TenantContext? tenant 
     public DbSet<FleetDocument> Documents => Set<FleetDocument>();
     public DbSet<FleetDocumentVersion> DocumentVersions => Set<FleetDocumentVersion>();
     public DbSet<DocumentAlert> DocumentAlerts => Set<DocumentAlert>();
+    public DbSet<DriverLeave> DriverLeaves => Set<DriverLeave>();
 
     public bool IsPostgres => Database.ProviderName == "Npgsql.EntityFrameworkCore.PostgreSQL";
 
@@ -79,7 +80,12 @@ public class FuelUpDb(DbContextOptions<FuelUpDb> options, TenantContext? tenant 
         b.Entity<UserPermission>(e => { e.HasKey(x => new { x.UserId, x.Section }); e.Property(x => x.Section).HasConversion<string>(); e.Property(x => x.Level).HasConversion<string>(); });
         b.Entity<Station>().Property(x => x.Type).HasConversion<string>();
         b.Entity<Driver>().Property(x => x.Type).HasConversion<string>();
-        b.Entity<Vehicle>(e => { e.HasIndex(x => new { x.CompanyId, x.Plate }).IsUnique(); Json(e.Property(x => x.Compartments)); Json(e.Property(x => x.PlateHistory)); });
+        b.Entity<Vehicle>(e =>
+        {
+            e.HasIndex(x => new { x.CompanyId, x.Plate }).IsUnique(); Json(e.Property(x => x.Compartments)); Json(e.Property(x => x.PlateHistory));
+            e.Property(x => x.Status).HasConversion<string>();   // the migration fills existing trucks with "Active" («في الخدمة»)
+        });
+        b.Entity<DriverLeave>(e => { e.ToTable("driver_leaves"); e.HasIndex(x => new { x.DriverId, x.From, x.To }); });
         b.Entity<Meter>().HasIndex(x => new { x.CompanyId, x.Serial }).IsUnique();
         b.Entity<Setting>().HasKey(x => new { x.CompanyId, x.Key });
 
@@ -187,6 +193,12 @@ public class FuelUpDb(DbContextOptions<FuelUpDb> options, TenantContext? tenant 
 
         foreach (var p in b.Model.GetEntityTypes().SelectMany(t => t.GetProperties()).Where(p => p.ClrType == typeof(decimal) || p.ClrType == typeof(decimal?)))
             p.SetColumnType("numeric(14,2)");
+
+        // PostgreSQL «timestamptz» accepts only UTC offsets from Npgsql: a time sent by the dashboard as Saudi local time (+03:00, e.g. an ETA or a delivery
+        // window) used to fail with a 500. Every DateTimeOffset is stored as the same instant in UTC.
+        var utc = new Microsoft.EntityFrameworkCore.Storage.ValueConversion.ValueConverter<DateTimeOffset, DateTimeOffset>(v => v.ToUniversalTime(), v => v);
+        foreach (var p in b.Model.GetEntityTypes().SelectMany(t => t.GetProperties()).Where(p => p.ClrType == typeof(DateTimeOffset) || p.ClrType == typeof(DateTimeOffset?)))
+            p.SetValueConverter(utc);
 
         // Ids are assigned in code (Guid.NewGuid), so a new child added to a tracked parent must be inserted, not updated.
         foreach (var t in b.Model.GetEntityTypes().Where(t => typeof(Entity).IsAssignableFrom(t.ClrType)))

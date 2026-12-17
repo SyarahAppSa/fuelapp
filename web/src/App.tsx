@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from 'react'
-import { NavLink, Navigate, Route, Routes, useNavigate } from 'react-router-dom'
+import { useEffect, useState, type FormEvent } from 'react'
+import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import qrcode from 'qrcode-generator'
 import { api, can, enrollMfa, ksa, login, logout, post, verifyMfa, type LoginStep, type Me } from './api'
@@ -139,6 +139,17 @@ function Layout() {
   const { data: me, isError, isLoading } = useMe()
   const nav = useNavigate()
   const qc = useQueryClient()
+  // narrow screens: the side menu is a drawer, open only on the page where it was opened (any navigation closes it)
+  const { pathname } = useLocation()
+  const [menuAt, setMenuAt] = useState<string | null>(null)
+  const menu = menuAt === pathname
+  useEffect(() => {
+    if (!menu) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenuAt(null) }
+    addEventListener('keydown', onKey)
+    document.querySelector<HTMLElement>('#side-menu nav a')?.focus()
+    return () => removeEventListener('keydown', onKey)
+  }, [menu])
   if (isError) return <Navigate to="/login" replace />
   if (isLoading) return <div className="sub" style={{ padding: 24 }}>جارٍ التحميل…</div>
   const links = [
@@ -152,7 +163,8 @@ function Layout() {
     { to: '/attendance', label: 'الحضور والانصراف', show: true },
     { to: '/custody', label: 'العُهد وقطع الغيار', show: can(me, 'Custody') },
     { to: '/my-custody', label: 'عهدتي', show: !!me?.driverId },
-    { to: '/documents', label: 'وثائق المركبات والسائقين', show: can(me, 'Documents') || can(me, 'Ops') || can(me, 'Master') },
+    // same rule as the server (DocumentService.CanSeeDates): office roles with «ملف المركبة» too, never the driver
+    { to: '/documents', label: 'وثائق المركبات والسائقين', show: can(me, 'Documents') || can(me, 'Ops') || can(me, 'Master') || (can(me, 'VehicleFile') && me?.role !== 'Driver') },
     { to: '/assign', label: 'الإسناد', show: can(me, 'Assign') },
     { to: '/meters', label: 'العدادات', show: can(me, 'Meters') },
     { to: '/master', label: 'البيانات الأساسية', show: can(me, 'Master') },
@@ -161,12 +173,15 @@ function Layout() {
   ]
   return (
     <div className="app">
-      <aside className="side" aria-label="القائمة الرئيسية">
+      <aside id="side-menu" className={`side${menu ? ' open' : ''}`} aria-label="القائمة الرئيسية">
         <div className="side-brand"><img src="/logo_mark.png" alt="" /><div><b>فيول آب</b><small>FULL APP</small></div></div>
-        <nav>{links.filter(l => l.show).map(l => <NavLink key={l.to} to={l.to} end={!['/custody', '/orders', '/documents', '/fill-reports', '/loading-docs'].includes(l.to)}>{l.label}</NavLink>)}</nav>
+        <nav onClick={e => { if ((e.target as HTMLElement).closest('a')) setMenuAt(null) }}>{links.filter(l => l.show).map(l => <NavLink key={l.to} to={l.to} end={!['/custody', '/orders', '/documents', '/fill-reports', '/loading-docs'].includes(l.to)}>{l.label}</NavLink>)}</nav>
       </aside>
+      {menu && <div className="side-backdrop" onClick={() => setMenuAt(null)} aria-hidden="true" />}
       <div className="shell">
         <header className="topbar">
+          <button type="button" className="btn menu-btn" aria-controls="side-menu" aria-expanded={menu} aria-label="القائمة"
+            onClick={() => setMenuAt(menu ? null : pathname)}><span aria-hidden="true">☰</span> القائمة</button>
           <div className="end">
             <Bell />
             <span className="chip-user">{me?.displayName ?? '…'}</span>
@@ -174,7 +189,8 @@ function Layout() {
           </div>
         </header>
         <Routes>
-          <Route path="/" element={!can(me, 'Ops') && can(me, 'Custody') ? <Navigate to="/custody" replace /> : <Dashboard />} />
+          {/* the dashboard needs Ops; anyone else starts on the first page his sections open (custody, fill reports, attendance…) */}
+          <Route path="/" element={can(me, 'Ops') ? <Dashboard /> : <Navigate to={links.find(l => l.show && !['/', '/attendance', '/my-custody', '/security'].includes(l.to))?.to ?? (me?.driverId ? '/my-custody' : '/attendance')} replace />} />
           <Route path="/trips" element={<Trips />} />
           <Route path="/fill-report" element={<FillReport />} />
           <Route path="/security" element={<Security />} />
