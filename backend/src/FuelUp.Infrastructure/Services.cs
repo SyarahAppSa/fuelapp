@@ -169,6 +169,9 @@ public record HandoverInput(Guid ToDriverId, Guid? VehicleId, [Range(typeof(deci
 
 public class TripService(FuelUpDb db, MeterLedger meters, AssignmentService assign, AuditWriter audit)
 {
+    /// <summary>The customer site's tank ledger: approving a delivered trip adds its receipt to the tank (both approval paths).</summary>
+    private readonly TankLedger tanks = new(db, audit);
+
     public Task<Tolerance> ToleranceAsync(CancellationToken ct = default) => ToleranceOf(db, ct);
 
     public static async Task<Tolerance> ToleranceOf(FuelUpDb db, CancellationToken ct = default)
@@ -373,24 +376,36 @@ public class TripService(FuelUpDb db, MeterLedger meters, AssignmentService assi
     public async Task<Trip> ApproveAsync(Actor a, Guid id, string? note, CancellationToken ct = default, bool withReport = true)
     {
         a.Require(Section.Approve, PermissionLevel.Edit);
+        await using var tx = await BeginAsync(ct);
+        await LockAsync(id, ct);
         var t = await GetAsync(id, ct);
         if (t.Status != TripStatus.AwaitingApproval) throw new DomainException("تُعتمد فقط العمليات «بانتظار الاعتماد». العمليات تحت المراجعة تحتاج قرارًا مكتوبًا.");
         if (withReport) await ApproveReportAsync(a, t, note, ct);
         TripWorkflow.Move(t, TripStatus.Approved);
         t.ApprovedBy = a.UserId; t.ApprovedAt = t.ClosedAt = DateTimeOffset.UtcNow; t.ApprovalNote = note;
-        audit.Write(a, "trip", t.Id, "اعتماد العملية", note); await db.SaveChangesAsync(ct); return t;
+        audit.Write(a, "trip", t.Id, "اعتماد العملية", note);
+        await tanks.ReceiveTripAsync(a, t, ct);
+        await db.SaveChangesAsync(ct);
+        if (tx != null) await tx.CommitAsync(ct);
+        return t;
     }
 
     public async Task<Trip> ResolveAsync(Actor a, Guid id, string decision, CancellationToken ct = default, bool withReport = true)
     {
         a.Require(Section.Approve, PermissionLevel.Edit);
         if (string.IsNullOrWhiteSpace(decision)) throw new DomainException("اكتب قرار المراجعة وسببه.");
+        await using var tx = await BeginAsync(ct);
+        await LockAsync(id, ct);
         var t = await GetAsync(id, ct);
         if (t.Status != TripStatus.UnderReview) throw new DomainException("العملية ليست تحت المراجعة.");
         if (withReport) await ApproveReportAsync(a, t, decision, ct);
         TripWorkflow.Move(t, TripStatus.Approved);
         t.Resolution = decision; t.ApprovedBy = a.UserId; t.ApprovedAt = t.ClosedAt = DateTimeOffset.UtcNow;
-        audit.Write(a, "trip", t.Id, "اعتماد العملية بقرار مراجعة", decision); await db.SaveChangesAsync(ct); return t;
+        audit.Write(a, "trip", t.Id, "اعتماد العملية بقرار مراجعة", decision);
+        await tanks.ReceiveTripAsync(a, t, ct);
+        await db.SaveChangesAsync(ct);
+        if (tx != null) await tx.CommitAsync(ct);
+        return t;
     }
 
     /// <summary>
@@ -488,10 +503,24 @@ public class TripService(FuelUpDb db, MeterLedger meters, AssignmentService assi
         var t = await GetAsync(id, ct);
         if (!TripWorkflow.IsOpen(t.Status)) throw new DomainException("لا يمكن نقل طلب مغلق.");
         var from = t.DriverId;
+        var vehicleChanged = false;
         if (t.Loading is null)
         {
-            t.DriverId = input.ToDriverId; t.DriverOverride = true;
-            audit.Write(a, "trip", t.Id, "تغيير سائق الطلب", input.Note);
+            // not loaded yet: the booking moves to the new driver and, when given, to the new truck (its meter follows the truck)
+            vehicleChanged = input.VehicleId is { } nv && nv != t.VehicleId;
+            if (input.ToDriverId != t.DriverId || !vehicleChanged)
+            {
+                t.DriverId = input.ToDriverId; t.DriverOverride = true;
+                audit.Write(a, "trip", t.Id, "تغيير سائق الطلب", input.Note);
+            }
+            if (vehicleChanged)
+            {
+                var plates = await db.Vehicles.Where(v => v.Id == t.VehicleId || v.Id == input.VehicleId).ToDictionaryAsync(v => v.Id, v => v.Plate, ct);
+                var oldPlate = t.VehicleId is { } ov ? plates.GetValueOrDefault(ov) : null;
+                t.VehicleId = input.VehicleId;
+                t.MeterId = await db.Vehicles.Where(v => v.Id == input.VehicleId).Select(v => v.MeterId).FirstOrDefaultAsync(ct);
+                audit.Write(a, "trip", t.Id, "تغيير مركبة الطلب", $"{oldPlate ?? "—"} ← {plates.GetValueOrDefault(input.VehicleId!.Value)} — {input.Note}", oldPlate, plates.GetValueOrDefault(input.VehicleId!.Value));
+            }
         }
         else
         {
@@ -507,8 +536,13 @@ public class TripService(FuelUpDb db, MeterLedger meters, AssignmentService assi
             if (input.MoveVehicle && t.VehicleId is { } vid) await assign.AssignVehicleAsync(a with { Levels = new Dictionary<Section, PermissionLevel> { [Section.Assign] = PermissionLevel.Edit } }, vid, input.ToDriverId, "نقل الطلب " + t.No, ct);
             audit.Write(a, "trip", t.Id, "نقل الطلب الجاري", $"متبقٍ {input.Remaining} لتر · عداد {input.MeterReading} · {input.Note}");
         }
-        audit.Notify(input.ToDriverId, $"نُقل إليك الطلب {t.No}" + (t.Loading is null ? "" : ". أكّد الاستلام من التطبيق."), t.No);
-        audit.Notify(from, $"نُقل الطلب {t.No} إلى سائق آخر", t.No);
+        if (input.ToDriverId != from)
+        {
+            audit.Notify(input.ToDriverId, $"نُقل إليك الطلب {t.No}" + (t.Loading is null ? "" : ". أكّد الاستلام من التطبيق."), t.No);
+            audit.Notify(from, $"نُقل الطلب {t.No} إلى سائق آخر", t.No);
+        }
+        else if (vehicleChanged) audit.Notify(from, $"تغيّرت الشاحنة في الطلب {t.No}", t.No);
+        else audit.Notify(input.ToDriverId, $"نُقل إليك الطلب {t.No}" + (t.Loading is null ? "" : ". أكّد الاستلام من التطبيق."), t.No);
         t.Snapshot = await SnapshotAsync(t, ct);
         await db.SaveChangesAsync(ct);
         if (tx != null) await tx.CommitAsync(ct);

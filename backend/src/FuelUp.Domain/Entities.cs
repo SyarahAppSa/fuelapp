@@ -16,6 +16,18 @@ public class Company
     public string Name { get; set; } = "";
     public bool IsActive { get; set; } = true;
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+
+    // «إعدادات الشركة» (دورة التشغيل): read by the new screens to format times, money and quantities. Existing screens keep Saudi time.
+    /// <summary>IANA time zone of the company's operations (dates of invoices, tank movements, projections).</summary>
+    public string TimeZone { get; set; } = "Asia/Riyadh";
+    /// <summary>ISO 4217 currency of rates, charges and invoices.</summary>
+    public string Currency { get; set; } = "SAR";
+    /// <summary>BCP 47 locale used to format numbers and dates.</summary>
+    public string Locale { get; set; } = "ar-SA";
+    /// <summary>Label of the volume unit quantities are recorded in (no conversion is applied).</summary>
+    public string VolumeUnit { get; set; } = "L";
+    /// <summary>VAT rate as a fraction (0.15 = 15 %).</summary>
+    public decimal VatRate { get; set; } = 0.15m;
 }
 
 // ---------- accounts ----------
@@ -210,6 +222,8 @@ public class Trip : Entity
     public bool SelfInitiated { get; set; }
     /// <summary>The customer order (طلب العميل) this trip executes. Null for trips created before orders existed.</summary>
     public Guid? OrderId { get; set; }
+    /// <summary>Destination tank at the customer site («الخزان»). Null: the order's tank, else the site's only tank.</summary>
+    public Guid? TankId { get; set; }
     public string? ReviewReason { get; set; }
     public string? Resolution { get; set; }
     public Guid? ApprovedBy { get; set; }
@@ -706,6 +720,8 @@ public class CustomerOrder : Entity
     /// <summary>Names at creation time (customer may be renamed later).</summary>
     public string CustomerName { get; set; } = "";
     public string Site { get; set; } = "";
+    /// <summary>Default destination tank of the order's trips (optional).</summary>
+    public Guid? TankId { get; set; }
 }
 
 /// <summary>Per-company, per-month counter for customer order numbers SO-yyMM-0001.</summary>

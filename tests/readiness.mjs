@@ -8,6 +8,7 @@
 //  • permissions and company isolation of the new endpoints.
 // Run on a fresh database with the demo seed: API=http://127.0.0.1:5101 node tests/readiness.mjs
 import { call as rawCall, token, login } from './fuauth.mjs';
+import { attachRequiredDocs } from './order-docs.mjs';
 async function call(...args) { for (let i = 0; ; i++) { const r = await rawCall(...args); if (r.s !== 429 || i > 30) return r; await new Promise(res => setTimeout(res, 3000)); } }
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1 };
 const P = (t, p, b) => call(t, 'POST', p, b ?? {});
@@ -31,6 +32,7 @@ for (const [v, d] of [[VA, DA], [VB, DB], [VC, DC]]) await P(admin, `/api/assign
 const customer = (await G(admin, '/api/master/customers')).j.find(c => c.name === 'مقاولات الجبيل');
 const aramco = (await G(admin, '/api/master/stations')).j.find(s => s.type === 'Aramco');
 const order = (await P(sup, '/api/orders', { customerId: customer.id, type: 'Transport', product: 'ديزل', qtyRequested: 500000, priority: 'Scheduled' })).j.order;
+await attachRequiredDocs(sup, order.id);   // «أمر الشراء من العميل» is required before dispatch
 ok(order?.id, 'customer order for the dispatches ' + order?.no);
 let n = 0;
 const dispatch = (body) => P(sup, `/api/orders/${order.id}/trips`, { stationId: aramco.id, sourceRef: `RD-${tag}-${++n}`, qty: 5000, ...body });

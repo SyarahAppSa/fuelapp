@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { call, token, nextCode, B, PASS } from './fuauth.mjs';
+import { attachRequiredDocs } from './order-docs.mjs';
 const require = createRequire(import.meta.url);
 let pw; try { pw = require('playwright') } catch { pw = createRequire('/opt/node-tools/')('playwright') }
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1 };
@@ -24,6 +25,7 @@ await call(admin, 'POST', `/api/assignments/vehicles/${VA.id}`, { driverId: DA.i
 await call(admin, 'POST', `/api/assignments/vehicles/${VB.id}`, { driverId: DB.id });
 const customer = (await call(admin, 'GET', '/api/master/customers')).j[0], aramco = (await call(admin, 'GET', '/api/master/stations')).j.find(s => s.type === 'Aramco');
 const order = (await call(sup, 'POST', '/api/orders', { customerId: customer.id, type: 'Transport', product: 'ديزل', qtyRequested: 90000, priority: 'Urgent' })).j.order;
+await attachRequiredDocs(sup, order.id);   // «أمر الشراء من العميل» is required before dispatch
 const booking = (await call(sup, 'POST', `/api/orders/${order.id}/trips`, { vehicleId: VA.id, stationId: aramco.id, sourceRef: `WB-${tag}-1`, qty: 5000, eta: H(24) })).j;
 const stale = (await call(sup, 'POST', '/api/trips', { customerId: customer.id, driverId: DA.id, vehicleId: VA.id, stationId: aramco.id, sourceRef: `WB-${tag}-0`, product: 'ديزل', qtyRequested: 2000, eta: H(-72) })).j.trip;
 await call(sup, 'POST', `/api/readiness/vehicles/${VB.id}/status`, { status: 'Suspended', reason: 'بانتظار فحص السلامة' });

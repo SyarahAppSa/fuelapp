@@ -5,4 +5,6 @@ import react from '@vitejs/plugin-react'
 export default defineConfig({
   plugins: [react()],
   server: { proxy: { '/api': 'http://localhost:5004' } },
+  // The CSP allows fonts and images from 'self' only: never inline assets (small font subsets) as data: URIs.
+  build: { assetsInlineLimit: 0 },
 })

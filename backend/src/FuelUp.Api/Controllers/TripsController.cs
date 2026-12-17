@@ -20,7 +20,7 @@ public record DecideRequest(bool Approve);
 public record PagedResult<T>(IReadOnlyList<T> Items, int Total, int Page, int Size);
 
 [ApiController, Route("api/trips"), Authorize]
-public class TripsController(FuelUpDb db, ActorAccessor actor, TripService svc, ReadinessService readiness, AssignmentService assign) : ControllerBase
+public class TripsController(FuelUpDb db, ActorAccessor actor, TripService svc, ReadinessService readiness, AssignmentService assign, WorkService work) : ControllerBase
 {
     private async Task<TripView> View(Trip t)
     {
@@ -108,7 +108,7 @@ public class TripsController(FuelUpDb db, ActorAccessor actor, TripService svc, 
         var t = await svc.FindAsync(id) ?? throw new NotFoundException("الطلب");
         if (!a.Can(Section.Ops) && a.DriverId != t.DriverId) throw new ForbiddenException();
         var audit = await db.Audit.Where(x => x.Entity == "trip" && x.EntityId == id).OrderBy(x => x.At).ToListAsync();
-        return Ok(new { view = await View(t), audit });
+        return Ok(new { view = await View(t), audit, nextActor = await work.NextForTripAsync(t) });
     }
 
     /// <summary>New transport order. The fleet readiness checks apply (truck status, driver leave, time conflicts, workshop, documents);

@@ -11,6 +11,7 @@ import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { existsSync } from 'node:fs';
 import { call as rawCall, token, nextCode, B, PASS } from './fuauth.mjs';
+import { attachRequiredDocs } from './order-docs.mjs';
 async function call(...args) { for (let i = 0; ; i++) { const r = await rawCall(...args); if (r.s !== 429 || i > 30) return r; await new Promise(res => setTimeout(res, 3000)); } }
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1 };
 const P = (t, p, b) => call(t, 'POST', p, b ?? {});
@@ -83,6 +84,7 @@ async function runTrip(tok, tripId, v, { loaded, reportLoaded = loaded, delivere
 
 async function newOrder(qty, note) {
   const r = await P(sup, '/api/orders', { customerId: C1.id, type: 'TransportAndSupply', product: 'ديزل', qtyRequested: qty, priority: 'Scheduled', customerRef: `PO-${tag}-${note}`, transportRatePerLiter: 0.12, fuelPricePerLiter: 1.7 });
+  await attachRequiredDocs(sup, r.j.order.id);   // «أمر الشراء من العميل» is required before dispatch
   return r.j.order;
 }
 async function dispatch(o, v, qty, extra = {}) {
@@ -305,8 +307,9 @@ else {
   // order hub
   await page.goto(`${B}/orders/${O3.id}`);
   const hubRow = page.locator('tr', { hasText: t3 }).first(); await hubRow.waitFor();
-  const hc = await cellsOf(hubRow);
-  web.push({ screen: 'المركز (المتصفح)', trip: t3, loaded: hc[7], delivered: hc[8], difference: hc[10], flagged: await hubRow.locator('td.diff').count() > 0 });
+  // the hub groups the quantities in one cell: each value carries data-q
+  const q = async (k) => (await hubRow.locator(`[data-q="${k}"]`).innerText()).trim();
+  web.push({ screen: 'المركز (المتصفح)', trip: t3, loaded: await q('loaded'), delivered: await q('delivered'), difference: await q('diff'), flagged: await hubRow.locator('td.diff').count() > 0 });
   // trips list
   await page.goto(`${B}/trips`);
   const trRow = page.locator('tr', { hasText: t3 }).first(); await trRow.waitFor();

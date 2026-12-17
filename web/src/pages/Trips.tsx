@@ -1,13 +1,16 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { CircleCheck, ClipboardList, Droplet, Droplets, FileText, Gauge, History, Plus, Route, Scale, TriangleExclamationPoint, UserRoundCog, X, XCircle, Archive } from 'lucide-react'
+import { NextActorChip, type NextActor } from '../work'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, can, fmt, ksa, post, signed, type Paged, type Trip, type TripPhase, type TripStatus, type TripView } from '../api'
 import { useMe } from '../App'
-import { Field, formData, Hint, useAction, useCustomers, useDrivers, useStations, useVehicles } from '../ui'
+import { formData, useAction, useCustomers, useDrivers, useStations, useVehicles } from '../ui'
 import { fromLocalInput } from '../orders'
 import { CheckNotice, PhaseChip, RefusalView } from '../readiness'
 import { PHASES, useReadinessCheck } from '../readinessData'
 import { DEF, TERMS } from '../glossary'
+import { Alert, Badge, Button, Card, DataTable, Drawer, Field, Hint, PageHeader, Skeleton, StatStrip, StatTile, StatusChip, type Column } from '../ds'
 
 const STATUS_LABEL: Record<TripStatus, string> = {
   WaitingLoad: 'بانتظار التحميل', Loaded: 'محمّلة', EnRoute: 'في الطريق', Arrived: 'وصلت', Unloading: 'قيد التفريغ',
@@ -17,13 +20,14 @@ const STATUS_LABEL: Record<TripStatus, string> = {
 /**
  * The trips list. Its filters live in the address so a dashboard number opens exactly its records:
  * ?phase=… (readiness classification: «رحلة جارية» / «حجز قادم» / «بانتظار الاعتماد» / «رحلة قديمة تحتاج إغلاقًا» / «مغلقة», counts from the server),
- * ?vehicle=…, ?scope=open (open now), ?status=…, ?from=…&to=… (KSA days of the loading; with dateBy=created, of the creation).
+ * ?vehicle=…, ?driver=… (one driver's trips, from the search), ?scope=open (open now), ?status=…, ?from=…&to=… (KSA days of the loading; with dateBy=created, of the creation).
  */
 export default function Trips() {
   const [params, setParams] = useSearchParams()
   const phase = (params.get('phase') ?? '') as TripPhase | ''
   const status = (params.get('status') ?? '') as TripStatus | ''
   const vehicleId = params.get('vehicle')
+  const driverId = params.get('driver')
   const [page, setPage] = useState(1)
   const open = params.get('open')
   const edit = (change: Record<string, string | null>) => {
@@ -36,46 +40,58 @@ export default function Trips() {
   const filter = new URLSearchParams()
   for (const k of ['phase', 'status', 'from', 'to', 'dateBy', 'scope']) { const v = params.get(k); if (v) filter.set(k, v) }
   if (vehicleId) filter.set('vehicleId', vehicleId)
+  if (driverId) filter.set('driverId', driverId)
   const fq = filter.toString()
-  const { data, isLoading } = useQuery({ queryKey: ['trips', fq, page], queryFn: () => api<Paged<TripView>>(`/api/trips?page=${page}&size=20${fq ? '&' + fq : ''}`) })
+  const { data, isLoading, error } = useQuery({ queryKey: ['trips', fq, page], queryFn: () => api<Paged<TripView>>(`/api/trips?page=${page}&size=20${fq ? '&' + fq : ''}`) })
   const chips = [
     params.get('scope') === 'open' && 'المفتوحة الآن (لم تُعتمد ولم تُلغَ)',
     (params.get('from') || params.get('to')) && `${params.get('dateBy') === 'created' ? 'أُنشئت' : 'حُمّلت'} من ${params.get('from') ?? '…'} إلى ${params.get('to') ?? '…'} (توقيت السعودية)`,
     status && `الحالة: ${STATUS_LABEL[status] ?? status}`,
+    driverId && 'رحلات سائق واحد (من البحث)',
   ].filter(Boolean) as string[]
   const pages = data ? Math.max(1, Math.ceil(data.total / data.size)) : 1
   const { data: me } = useMe()
   const [creating, setCreating] = useState(false)
+
+  const cols: Column<TripView>[] = [
+    { key: 'no', header: 'رقم الرحلة', sm: 'lead', render: v => <b className="num">{v.trip.no}</b> },
+    { key: 'order', header: 'طلب العميل', render: v => v.orderNo && v.trip.orderId ? <Link className="num" to={`/orders/${v.trip.orderId}`} onClick={e => e.stopPropagation()}>{v.orderNo}</Link> : <span className="sub">—</span> },
+    { key: 'st', header: 'الحالة', render: v => <StatusChip kind="trip" value={v.trip.status} label={v.statusLabel} /> },
+    { key: 'ph', header: 'التصنيف', wrap: true, render: v => <><PhaseChip phase={v.phase} label={v.phaseLabel} reason={v.staleReason} />{v.staleReason && <div className="sub tr-stale">{v.staleReason}</div>}</> },
+    { key: 'cust', header: 'العميل', wrap: true, render: v => v.trip.snapshot?.customerName },
+    { key: 'drv', header: 'السائق / المركبة', render: v => <>{v.trip.snapshot?.driverName}<div className="sub num">{v.trip.snapshot?.plate}</div></> },
+    { key: 'loaded', header: TERMS.loaded, num: true, render: v => fmt(v.reconciliation.loaded) },
+    { key: 'deliv', header: TERMS.delivered, num: true, render: v => fmt(v.reconciliation.delivered) },
+    { key: 'rcpt', header: TERMS.receipt, num: true, sm: 'hide', render: v => fmt(v.reconciliation.receipt) },
+    { key: 'diff', header: <>{TERMS.loadedVsDelivered} <Hint text={DEF.loadedVsDelivered} /></>, smLabel: TERMS.loadedVsDelivered, title: DEF.loadedVsDelivered, num: true,
+      render: v => signed(v.reconciliation.difference), className: v => v.reconciliation.differenceFlag ? 'diff' : undefined },
+  ]
+
   return (
     <>
-      <div className="spread"><h1>الرحلات</h1>
-        {can(me, 'Ops', 'Edit') && <button className="btn pri" onClick={() => setCreating(!creating)}>{creating ? 'إغلاق' : 'طلب نقل جديد'}</button>}</div>
-      {creating && <NewTrip onDone={() => setCreating(false)} />}
-      {chips.length > 0 && <div className="filter-chips" data-filters>{chips.map(c => <span key={c} className="chip st-EnRoute">{c}</span>)}
-        <span className="sub num" data-total={data?.total}>({data?.total ?? '…'} رحلة)</span>
-        <button className="btn ghost" onClick={() => { setParams({}); setPage(1) }}>إزالة الفلاتر</button></div>}
-      <div className="spread" style={{ marginTop: 10 }}>{vehicleId ? <span className="sub">رحلات مركبة واحدة · <button className="btn" onClick={() => edit({ vehicle: null })}>كل المركبات</button></span> : <span />}
-        <div className="row" role="group" aria-label="تصنيف الرحلات">
-          <button className={`btn ${phase === '' ? 'pri' : ''}`} onClick={() => setPhase('')}>الكل</button>
-          {PHASES.map(([k, l]) => <button key={k} className={`btn ${phase === k ? 'pri' : ''}`} onClick={() => setPhase(k)}>{l}{k !== 'closed' && data?.phases ? ` (${data.phases[k] ?? 0})` : ''}</button>)}</div></div>
-      <section className="panel" style={{ marginTop: 14 }}>
-        {isLoading ? <div className="sub" style={{ padding: 16 }}>جارٍ التحميل…</div> : (
-          <div className="tblw"><table>
-            <thead><tr><th>رقم الرحلة</th><th>طلب العميل</th><th>الحالة</th><th>التصنيف</th><th>العميل</th><th>السائق / المركبة</th><th>{TERMS.loaded}</th><th>{TERMS.delivered}</th><th>{TERMS.receipt}</th><th title={DEF.loadedVsDelivered}>{TERMS.loadedVsDelivered} <Hint text={DEF.loadedVsDelivered} /></th></tr></thead>
-            <tbody>{data?.items.map(({ trip: t, reconciliation: c, statusLabel, orderNo, phase: ph, phaseLabel: pl, staleReason }) => {
-              const bad = c.differenceFlag
-              return (
-                <tr key={t.id} className="click" onClick={() => setOpen(t.id)}>
-                  <td className="num">{t.no}</td><td className="num">{orderNo && t.orderId ? <Link to={`/orders/${t.orderId}`} onClick={e => e.stopPropagation()}>{orderNo}</Link> : <span className="sub">—</span>}</td>
-                  <td><span className={`chip st-${t.status}`}>{statusLabel}</span></td>
-                  <td><PhaseChip phase={ph} label={pl} reason={staleReason} />{staleReason && <div className="sub" style={{ color: 'var(--crit)' }}>{staleReason}</div>}</td><td>{t.snapshot?.customerName}</td>
-                  <td>{t.snapshot?.driverName}<div className="sub num">{t.snapshot?.plate}</div></td>
-                  <td className="num">{fmt(c.loaded)}</td><td className="num">{fmt(c.delivered)}</td><td className="num">{fmt(c.receipt)}</td><td className={`num ${bad ? 'diff' : ''}`}>{signed(c.difference)}</td>
-                </tr>)
-            })}</tbody>
-          </table></div>)}
+      <PageHeader title="الرحلات" icon={Route} subtitle="كل رحلة بحالتها وتصنيفها وكمياتها. اضغط الرحلة لفتح تفاصيلها واعتمادها."
+        actions={can(me, 'Ops', 'Edit') && <Button variant={creating ? 'secondary' : 'primary'} icon={creating ? X : Plus} onClick={() => setCreating(!creating)}>{creating ? 'إغلاق' : 'طلب نقل جديد'}</Button>} />
+      {creating && <Card title="طلب نقل جديد" icon={Plus} className="tr-new"><NewTrip onDone={() => setCreating(false)} /></Card>}
+
+      <div className="tr-phases" role="group" aria-label="تصنيف الرحلات">
+        <button type="button" className={phase === '' ? 'on' : ''} aria-pressed={phase === ''} onClick={() => setPhase('')}>الكل</button>
+        {PHASES.map(([k, l]) => {
+          const n = k !== 'closed' ? data?.phases?.[k] : undefined
+          return <button key={k} type="button" className={`${phase === k ? 'on' : ''} ${k === 'stale' && n ? 'crit' : ''}`.trim() || undefined} aria-pressed={phase === k} onClick={() => setPhase(k)}>
+            <i className={`dot ph-${k}`} aria-hidden />{l}{n != null && <span className="ds-count num">{n}</span>}</button>
+        })}
+      </div>
+      {(chips.length > 0 || vehicleId) && <div className="filter-chips tr-filters" data-filters={chips.length > 0 ? '' : undefined}>
+        {chips.map(c => <span key={c} className="chip tone-info">{c}</span>)}
+        {vehicleId && <span className="chip tone-brand">رحلات مركبة واحدة <button type="button" className="tr-x" aria-label="كل المركبات" onClick={() => edit({ vehicle: null })}><X size={12} /></button></span>}
+        {chips.length > 0 && <span className="sub num" data-total={data?.total}>({data?.total ?? '…'} رحلة)</span>}
+        <Button variant="ghost" size="sm" onClick={() => { setParams({}); setPage(1) }}>إزالة الفلاتر</Button></div>}
+
+      <Card flush title="قائمة الرحلات" icon={ClipboardList} className="tr-list" actions={<span className="sub"><b className="num">{data?.total ?? 0}</b> رحلة</span>}>
+        <DataTable columns={cols} rows={isLoading ? undefined : data?.items} loading={isLoading} error={error} rowKey={v => v.trip.id}
+          onRowClick={v => setOpen(v.trip.id)} rowClass={v => v.reconciliation.differenceFlag ? 'ds-row-flag' : undefined} empty="لا توجد رحلات مطابقة." />
         {pages > 1 && <div className="pager">{Array.from({ length: pages }, (_, i) => i + 1).map(p => <button key={p} className={p === page ? 'on' : ''} onClick={() => setPage(p)}>{p}</button>)}</div>}
-      </section>
+      </Card>
       {open && <TripDrawer id={open} onClose={() => setOpen(null)} />}
     </>
   )
@@ -99,24 +115,24 @@ function NewTrip({ onDone }: { onDone: () => void }) {
     send.mutate({ ...body, eta: fromLocalInput(body.eta) })
   }
   return (
-    <form className="filter" onSubmit={submit} style={{ marginTop: 12 }} onChange={e => {
+    <form onSubmit={submit} onChange={e => {
       const f = e.currentTarget; const v = (k: string) => (f.elements.namedItem(k) as HTMLInputElement | null)?.value || undefined
       setSel({ vehicleId: v('vehicleId'), driverId: v('driverId'), eta: v('eta') })
     }}>
       {warnings && <div className="okmsg" role="status">أُنشئ الطلب وأُرسل إشعار للسائق.{warnings.map((w, i) => <div key={i} style={{ color: 'var(--warn)' }}>تنبيه: {w}</div>)}</div>}
-      <div className="fg">
-        <Field label="العميل *"><select name="customerId" required><option value="">اختر</option>{customers.data?.map(c => <option key={c.id} value={c.id}>{c.name} — {c.site}</option>)}</select></Field>
-        <Field label="موقع التعبئة *"><select name="stationId" required><option value="">اختر</option>{stations.data?.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>
-        <Field label="السائق (افتراضي العميل إن تُرك)"><select name="driverId"><option value="">— السائق الافتراضي —</option>{drivers.data?.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select></Field>
+      <div className="ds-form-grid">
+        <Field label="العميل" required><select name="customerId" required><option value="">اختر</option>{customers.data?.map(c => <option key={c.id} value={c.id}>{c.name} — {c.site}</option>)}</select></Field>
+        <Field label="موقع التعبئة" required><select name="stationId" required><option value="">اختر</option>{stations.data?.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>
+        <Field label="السائق" hint="افتراضي العميل إن تُرك"><select name="driverId"><option value="">— السائق الافتراضي —</option>{drivers.data?.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select></Field>
         <Field label="المركبة"><select name="vehicleId"><option value="">— يحددها السائق —</option>{vehicles.data?.map(v => <option key={v.id} value={v.id}>{v.plate}</option>)}</select></Field>
-        <Field label="رقم طلب التحميل *"><input name="sourceRef" required maxLength={60} /></Field>
-        <Field label="المنتج *"><input name="product" required defaultValue="ديزل" maxLength={40} /></Field>
-        <Field label="الكمية المطلوبة (لتر) *"><input name="qtyRequested" type="number" min={1} max={200000} required /></Field>
-        <Field label="الوصول المتوقع (لفحص تعارض المواعيد)"><input name="eta" type="datetime-local" /></Field>
+        <Field label="رقم طلب التحميل" required><input name="sourceRef" required maxLength={60} /></Field>
+        <Field label="المنتج" required><input name="product" required defaultValue="ديزل" maxLength={40} /></Field>
+        <Field label="الكمية المطلوبة (لتر)" required><input name="qtyRequested" type="number" min={1} max={200000} required /></Field>
+        <Field label="الوصول المتوقع" hint="لفحص تعارض المواعيد"><input name="eta" type="datetime-local" /></Field>
       </div>
       <CheckNotice check={check.data} />
       <RefusalView error={send.error} />
-      <div className="actions"><button className="btn pri" disabled={send.isPending}>إنشاء الطلب</button>{warnings && <button type="button" className="btn" onClick={onDone}>إغلاق</button>}</div>
+      <div className="tr-actions"><Button type="submit" variant="primary" loading={send.isPending}>إنشاء الطلب</Button>{warnings && <Button onClick={onDone}>إغلاق</Button>}</div>
     </form>
   )
 }
@@ -125,42 +141,50 @@ function TripDrawer({ id, onClose }: { id: string; onClose: () => void }) {
   const qc = useQueryClient()
   const { data: me } = useMe()
   const [note, setNote] = useState('')
-  const { data } = useQuery({ queryKey: ['trip', id], queryFn: () => api<{ view: TripView; audit: { at: string; action: string; detail?: string }[] }>(`/api/trips/${id}`) })
+  const { data } = useQuery({ queryKey: ['trip', id], queryFn: () => api<{ view: TripView; audit: { at: string; action: string; detail?: string }[]; nextActor?: NextActor | null }>(`/api/trips/${id}`) })
   const act = useMutation({
     mutationFn: (kind: 'approve' | 'resolve') => post(`/api/trips/${id}/${kind}`, { note }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['trips'] }); qc.invalidateQueries({ queryKey: ['trip', id] }); qc.invalidateQueries({ queryKey: ['fill-report'] }); qc.invalidateQueries({ queryKey: ['fill-reports'] }) },
   })
-  if (!data) return null
+  if (!data) return <Drawer open onClose={onClose} title="الرحلة" width={720} className="drawer tr-drawer"><Skeleton lines={8} h={18} gap={14} /></Drawer>
   const { trip: t, reconciliation: c, statusLabel, orderNo, customerRef, phase, phaseLabel: pLabel, staleReason } = data.view
   const canApprove = can(me, 'Approve', 'Edit')
   return (
-    <div className="drawer-scrim" onClick={e => e.target === e.currentTarget && onClose()}>
-      <div className="drawer" role="dialog" aria-label={`الرحلة ${t.no}`}>
-        <div className="spread"><div className="row"><h2 className="num">{t.no}</h2><span className={`chip st-${t.status}`}>{statusLabel}</span><PhaseChip phase={phase} label={pLabel} /></div><button className="btn" onClick={onClose}>إغلاق</button></div>
-        {orderNo && t.orderId && <div className="card" style={{ padding: 12 }}>ضمن طلب العميل <Link className="num" to={`/orders/${t.orderId}`}><b>{orderNo}</b></Link>{customerRef && <span className="sub"> · أمر الشراء {customerRef}</span>} · {t.snapshot?.customerName}</div>}
-        <div className="q3">
-          <div className="q"><div className="sub">المحمّل</div><div className="v">{fmt(c.loaded)}</div><div className="sub">سند {t.loading?.docNo ?? '—'}</div></div>
-          <div className="q"><div className="sub">المسلّم (عداد التفريغ)</div><div className="v">{fmt(c.delivered)}</div></div>
-          <div className="q"><div className="sub">السند (المعتمد من العميل)</div><div className="v">{fmt(c.receipt)}</div></div>
-        </div>
-        <div className="card" style={{ padding: 12 }}>{TERMS.loadedVsDelivered} <Hint text={DEF.loadedVsDelivered} />: <b className="num">{signed(c.difference)}</b> لتر · {TERMS.meterVsReceipt} <Hint text={DEF.meterVsReceipt} />: <b className="num">{signed(c.meterVsReceipt)}</b> لتر · حد التنبيه <span className="num">{fmt(c.tolerance)}</span></div>
-        {staleReason && <div className="card" style={{ padding: 12, color: 'var(--crit)' }}>رحلة قديمة تحتاج إغلاقًا: {staleReason}
-          {(t.status === 'AwaitingApproval' || t.status === 'UnderReview') && <div className="sub">تُغلق بالاعتماد{t.status === 'UnderReview' ? ' مع قرار المراجعة' : ''} أدناه.</div>}</div>}
-        {t.reviewReason && <div className="card" style={{ padding: 12, color: 'var(--crit)' }}>سبب المراجعة: {t.reviewReason}</div>}
-        {t.loading?.meterStart != null && <div className="card" style={{ padding: 12 }}>عداد التعبئة: <span className="num">{fmt(t.loading.meterStart)} ← {fmt(t.loading.meterEnd)}</span></div>}
-        {canApprove && (t.status === 'AwaitingApproval' || t.status === 'UnderReview') && (
-          <div className="card" style={{ padding: 12 }}>
-            <label className="fl" htmlFor="note">{t.status === 'UnderReview' ? 'قرار المراجعة وسببه *' : 'ملاحظة الاعتماد'}<textarea id="note" value={note} onChange={e => setNote(e.target.value)} /></label>
-            {act.error && <div className="err">{(act.error as Error).message}</div>}
-            <div className="actions"><button className="btn ok" disabled={act.isPending || (t.status === 'UnderReview' && !note.trim())} onClick={() => act.mutate(t.status === 'UnderReview' ? 'resolve' : 'approve')}>اعتماد العملية</button></div>
-            <div className="sub">يعتمد الرحلة وتقرير التعبئة المرسل لها معًا (اعتماد واحد للعملية).</div>
-          </div>)}
-        <DrawerActions trip={t} stale={phase === 'stale'} canOps={can(me, 'Ops', 'Edit')} canApprove={canApprove} />
-        <section className="panel"><div className="hd"><h3>سجل التدقيق</h3></div>
-          <div className="tblw"><table><tbody>{data.audit.slice().reverse().map((a, i) => <tr key={i}><td className="num">{ksa(a.at)}</td><td><b>{a.action}</b></td><td style={{ whiteSpace: 'normal' }}>{a.detail}</td></tr>)}</tbody></table></div>
-        </section>
+    <Drawer open onClose={onClose} title={`الرحلة ${t.no}`} width={720} className="drawer tr-drawer">
+      <div className="row tr-dh"><StatusChip kind="trip" value={t.status} label={statusLabel} /><PhaseChip phase={phase} label={pLabel} />
+        <span className="sub">{t.snapshot?.driverName} · <span className="num">{t.snapshot?.plate}</span> · {t.snapshot?.stationName}</span></div>
+      <NextActorChip next={data.nextActor} />
+      {orderNo && t.orderId && <div className="tr-order"><ClipboardList size={16} aria-hidden /><span>ضمن طلب العميل <Link className="num" to={`/orders/${t.orderId}`}><b>{orderNo}</b></Link>{customerRef && <span className="sub"> · أمر الشراء {customerRef}</span>} · {t.snapshot?.customerName}</span></div>}
+      <StatStrip min={150} label="كميات الرحلة">
+        <StatTile compact icon={Droplet} label={TERMS.loaded} value={fmt(c.loaded)} unit="لتر" sub={<>سند <span className="num">{t.loading?.docNo ?? '—'}</span></>} />
+        <StatTile compact icon={Droplets} label="المسلّم (عداد التفريغ)" value={fmt(c.delivered)} unit="لتر" />
+        <StatTile compact icon={FileText} label="السند (المعتمد من العميل)" value={fmt(c.receipt)} unit="لتر" />
+      </StatStrip>
+      <div className={`tr-diff ${c.differenceFlag ? 'bad' : ''}`}>
+        <div><Scale size={16} aria-hidden /><span>{TERMS.loadedVsDelivered}</span> <Hint text={DEF.loadedVsDelivered} /><b className="num">{signed(c.difference)}</b><small>لتر</small></div>
+        <div><span>{TERMS.meterVsReceipt}</span> <Hint text={DEF.meterVsReceipt} /><b className="num">{signed(c.meterVsReceipt)}</b><small>لتر</small></div>
+        <Badge tone={c.differenceFlag ? 'crit' : 'ok'}>حد التنبيه ±<span className="num">{fmt(c.tolerance)}</span></Badge>
       </div>
-    </div>
+      {staleReason && <Alert tone="crit">رحلة قديمة تحتاج إغلاقًا: {staleReason}
+        {(t.status === 'AwaitingApproval' || t.status === 'UnderReview') && <div className="sub">تُغلق بالاعتماد{t.status === 'UnderReview' ? ' مع قرار المراجعة' : ''} أدناه.</div>}</Alert>}
+      {t.reviewReason && <Alert tone="crit">سبب المراجعة: {t.reviewReason}</Alert>}
+      {t.loading?.meterStart != null && <div className="tr-meter"><Gauge size={16} aria-hidden /> عداد التعبئة: <span className="num">{fmt(t.loading.meterStart)} ← {fmt(t.loading.meterEnd)}</span></div>}
+      {canApprove && (t.status === 'AwaitingApproval' || t.status === 'UnderReview') && (
+        <Card title={t.status === 'UnderReview' ? 'قرار المراجعة' : 'اعتماد العملية'} icon={CircleCheck} headingLevel={3} className="tr-approve">
+          <label className="fl" htmlFor="note">{t.status === 'UnderReview' ? 'قرار المراجعة وسببه *' : 'ملاحظة الاعتماد'}<textarea id="note" value={note} onChange={e => setNote(e.target.value)} /></label>
+          {act.error && <div className="err" role="alert">{(act.error as Error).message}</div>}
+          <div className="tr-actions"><button className="btn ok" disabled={act.isPending || (t.status === 'UnderReview' && !note.trim())} onClick={() => act.mutate(t.status === 'UnderReview' ? 'resolve' : 'approve')}><CircleCheck size={17} aria-hidden />اعتماد العملية</button></div>
+          <div className="sub">يعتمد الرحلة وتقرير التعبئة المرسل لها معًا (اعتماد واحد للعملية).</div>
+        </Card>)}
+      <DrawerActions trip={t} stale={phase === 'stale'} canOps={can(me, 'Ops', 'Edit')} canApprove={canApprove} />
+      <Card title="سجل التدقيق" icon={History} flush headingLevel={3}>
+        <DataTable rows={data.audit.slice().reverse()} rowKey={(_, i) => String(i)} empty="لا يوجد سجل." columns={[
+          { key: 'at', header: 'الوقت', render: a => <span className="num">{ksa(a.at)}</span> },
+          { key: 'a', header: 'الإجراء', sm: 'lead', render: a => <b>{a.action}</b> },
+          { key: 'd', header: 'التفاصيل', wrap: true, render: a => a.detail },
+        ]} />
+      </Card>
+    </Drawer>
   )
 }
 
@@ -196,28 +220,29 @@ function DrawerActions({ trip, stale, canOps, canApprove }: { trip: FullTrip; st
   return (
     <>
       {act.banner}
-      {pending.length > 0 && <section className="panel"><div className="hd"><h3>طلبات تصحيح بانتظار القرار</h3></div>
-        <div className="tblw"><table><tbody>{pending.map(c => (
-          <tr key={c.id}><td>{fieldName[c.field] ?? c.field}: <span className="num">{c.oldValue} ← {c.newValue}</span><div className="sub">{c.reason}</div></td>
-            {canApprove && <td className="row"><button className="btn ok" onClick={() => act.run(() => post(`/api/trips/${trip.id}/corrections/${c.id}/decide`, { approve: true }), 'اعتُمد التصحيح.')}>اعتماد</button>
-              <button className="btn" onClick={() => act.run(() => post(`/api/trips/${trip.id}/corrections/${c.id}/decide`, { approve: false }), 'رُفض التصحيح.')}>رفض</button></td>}</tr>))}</tbody></table></div></section>}
-      {canOps && open && <section className="panel"><div className="hd"><h3>نقل الطلب لسائق آخر</h3></div>
-        <form className="filter" onSubmit={handover} style={{ boxShadow: 'none' }}><div className="fg">
-          <Field label="إلى السائق *"><select name="toDriverId" required><option value="">اختر</option>{drivers.data?.filter(d => d.id !== trip.driverId).map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select></Field>
+      {pending.length > 0 && <Card title="طلبات تصحيح بانتظار القرار" icon={TriangleExclamationPoint} flush headingLevel={3}>
+        <ul className="tr-corr">{pending.map(c => (
+          <li key={c.id}><div><b>{fieldName[c.field] ?? c.field}:</b> <span className="num">{c.oldValue} ← {c.newValue}</span><div className="sub">{c.reason}</div></div>
+            {canApprove && <div className="row"><button className="btn ok sm" onClick={() => act.run(() => post(`/api/trips/${trip.id}/corrections/${c.id}/decide`, { approve: true }), 'اعتُمد التصحيح.')}>اعتماد</button>
+              <button className="btn sm" onClick={() => act.run(() => post(`/api/trips/${trip.id}/corrections/${c.id}/decide`, { approve: false }), 'رُفض التصحيح.')}>رفض</button></div>}</li>))}</ul>
+      </Card>}
+      {canOps && open && <Card title="نقل الطلب لسائق آخر" icon={UserRoundCog} headingLevel={3}>
+        <form onSubmit={handover}><div className="ds-form-grid">
+          <Field label="إلى السائق" required><select name="toDriverId" required><option value="">اختر</option>{drivers.data?.filter(d => d.id !== trip.driverId).map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select></Field>
           {trip.loading && <Field label="قراءة العداد عند التسليم"><input name="meterReading" type="number" min={0} /></Field>}
           {trip.loading && <Field label="الكمية المتبقية (لتر)"><input name="remaining" type="number" min={0} /></Field>}
-          <Field label="السبب *"><input name="note" required maxLength={1000} /></Field>
-          <label className="fl" style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}><input type="checkbox" name="moveVehicle" /> نقل المركبة معه</label>
+          <Field label="السبب" required><input name="note" required maxLength={1000} /></Field>
+          <label className="fl inline tr-check"><input type="checkbox" name="moveVehicle" /> نقل المركبة معه</label>
         </div><RefusalView error={move.error} />{move.isSuccess && <div className="okmsg" role="status">نُقل الطلب، وسيؤكد السائق المستلم من التطبيق.</div>}
-        <div className="actions"><button className="btn pri" disabled={move.isPending}>نقل</button></div></form></section>}
-      {canOps && stale && ['WaitingLoad', 'Loaded', 'EnRoute', 'Arrived', 'Unloading'].includes(trip.status) && <section className="panel"><div className="hd"><h3>إغلاق رحلة قديمة</h3></div>
-        <form className="filter" onSubmit={closeStale} style={{ boxShadow: 'none' }}>
-          <div className="sub">{trip.status === 'WaitingLoad' ? 'لم تُحمّل: تُلغى (وإن كان لها تقرير تعبئة مرسل تُحوّل للمراجعة).' : 'حُمّلت بالوقود: تُحوّل «تحت المراجعة» ليغلقها المشرف بقرار.'}</div>
-          <div className="fg"><Field label="سبب الإغلاق *"><input name="reason" required minLength={3} maxLength={500} /></Field></div>
-          <div className="actions"><button className="btn" disabled={act.busy}>إغلاق الرحلة القديمة</button></div></form></section>}
-      {canOps && open && <section className="panel"><div className="hd"><h3>إلغاء الطلب</h3></div>
-        <form className="filter" onSubmit={cancel} style={{ boxShadow: 'none' }}><div className="fg"><Field label="سبب الإلغاء *"><input name="note" required maxLength={1000} /></Field></div>
-          <div className="actions"><button className="btn" disabled={act.busy}>إلغاء الطلب</button></div></form></section>}
+        <div className="tr-actions"><Button type="submit" variant="primary" loading={move.isPending}>نقل</Button></div></form></Card>}
+      {canOps && stale && ['WaitingLoad', 'Loaded', 'EnRoute', 'Arrived', 'Unloading'].includes(trip.status) && <Card title="إغلاق رحلة قديمة" icon={Archive} headingLevel={3}>
+        <form onSubmit={closeStale}>
+          <div className="sub" style={{ marginBottom: 10 }}>{trip.status === 'WaitingLoad' ? 'لم تُحمّل: تُلغى (وإن كان لها تقرير تعبئة مرسل تُحوّل للمراجعة).' : 'حُمّلت بالوقود: تُحوّل «تحت المراجعة» ليغلقها المشرف بقرار.'}</div>
+          <Field label="سبب الإغلاق" required><input name="reason" required minLength={3} maxLength={500} /></Field>
+          <div className="tr-actions"><Button type="submit" loading={act.busy}>إغلاق الرحلة القديمة</Button></div></form></Card>}
+      {canOps && open && <Card title="إلغاء الطلب" icon={XCircle} headingLevel={3} className="tr-cancel">
+        <form onSubmit={cancel}><Field label="سبب الإلغاء" required><input name="note" required maxLength={1000} /></Field>
+          <div className="tr-actions"><Button type="submit" className="danger-ghost" loading={act.busy}>إلغاء الطلب</Button></div></form></Card>}
     </>
   )
 }

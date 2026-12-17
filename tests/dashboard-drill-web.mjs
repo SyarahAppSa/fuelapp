@@ -30,7 +30,7 @@ await page.waitForSelector('nav', { timeout: 15000 });
 // in-app navigation (no full reload: each reload refreshes the session, and sign-in calls are rate-limited per IP)
 const spa = (path) => page.evaluate(p => { history.pushState({}, '', p); dispatchEvent(new PopStateEvent('popstate')) }, path);
 const dash = async () => {
-  await spa(`/?from=${PERIOD}&to=${PERIOD}`);
+  await spa(`/dashboard?from=${PERIOD}&to=${PERIOD}`);
   try { await page.waitForSelector('[data-card="operations"]', { timeout: 15000 }) }
   catch { ok(false, `dashboard ${PERIOD}: the numbers are not links to their records (no drill-down cards)`); await browser.close(); process.exit(1) }
 };
@@ -100,18 +100,18 @@ const T = table(wb, 'العمليات');
 ok(T.rows.length === shownCount && wb.sheets.includes('تعريفات'), `Excel from the screen: ${T.rows.length} rows = ${shownCount} on screen; sheets ${wb.sheets.join('، ')}`);
 
 // the period may also come as full KSA days in the address (not only yyyy-mm)
-await spa(`/?from=${from}&to=${to}`);
+await spa(`/dashboard?from=${from}&to=${to}`);
 await page.waitForSelector('[data-card="operations"]');
 await page.waitForLoadState('networkidle');
 ok((await page.getAttribute('[data-card="operations"]', 'href'))?.includes(`from=${from}&to=${to}`) && n(await page.locator('[data-card="operations"] [data-value]').innerText()) === D.operations,
-  `dashboard /?from=${from}&to=${to}: same period and ${D.operations} operations (full dates are not replaced by the current month)`);
+  `dashboard /dashboard?from=${from}&to=${to}: same period and ${D.operations} operations (full dates are not replaced by the current month)`);
 const half = `${PERIOD}-15`;
-await spa(`/?from=${from}&to=${half}`);
+await spa(`/dashboard?from=${from}&to=${half}`);
 await page.waitForFunction(h => document.querySelector('[data-card="operations"]')?.getAttribute('href')?.includes('to=' + h), half, { timeout: 10000 }).catch(() => {});
 const Dh = (await call(admin, 'GET', `/api/dashboard/summary?from=${from}&to=${half}`)).j;
 await page.waitForLoadState('networkidle');
-ok(n(await page.locator('[data-card="operations"] [data-value]').innerText()) === Dh.operations, `dashboard /?from=${from}&to=${half}: ${Dh.operations} operations of the half month`);
-await spa('/?from=2026-13&to=garbage');
+ok(n(await page.locator('[data-card="operations"] [data-value]').innerText()) === Dh.operations, `dashboard /dashboard?from=${from}&to=${half}: ${Dh.operations} operations of the half month`);
+await spa('/dashboard?from=2026-13&to=garbage');
 await page.waitForSelector('.err[role=alert]', { timeout: 5000 }).catch(() => {});
 ok(await page.locator('.err[role=alert]').count() === 1, 'an invalid period in the address is reported, not silently replaced');
 

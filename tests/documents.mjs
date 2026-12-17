@@ -3,6 +3,7 @@
 // configurable mandatory types blocking dispatch, company isolation.
 // Run on a fresh database with the demo seed: API=http://127.0.0.1:5005 node tests/documents.mjs
 import { call as rawCall, token, login, B } from './fuauth.mjs';
+import { attachRequiredDocs } from './order-docs.mjs';
 async function call(...args) { for (let i = 0; ; i++) { const r = await rawCall(...args); if (r.s !== 429 || i > 30) return r; await new Promise(res => setTimeout(res, 3000)); } }
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1 };
 const P = (t, p, b) => call(t, 'POST', p, b ?? {});
@@ -128,6 +129,7 @@ ok(['تسجيل وثيقة', 'إرفاق نسخة الوثيقة', 'تجديد �
 // ── readiness: mandatory types (configurable) ────────────────────────────────────────────────────────────────────
 const C = (await G(admin, '/api/master/customers')).j[0], st = (await G(admin, '/api/master/stations')).j[0];
 const order = (await P(sup, '/api/orders', { customerId: C.id, type: 'Transport', product: 'ديزل', qtyRequested: 3000, priority: 'Scheduled' })).j.order;
+await attachRequiredDocs(sup, order.id);   // «أمر الشراء من العميل» is required before dispatch
 r = await P(sup, `/api/orders/${order.id}/trips`, { vehicleId: V2.id, stationId: st.id, sourceRef: `D-${tag}`, qty: 3000 });
 ok(r.s === 400 && r.j.error === `لا يمكن إسناد الرحلة: وثيقة «رخصة القيادة» للسائق ${dr2.name} منتهية بتاريخ ${licExpiry}. للإسناد رغم ذلك اكتب سبب التجاوز.`, 'expired licence of the truck\'s driver refuses dispatch: ' + r.j.error);
 const lt = T['رخصة القيادة'];

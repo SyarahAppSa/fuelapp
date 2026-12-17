@@ -186,11 +186,13 @@ public class DocumentsController(FuelUpDb db, ActorAccessor actor, AuditWriter a
         Check(type, number, category, issuer, issue, expiry);
         if (d.Expiry is { } old && expiry is { } nu && nu <= old) throw new DomainException($"تاريخ الانتهاء الجديد يجب أن يكون بعد الحالي ({old:yyyy-MM-dd}).");
         var before = Values(d);
+        var oldExpiry = d.Expiry;
         var v = new FleetDocumentVersion { DocumentId = d.Id, Version = d.Version + 1, Kind = "تجديد", Number = number, Category = category, Issuer = issuer, IssueDate = issue, Expiry = expiry, Note = i.Note?.Trim(), ByUserId = a.UserId };
         db.DocumentVersions.Add(v);
         (d.Number, d.Category, d.Issuer, d.IssueDate, d.Expiry, d.Version, d.CurrentVersionId, d.UpdatedAt) = (number, category, issuer, issue, expiry, v.Version, v.Id, DateTimeOffset.UtcNow);
         audit.Write(a, "document", d.Id, "تجديد الوثيقة", $"الإصدار {v.Version}" + (string.IsNullOrWhiteSpace(i.Note) ? "" : $" · {i.Note.Trim()}"), before, Values(d));
         await db.SaveChangesAsync();
+        await WorkNotify.AfterDocumentAsync(db, a, d, oldExpiry);   // the truck / driver is ready again → the dispatchers are told
         return Ok(new { d.Id, versionId = v.Id, version = v.Version });
     }
 
@@ -204,10 +206,12 @@ public class DocumentsController(FuelUpDb db, ActorAccessor actor, AuditWriter a
         var (number, category, issuer, issue, expiry) = (Keep(type, "number", i.Number), Keep(type, "category", i.Category), Keep(type, "issuer", i.Issuer), Keep(type, "issueDate", i.IssueDate), Keep(type, "expiry", i.Expiry));
         Check(type, number, category, issuer, issue, expiry);
         var before = Values(d);
+        var oldExpiry = d.Expiry;
         (d.Number, d.Category, d.Issuer, d.IssueDate, d.Expiry, d.UpdatedAt) = (number, category, issuer, issue, expiry, DateTimeOffset.UtcNow);
         if (Values(d) == before) return Ok(new { d.Id });
         audit.Write(a, "document", d.Id, "تصحيح بيانات الوثيقة", i.Reason.Trim(), before, Values(d));
         await db.SaveChangesAsync();
+        await WorkNotify.AfterDocumentAsync(db, a, d, oldExpiry);
         return Ok(new { d.Id });
     }
 

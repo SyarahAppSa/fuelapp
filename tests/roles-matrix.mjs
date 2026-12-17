@@ -1,5 +1,5 @@
 // Roles, sections and company isolation: a server-side permission matrix.
-// For every API endpoint (all 162, enumerated from the controllers) it states which accounts may view / edit / export,
+// For every API endpoint (all 202, enumerated from the controllers) it states which accounts may view / edit / export,
 // calls it as each role and compares what the server actually allows with what the role's sections allow.
 // Then company B («الخليج») tries every list / detail / export / attachment endpoint of company A, including by id.
 // Prints both tables and fails on any violation.
@@ -87,16 +87,21 @@ const attWo = woDet.attachments?.[0]?.id;
 const attDoc = docs.map(() => null) && (await (async () => { for (const d of docs.filter(x => x.hasCopy).slice(0, 5)) { const v = (await G(admin, `/api/documents/${d.id}`)).j.versions.find(v => v.files?.length); if (v) return v.files[0].id; } })());
 ok(tripOwn && tripOther && order && frApproved && partScrapped && woClosed && trDone && doc && attRec && attFill, 'sample data of company A found (trips, orders, fill reports, parts, work orders, transfers, documents, attendance, photos)');
 const X = randomUUID();   // an id that exists nowhere
-const limits = (await G(admin, '/api/readiness/limits')).j;   // PUT back unchanged: the probe changes nothing
+const limits = (await G(admin, '/api/readiness/limits')).j;
+const orderDocPolicy = (await G(admin, '/api/order-docs/policy')).j;   // PUT back unchanged   // PUT back unchanged: the probe changes nothing
 const ownMeter = me.driver.vehicles.find(v => v.meterId)?.meterId;
 const otherMeter = meters.find(m => m.id !== ownMeter && m.vehicleId)?.id;
 ok(ownMeter && otherMeter, "driver1's truck meter and another truck's meter found");
+const sites = (await G(admin, '/api/sites')).j, site = sites.find(x => x.tanks.length), tank = site?.tanks[0];
+const company = (await G(admin, '/api/settings/company')).j.settings;   // PUT back unchanged: the probe changes nothing
+ok(site && tank && company, `a site tank of company A found («${tank?.name}» at ${site?.name}) and the company settings read`);
 
 // ── 3. the matrix ─────────────────────────────────────────────────────────────────────────────────────────────────
 // rule(p, m): may this account do it? p = its section levels from /api/me, m = /api/me. V/E = at least View / Edit.
 const V = (p, s) => p[s] === 'View' || p[s] === 'Edit', E = (p, s) => p[s] === 'Edit';
 const any = () => true;
 const isDriverRole = (m) => m.role === 'Driver';
+const office = (p) => Object.entries(p).some(([k, v]) => v !== 'None' && !['Driver', 'VehicleFile', 'Attendance'].includes(k));   // CompanySettings.IsOffice
 const officeVehicleFile = (p, m) => V(p, 'Custody') || (V(p, 'VehicleFile') && !isDriverRole(m));   // the truck file is an office tool; drivers see their own custody only
 const readinessRead = (p, m) => V(p, 'Ops') || V(p, 'Assign') || (V(p, 'VehicleFile') && !isDriverRole(m));   // ReadinessController.CanRead
 const docsView = (p, m) => V(p, 'Documents') || V(p, 'Ops') || V(p, 'Master') || (V(p, 'VehicleFile') && !isDriverRole(m));
@@ -246,6 +251,32 @@ const M = [
   ['edit', 'PUT', `/api/documents/types/${X}`, (p) => E(p, 'Documents'), { name: 'نوع', appliesTo: 'vehicle', fields: [] }],
   ['edit', 'PUT', '/api/documents/settings', (p) => E(p, 'Documents'), { offsets: [] }],
   ['edit', 'POST', '/api/documents/run-alerts', (p, m) => m.role === 'Admin', undefined, 'administrators only (runs the daily check)'],
+  // operations cycle (docs/OPS-CYCLE.md): company settings, site tanks and their ledger, trip charges, invoices, «مطابقة الشحنة»
+  ['view', 'GET', '/api/settings/company', office],
+  ['edit', 'PUT', '/api/settings/company', (p) => E(p, 'Users'), company, 'unchanged values: nothing changes'],
+  ['view', 'GET', '/api/sites', (p) => V(p, 'Sites')], ['view', 'GET', `/api/sites/${site.id}/tanks`, (p) => V(p, 'Sites')],
+  ['view', 'GET', `/api/sites/${site.id}/tanks/${tank.id}/movements`, (p) => V(p, 'Sites')],
+  ['view', 'GET', `/api/sites/${site.id}/overview`, (p) => V(p, 'Sites')],
+  ['view', 'GET', '/api/disruptions', (p) => V(p, 'Ops') || V(p, 'Assign')], ['view', 'GET', '/api/disruptions/count', (p) => V(p, 'Ops') || V(p, 'Assign')],
+  ['edit', 'POST', `/api/disruptions/${X}/resolve`, (p) => E(p, 'Assign'), { action: 'accept-delay', note: 'اختبار المصفوفة' }],
+  ['edit', 'POST', `/api/sites/${X}/tanks`, (p) => E(p, 'Sites'), { name: 'خزان', product: 'ديزل', capacity: 100, safetyLevel: 0, dailyUsage: 0 }],
+  ['edit', 'PUT', `/api/sites/${X}/tanks/${X}`, (p) => E(p, 'Sites'), { name: 'خزان', product: 'ديزل', capacity: 100, safetyLevel: 0, dailyUsage: 0 }],
+  ['edit', 'POST', `/api/sites/${X}/tanks/${X}/movements`, (p) => E(p, 'Sites'), { kind: 'Issue', qty: 1 }],
+  ['edit', 'PUT', `/api/orders/${X}/tank`, (p) => E(p, 'Sites'), { tankId: null }], ['edit', 'PUT', `/api/trips/${X}/tank`, (p) => E(p, 'Sites'), { tankId: null }],
+  ['view', 'GET', '/api/charges', (p) => V(p, 'Ops')],
+  ['edit', 'POST', '/api/charges', (p) => E(p, 'Ops'), { tripId: X, kind: 'Waiting', amount: 1, note: 'اختبار المصفوفة' }],
+  ['edit', 'POST', `/api/charges/${X}/approve`, (p) => E(p, 'Approve'), {}], ['edit', 'POST', `/api/charges/${X}/reject`, (p) => E(p, 'Approve'), { note: 'اختبار' }],
+  ['view', 'GET', `/api/orders/${order.id}/reconciliation`, (p) => V(p, 'Ops')],
+  ['edit', 'POST', `/api/orders/${X}/invoice`, (p) => E(p, 'Costs'), {}],
+  ['view', 'GET', '/api/invoices', (p) => V(p, 'Costs')], ['view', 'GET', `/api/invoices/${X}`, (p) => V(p, 'Costs')],
+  ['edit', 'POST', `/api/invoices/${X}/issue`, (p) => E(p, 'Costs'), {}],
+  // «لوحة عملي»: own inbox (items filtered by permission), readiness list, unified search; order documents and their policy
+  ['self', 'GET', '/api/work/inbox', any], ['view', 'GET', '/api/work/readiness', readinessRead],
+  ['self', 'GET', `/api/search?q=${encodeURIComponent('عميل')}`, any, undefined, 'every account may search; the groups returned follow its sections'],
+  ['view', 'GET', `/api/orders/${order.id}/documents`, (p) => V(p, 'Ops')], ['view', 'GET', `/api/orders/${order.id}/documents/${X}`, (p) => V(p, 'Ops')],
+  ['edit', 'POST', `/api/orders/${X}/documents`, (p) => E(p, 'Ops'), 'ORDER-DOC', 'attach to an order (random id → 404 for Ops:Edit)'],
+  ['view', 'GET', '/api/order-docs/policy', (p) => V(p, 'Ops')],
+  ['edit', 'PUT', '/api/order-docs/policy', (p) => E(p, 'Master'), orderDocPolicy, 'the current policy sent back unchanged'],
   // users and security log
   ['view', 'GET', '/api/users', (p) => V(p, 'Users')], ['view', 'GET', '/api/security/events', (p) => V(p, 'Users')],
   ['edit', 'POST', '/api/users', (p) => E(p, 'Users'), { username: 'matrix.probe', displayName: 'xx', password: 'short', role: 'Viewer' }],
@@ -272,7 +303,15 @@ const missing = codeEndpoints.map(pattern).filter(e => !covered.has(e));
 ok(codeEndpoints.length >= 160 && missing.length === 0, `all ${codeEndpoints.length} endpoints of the controllers are in the matrix` + (missing.length ? ` — missing: ${missing.join(', ')}` : ''));
 
 const jpeg = Buffer.concat([Buffer.from([0xFF, 0xD8, 0xFF, 0xE0, 0, 16, 0x4A, 0x46, 0x49, 0x46, 0, 1]), Buffer.alloc(200, 7), Buffer.from([0xFF, 0xD9])]);
+// the API limits requests per user per minute: wait and retry on 429 (as call() does) instead of reading it as a refusal
 async function send(t, method, path, body) {
+  for (let i = 0; ; i++) { const r = await send1(t, method, path, body); if (r.s !== 429 || i > 30) return r; await new Promise(res => setTimeout(res, 3000)); }
+}
+async function send1(t, method, path, body) {
+  if (body === 'ORDER-DOC') {
+    const f = new FormData(); f.append('file', new Blob([Buffer.from('%PDF-1.4\n%%EOF\n')], { type: 'application/pdf' }), 'po.pdf'); f.append('code', 'customer-po');
+    return { s: (await fetch(B + path, { method, headers: { authorization: 'Bearer ' + t }, body: f })).status };
+  }
   if (body === 'FORM' || body === 'ATTACH-PART') {
     const f = new FormData(); f.append('file', new Blob([jpeg], { type: 'image/jpeg' }), 'm.jpg');
     if (body === 'FORM') { f.append('kind', 'tank-pre-fill'); f.append('clientId', randomUUID()); }
@@ -280,7 +319,9 @@ async function send(t, method, path, body) {
     const r = await fetch(B + path, { method, headers: { authorization: 'Bearer ' + t }, body: f });
     return { s: r.status };
   }
-  if (method === 'GET') { const r = await fetch(B + path, { headers: { authorization: 'Bearer ' + t } }); await r.arrayBuffer(); return { s: r.status }; }
+  if (method === 'GET') {   // a 429 (per-account rate limit, now ~190 endpoints) is waited out, as call() does
+    for (let i = 0; ; i++) { const r = await fetch(B + path, { headers: { authorization: 'Bearer ' + t } }); await r.arrayBuffer(); if (r.status !== 429 || i > 30) return { s: r.status }; await new Promise(res => setTimeout(res, 3000)); }
+  }
   return call(t, method, path, body ?? (method === 'GET' ? undefined : {}));
 }
 // outcome: A = allowed (2xx; for writes also 400/404/409, i.e. the permission check passed and a rule or a missing record stopped it), D = denied (403)
@@ -366,7 +407,7 @@ const iso = [
   ['GET', `/api/custody/parts/${A.part}`], ['GET', `/api/attachments/by-owner/${A.part}?ownerType=part`], ['GET', `/api/custody/workorders/${A.wo}`], ['GET', `/api/attachments/by-owner/${A.wo}?ownerType=workorder`],
   ...(A.attWo ? [['GET', `/api/attachments/${A.attWo}`]] : []), ['GET', `/api/custody/vehicles/${A.vehicle}`], ['GET', `/api/custody/reports/history?partId=${A.part}`],
   ['GET', `/api/documents/${A.doc}`], ['GET', `/api/attachments/by-owner/${A.docVer}?ownerType=docversion`], ...(A.attDoc ? [['GET', `/api/attachments/${A.attDoc}`]] : []),
-  ['GET', `/api/meters/${A.meter}/ledger`],
+  ['GET', `/api/meters/${A.meter}/ledger`], ['GET', `/api/orders/${A.order}/documents`], ['POST', `/api/orders/${A.order}/documents`, 'ORDER-DOC'],
   ['PUT', `/api/attendance/${A.att}`, okBody.attendanceFix], ['PUT', `/api/master/vehicles/${A.vehicle}?reason=x`, { plate: 'غزو 1', capacity: 1 }],
   ['POST', `/api/assignments/vehicles/${A.vehicle}`, { driverId: null }], ['POST', `/api/meters/${A.meter}/reset`, { type: 'تصفير', reason: 'اختبار', newBaseline: 0 }],
   ['POST', `/api/trips/${A.trip}/cancel`, { note: 'غزو' }], ['POST', `/api/trips/${A.trip}/corrections`, { field: 'qty', newValue: '1', reason: 'غزو' }],
@@ -383,6 +424,13 @@ const iso = [
   ['POST', '/api/trips', { customerId: A.customer, stationId: X, sourceRef: 'x', product: 'ديزل', qtyRequested: 1 }],
   ['POST', '/api/custody/workorders', { vehicleId: A.vehicle, type: 'صيانة', description: 'غزو بين الشركات' }],
   ['POST', '/api/attachments', 'ISO-ATTACH'],
+  ['GET', `/api/sites/${site.id}/overview`], ['POST', `/api/disruptions/${A.trip}/resolve`, { action: 'accept-delay', note: 'غزو بين الشركات' }],
+  ['GET', `/api/sites/${site.id}/tanks`], ['GET', `/api/sites/${site.id}/tanks/${tank.id}/movements`], ['GET', `/api/orders/${A.order}/reconciliation`],
+  ['POST', `/api/sites/${site.id}/tanks/${tank.id}/movements`, { kind: 'Count', qty: 0, note: 'غزو بين الشركات' }],
+  ['PUT', `/api/sites/${site.id}/tanks/${tank.id}`, { name: 'غزو', product: 'ديزل', capacity: 100, safetyLevel: 0, dailyUsage: 0 }],
+  ['POST', `/api/sites/${site.id}/tanks`, { name: 'غزو', product: 'ديزل', capacity: 100, safetyLevel: 0, dailyUsage: 0 }],
+  ['PUT', `/api/trips/${A.trip}/tank`, { tankId: null }], ['PUT', `/api/orders/${A.order}/tank`, { tankId: null }],
+  ['POST', '/api/charges', { tripId: A.trip, kind: 'Other', amount: 1, note: 'غزو بين الشركات' }], ['POST', `/api/orders/${A.order}/invoice`, {}],
 ];
 const isoRows = [];
 for (const [m, p, b] of iso) {
@@ -395,12 +443,12 @@ for (const [m, p, b] of iso) {
 }
 // lists and exports of company B must not contain a single id or name of company A
 const aIds = new Set([...trips.map(t => t.id), ...orders.map(o => o.id), ...frs.map(r => r.id), ...parts.map(x => x.id), ...wos.map(w => w.id), ...docs.map(d => d.id),
-  ...vehicles.map(v => v.id), ...customers.map(c => c.id), ...users.map(u => u.id), ...transfers.map(t => t.id), ...att.map(a => a.id), ...warehouses.map(w => w.id), ...catalog.map(c => c.id)]);
+  ...vehicles.map(v => v.id), ...customers.map(c => c.id), ...users.map(u => u.id), ...transfers.map(t => t.id), ...att.map(a => a.id), ...warehouses.map(w => w.id), ...catalog.map(c => c.id), ...sites.flatMap(x => x.tanks.map(t => t.id))]);
 const lists = ['/api/trips?size=100', '/api/orders?size=100', '/api/dispatch', '/api/fill-reports', '/api/fill-reports/loading', '/api/custody/parts', '/api/custody/workorders', '/api/custody/transfers',
   '/api/custody/warehouses', '/api/custody/catalog', '/api/custody/vehicles', '/api/custody/holders', '/api/documents', '/api/documents/expiring', '/api/attendance', '/api/master/vehicles',
-  '/api/master/customers', '/api/master/drivers', '/api/master/meters', '/api/users', '/api/assignments/vehicles', '/api/reports/fill-operations', '/api/notifications', '/api/security/events', '/api/dashboard/summary',
+  '/api/master/customers', '/api/master/drivers', '/api/master/meters', '/api/users', '/api/assignments/vehicles', '/api/sites', '/api/charges', '/api/invoices', '/api/reports/fill-operations', '/api/notifications', '/api/security/events', '/api/dashboard/summary',
   '/api/custody/reports/custody', '/api/custody/reports/issues', `/api/documents?ownerId=${A.vehicle}`, `/api/custody/workorders?vehicleId=${A.vehicle}`, `/api/custody/parts?vehicleId=${A.vehicle}`,
-  `/api/attendance?userId=${A.user}`, `/api/reports/fill-operations?driverId=${trips[0].driverId}`, `/api/trips?driverId=${trips[0].driverId}`];
+  `/api/attendance?userId=${A.user}`, '/api/work/inbox', '/api/work/readiness', `/api/search?q=${encodeURIComponent(customers[0].name.slice(0, 6))}`, `/api/search?q=${encodeURIComponent(vehicles[0].plate)}`, `/api/reports/fill-operations?driverId=${trips[0].driverId}`, `/api/trips?driverId=${trips[0].driverId}`];
 for (const p of lists) {
   const r = await call(gulf, 'GET', p);
   const leak = [...JSON.stringify(r.j).matchAll(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g)].map(x => x[0]).filter(id => aIds.has(id));
@@ -438,5 +486,7 @@ ok((await G(admin, `/api/orders/${A.order}`)).j.order.status === order.status, "
 ok((await G(admin, '/api/users')).j.find(u => u.id === A.user).isActive, "company A's supervisor still active");
 ok(!(await G(admin, `/api/custody/workorders/${A.wo}`)).j.description.includes('غزو'), "company A's work order unchanged");
 ok((await G(admin, `/api/documents/${A.doc}`)).j.document.number !== 'غزو', "company A's document unchanged");
+const tankAfter = (await G(admin, `/api/sites/${site.id}/tanks/${tank.id}/movements`)).j.tank;
+ok(tankAfter.name === tank.name && tankAfter.balance === tank.balance && !(await G(admin, `/api/sites/${site.id}/tanks`)).j.some(t => t.name === 'غزو'), "company A's tank, its balance and its site unchanged");
 
 console.log(fails ? `\n${fails} check(s) failed` : '\nall checks passed');

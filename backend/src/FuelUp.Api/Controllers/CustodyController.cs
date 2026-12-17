@@ -563,6 +563,8 @@ public class CustodyController(FuelUpDb db, ActorAccessor actor, AuditWriter aud
             var t = await db.CustodyTransfers.FirstOrDefaultAsync(x => x.Id == id) ?? throw new NotFoundException("التسليم");
             if (!MayDecide(a, t)) throw new ForbiddenException();
             await AcceptAsync(a, t, i);
+            await db.SaveChangesAsync();
+            await WorkNotify.AfterCustodyDecidedAsync(db, a, t);   // the storekeeper's follow-up item is cleared and he is told
             return Ok(TransferRow(t, await CustodyLookups.LoadAsync(db)));
         });
     }
@@ -654,6 +656,8 @@ public class CustodyController(FuelUpDb db, ActorAccessor actor, AuditWriter aud
                 LogQty(a, "handover-rejected", t.CatalogId, t.Qty, m => { m.TransferId = t.Id; m.Reason = i.Reason.Trim(); m.Note = $"أعيدت الكمية إلى {t.FromName}"; });
             }
             audit.Write(a, "custodytransfer", t.Id, "رفض استلام", $"{t.No}: {i.Reason.Trim()}");
+            await db.SaveChangesAsync();
+            await WorkNotify.AfterCustodyDecidedAsync(db, a, t);
             return Ok(TransferRow(t, await CustodyLookups.LoadAsync(db)));
         });
     }
@@ -1387,6 +1391,7 @@ public class CustodyController(FuelUpDb db, ActorAccessor actor, AuditWriter aud
         if (i.LaborCost is { } lc) w.LaborCost = lc;
         audit.Write(a, "workorder", w.Id, "إغلاق أمر صيانة", $"{w.No} · أجور {CustodyText.N(w.LaborCost)}");
         await db.SaveChangesAsync();
+        await WorkNotify.AfterWorkOrderClosedAsync(db, a, w);   // the truck is ready again → the dispatchers are told
         return Ok(new { w.Id, w.Closed });
     }
 

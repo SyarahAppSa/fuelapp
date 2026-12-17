@@ -1,15 +1,22 @@
+// «الأمان والجلسات»: my two-step verification, my signed-in devices, my password; for user administrators the accounts
+// (enable / disable / end sessions / reset two-step) and the security event log.
 import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Clock, KeyRound, LaptopMinimal, ListChecks, LogOut, ShieldAlert, ShieldCheck, Smartphone, UsersRound } from 'lucide-react'
 import { api, can, ksa, post } from '../api'
 import { useMe } from '../App'
+import { Avatar, Badge, Button, Card, Confirm, DataTable, Field, PageHeader, StatStrip, StatTile, Tabs, type Column } from '../ds'
+import { Count } from './adminKit'
 
 interface Session { id: string; client: string; ip?: string; userAgent?: string; createdAt: string; lastSeenAt: string; current: boolean }
 interface MySec { mfaEnabled: boolean; mfaRequired: boolean; recoveryCodesLeft: number; lastLoginAt?: string; lastLoginIp?: string; passwordChangedAt: string }
 interface UserRow { id: string; username: string; displayName: string; role: string; isActive: boolean; mfaEnabled: boolean; lockoutUntil?: string; lastLoginAt?: string }
 interface SecEvent { at: string; action: string; severity: 'Low' | 'Medium' | 'High'; detail?: string; ip?: string; user?: string }
 
-const sevChip = { Low: 'st-Approved', Medium: 'st-AwaitingApproval', High: 'st-UnderReview' } as const
+const sevTone = { Low: 'ok', Medium: 'warn', High: 'crit' } as const
 const sevLabel = { Low: 'منخفض', Medium: 'متوسط', High: 'مرتفع' } as const
+const ROLE: Record<string, string> = { Admin: 'مدير المنظومة', OpsSupervisor: 'مشرف تشغيل', Storekeeper: 'أمين مستودع', Driver: 'سائق', Viewer: 'اطلاع فقط', Custom: 'مخصص' }
+type Ask = { title: string; text: string; path: string; okText: string; label: string }
 
 export default function Security() {
   const { data: me } = useMe()
@@ -20,11 +27,14 @@ export default function Security() {
   const users = useQuery({ queryKey: ['users'], queryFn: () => api<UserRow[]>('/api/users'), enabled: isUserAdmin })
   const events = useQuery({ queryKey: ['secevents'], queryFn: () => api<SecEvent[]>('/api/security/events?take=100'), enabled: isUserAdmin })
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const [ask, setAsk] = useState<Ask | null>(null)
+  const [sev, setSev] = useState('all')
   const act = useMutation({
     mutationFn: ({ path, body }: { path: string; body?: unknown; okText: string }) => post(path, body),
-    onSuccess: (_d, v) => { setMsg({ ok: true, text: v.okText }); qc.invalidateQueries() },
-    onError: (e) => setMsg({ ok: false, text: (e as Error).message }),
+    onSuccess: (_d, v) => { setMsg({ ok: true, text: v.okText }); setAsk(null); qc.invalidateQueries() },
+    onError: (e) => { setMsg({ ok: false, text: (e as Error).message }); setAsk(null) },
   })
+  const run = (path: string, okText: string) => act.mutate({ path, okText })
 
   function changePassword(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -34,78 +44,83 @@ export default function Security() {
     e.currentTarget.reset()
   }
 
+  const s = sec.data
+  const sessionCols: Column<Session>[] = [
+    { key: 'd', header: 'الجهاز', sm: 'lead', wrap: true, render: x => <span className="adm-who"><span className="adm-dev">{x.client === 'web' ? <LaptopMinimal size={17} aria-hidden /> : <Smartphone size={17} aria-hidden />}</span>
+      <span><b>{x.client === 'web' ? 'متصفح' : 'تطبيق الجوال'}</b>{x.current && <Badge tone="ok" dot className="adm-ms">هذا الجهاز</Badge>}<span className="sub adm-ua">{x.userAgent?.slice(0, 70)}</span></span></span> },
+    { key: 'ip', header: 'عنوان IP', render: x => <span className="num">{x.ip}</span> },
+    { key: 'c', header: 'بدأت', render: x => <span className="num">{ksa(x.createdAt)}</span> },
+    { key: 'l', header: 'آخر نشاط', render: x => <span className="num">{ksa(x.lastSeenAt)}</span> },
+    { key: 'a', header: '', render: x => !x.current && <Button size="sm" variant="quiet" icon={LogOut} onClick={() => run(`/api/me/sessions/${x.id}/revoke`, 'أُنهيت الجلسة.')}>إنهاء</Button> },
+  ]
+  const userCols: Column<UserRow>[] = [
+    { key: 'u', header: 'المستخدم', sm: 'lead', render: u => <span className="adm-who"><Avatar name={u.displayName} size={30} /><span><b>{u.displayName}</b><span className="sub num">{u.username}</span></span></span> },
+    { key: 'r', header: 'الدور', render: u => ROLE[u.role] ?? u.role },
+    { key: 's', header: 'الحالة', render: u => { const locked = u.lockoutUntil && new Date(u.lockoutUntil) > new Date()
+      return !u.isActive ? <Badge tone="muted" dot>معطّل</Badge> : locked ? <Badge tone="crit" dot>موقوف مؤقتًا</Badge> : <Badge tone="ok" dot>نشط</Badge> } },
+    { key: 'm', header: 'التحقق بخطوتين', render: u => u.mfaEnabled ? <Badge tone="ok" icon={ShieldCheck}>مفعّل</Badge> : <span className="sub">—</span> },
+    { key: 'l', header: 'آخر دخول', render: u => <span className="num">{ksa(u.lastLoginAt)}</span> },
+    { key: 'a', header: 'إجراءات', render: u => { const locked = u.lockoutUntil && new Date(u.lockoutUntil) > new Date()
+      return <div className="adm-acts">
+        {(locked || !u.isActive) && <Button size="sm" variant="ghost" onClick={() => run(`/api/users/${u.id}/enable`, 'فُعّل الحساب.')}>تفعيل</Button>}
+        {u.isActive && u.id !== me?.id && <Button size="sm" variant="quiet" className="adm-danger" onClick={() => setAsk({ title: `تعطيل حساب ${u.displayName}؟`, text: 'لن يستطيع الدخول، وتُنهى كل جلساته فورًا. يمكن تفعيله لاحقًا.', path: `/api/users/${u.id}/disable`, okText: 'عُطّل الحساب وأُنهيت جلساته.', label: 'تعطيل' })}>تعطيل</Button>}
+        <Button size="sm" variant="quiet" onClick={() => run(`/api/users/${u.id}/revoke-sessions`, 'أُنهيت جلسات المستخدم.')}>إنهاء الجلسات</Button>
+        {me?.role === 'Admin' && u.mfaEnabled && <Button size="sm" variant="quiet" onClick={() => setAsk({ title: `إعادة ضبط التحقق بخطوتين لـ ${u.displayName}؟`, text: 'سيُطلب منه ربط تطبيق المصادقة من جديد عند الدخول التالي.', path: `/api/users/${u.id}/reset-mfa`, okText: 'أُعيد ضبط التحقق بخطوتين.', label: 'إعادة الضبط' })}>إعادة ضبط التحقق</Button>}
+      </div> } },
+  ]
+  const evRows = events.data?.filter(e => sev === 'all' || e.severity === sev)
+  const eventCols: Column<SecEvent>[] = [
+    { key: 't', header: 'الوقت', render: e => <span className="num">{ksa(e.at)}</span> },
+    { key: 's', header: 'الخطورة', render: e => <Badge tone={sevTone[e.severity]} dot>{sevLabel[e.severity]}</Badge> },
+    { key: 'a', header: 'الحدث', sm: 'lead', render: e => <span className="num">{e.action}</span> },
+    { key: 'u', header: 'المستخدم', render: e => e.user ?? '—' },
+    { key: 'ip', header: 'IP', render: e => <span className="num">{e.ip}</span> },
+    { key: 'd', header: 'التفاصيل', wrap: true, render: e => e.detail },
+  ]
+
   return (
     <>
-      <h1>الأمان والجلسات</h1>
-      {msg && <div className={msg.ok ? 'okmsg' : 'err'} role="status" style={{ marginTop: 10 }}>{msg.text}</div>}
+      <PageHeader title="الأمان والجلسات" icon={ShieldCheck} subtitle="التحقق بخطوتين، والأجهزة المتصلة بحسابك، وكلمة المرور." />
+      {msg && <div className={msg.ok ? 'okmsg' : 'err'} role="status" style={{ marginBottom: 14 }}>{msg.text}</div>}
 
-      <div className="kpis">
-        <div className="kpi"><div className="l">التحقق بخطوتين</div><div className="v" style={{ fontSize: 18 }}>{sec.data?.mfaEnabled ? 'مفعّل' : sec.data?.mfaRequired ? 'مطلوب' : 'غير مفعّل'}</div></div>
-        <div className="kpi"><div className="l">رموز الاسترداد المتبقية</div><div className="v">{sec.data?.recoveryCodesLeft ?? '—'}</div></div>
-        <div className="kpi"><div className="l">آخر دخول</div><div className="v num" style={{ fontSize: 16 }}>{ksa(sec.data?.lastLoginAt)}<div className="sub">{sec.data?.lastLoginIp}</div></div></div>
+      <StatStrip min={200} label="حالة حسابي">
+        <StatTile icon={s?.mfaEnabled ? ShieldCheck : ShieldAlert} tone={s?.mfaEnabled ? 'ok' : s?.mfaRequired ? 'crit' : 'warn'} label="التحقق بخطوتين"
+          value={<span className="adm-tv">{s?.mfaEnabled ? 'مفعّل' : s?.mfaRequired ? 'مطلوب' : 'غير مفعّل'}</span>} sub={s?.mfaEnabled ? 'تطبيق المصادقة مربوط' : 'يُطلب عند الدخول'} />
+        <StatTile icon={KeyRound} tone={s && s.mfaEnabled && s.recoveryCodesLeft < 3 ? 'warn' : ''} label="رموز الاسترداد المتبقية" value={s?.recoveryCodesLeft ?? '—'} sub="كل رمز يعمل مرة واحدة" />
+        <StatTile icon={Clock} label="آخر دخول" value={<span className="adm-tv num">{ksa(s?.lastLoginAt)}</span>} sub={s?.lastLoginIp && <span className="num">{s.lastLoginIp}</span>} />
+        <StatTile icon={LaptopMinimal} label="الأجهزة المتصلة" value={sessions.data?.length ?? '—'} sub={`كلمة المرور منذ ${s ? ksa(s.passwordChangedAt).split(',')[0] : '—'}`} />
+      </StatStrip>
+
+      <div className="ds-grid-main adm-gap adm-wide">
+        <Card flush title="أجهزتي المتصلة" icon={LaptopMinimal}
+          actions={(sessions.data?.length ?? 0) > 1 && <Button size="sm" variant="ghost" icon={LogOut} onClick={() => setAsk({ title: 'إنهاء كل الجلسات الأخرى؟', text: 'تُسجَّل الأجهزة الأخرى خروجًا فورًا ويبقى هذا الجهاز متصلًا.', path: '/api/me/sessions/revoke-others', okText: 'أُنهيت كل الجلسات الأخرى.', label: 'إنهاء الجلسات' })}>إنهاء كل الجلسات الأخرى</Button>}>
+          <DataTable columns={sessionCols} rows={sessions.data} rowKey={x => x.id} loading={sessions.isLoading} error={sessions.error} empty="لا توجد جلسات." />
+        </Card>
+        <Card title="تغيير كلمة المرور" icon={KeyRound} sub="تغييرها يُنهي جلساتك على الأجهزة الأخرى.">
+          <form className="adm-form" onSubmit={changePassword}>
+            <div className="adm-grid one">
+              <Field label="كلمة المرور الحالية"><input id="c" name="c" type="password" autoComplete="current-password" required maxLength={128} /></Field>
+              <Field label="الجديدة" hint="10 أحرف على الأقل"><input id="n" name="n" type="password" autoComplete="new-password" required minLength={10} maxLength={64} /></Field>
+              <Field label="تأكيد الجديدة"><input id="n2" name="n2" type="password" autoComplete="new-password" required minLength={10} maxLength={64} /></Field>
+            </div>
+            <div className="adm-actions"><Button type="submit" variant="primary" loading={act.isPending}>تغيير</Button></div>
+          </form>
+        </Card>
       </div>
 
-      <section className="panel" style={{ marginTop: 14 }}>
-        <div className="hd spread"><h3>أجهزتي المتصلة</h3>
-          <button className="btn" onClick={() => act.mutate({ path: '/api/me/sessions/revoke-others', okText: 'أُنهيت كل الجلسات الأخرى.' })}>إنهاء كل الجلسات الأخرى</button></div>
-        <div className="tblw"><table>
-          <thead><tr><th>الجهاز</th><th>عنوان IP</th><th>بدأت</th><th>آخر نشاط</th><th></th></tr></thead>
-          <tbody>{sessions.data?.map(s => (
-            <tr key={s.id}><td>{s.client === 'web' ? 'متصفح' : 'تطبيق الجوال'}{s.current && <span className="chip st-Approved" style={{ marginInlineStart: 8 }}>هذا الجهاز</span>}<div className="sub">{s.userAgent?.slice(0, 60)}</div></td>
-              <td className="num">{s.ip}</td><td className="num">{ksa(s.createdAt)}</td><td className="num">{ksa(s.lastSeenAt)}</td>
-              <td>{!s.current && <button className="btn" onClick={() => act.mutate({ path: `/api/me/sessions/${s.id}/revoke`, okText: 'أُنهيت الجلسة.' })}>إنهاء</button>}</td></tr>
-          ))}</tbody>
-        </table></div>
-      </section>
-
-      <section className="panel" style={{ marginTop: 14 }}>
-        <div className="hd"><h3>تغيير كلمة المرور</h3></div>
-        <form className="filter" onSubmit={changePassword} style={{ boxShadow: 'none' }}>
-          <div className="fg">
-            <label className="fl" htmlFor="c">الحالية<input id="c" name="c" type="password" autoComplete="current-password" required maxLength={128} /></label>
-            <label className="fl" htmlFor="n">الجديدة (10 أحرف على الأقل)<input id="n" name="n" type="password" autoComplete="new-password" required minLength={10} maxLength={64} /></label>
-            <label className="fl" htmlFor="n2">تأكيد الجديدة<input id="n2" name="n2" type="password" autoComplete="new-password" required minLength={10} maxLength={64} /></label>
-          </div>
-          <div className="actions"><button className="btn pri" disabled={act.isPending}>تغيير</button></div>
-        </form>
-      </section>
-
       {isUserAdmin && (
-        <>
-          <section className="panel" style={{ marginTop: 14 }}>
-            <div className="hd"><h3>حسابات المستخدمين</h3></div>
-            <div className="tblw"><table>
-              <thead><tr><th>المستخدم</th><th>الدور</th><th>الحالة</th><th>التحقق بخطوتين</th><th>آخر دخول</th><th>إجراءات</th></tr></thead>
-              <tbody>{users.data?.map(u => {
-                const locked = u.lockoutUntil && new Date(u.lockoutUntil) > new Date()
-                return (
-                  <tr key={u.id}>
-                    <td><b>{u.displayName}</b><div className="sub num">{u.username}</div></td><td>{u.role}</td>
-                    <td>{!u.isActive ? <span className="chip st-Cancelled">معطّل</span> : locked ? <span className="chip st-UnderReview">موقوف مؤقتًا</span> : <span className="chip st-Approved">نشط</span>}</td>
-                    <td>{u.mfaEnabled ? 'مفعّل' : '—'}</td><td className="num">{ksa(u.lastLoginAt)}</td>
-                    <td className="row" style={{ gap: 6 }}>
-                      {(locked || !u.isActive) && <button className="btn" onClick={() => act.mutate({ path: `/api/users/${u.id}/enable`, okText: 'فُعّل الحساب.' })}>تفعيل</button>}
-                      {u.isActive && u.id !== me?.id && <button className="btn" onClick={() => act.mutate({ path: `/api/users/${u.id}/disable`, okText: 'عُطّل الحساب وأُنهيت جلساته.' })}>تعطيل</button>}
-                      <button className="btn" onClick={() => act.mutate({ path: `/api/users/${u.id}/revoke-sessions`, okText: 'أُنهيت جلسات المستخدم.' })}>إنهاء الجلسات</button>
-                      {me?.role === 'Admin' && u.mfaEnabled && <button className="btn" onClick={() => act.mutate({ path: `/api/users/${u.id}/reset-mfa`, okText: 'أُعيد ضبط التحقق بخطوتين.' })}>إعادة ضبط التحقق</button>}
-                    </td>
-                  </tr>)
-              })}</tbody>
-            </table></div>
-          </section>
-
-          <section className="panel" style={{ marginTop: 14 }}>
-            <div className="hd"><h3>سجل الأحداث الأمنية</h3></div>
-            <div className="tblw"><table>
-              <thead><tr><th>الوقت</th><th>الخطورة</th><th>الحدث</th><th>المستخدم</th><th>IP</th><th>التفاصيل</th></tr></thead>
-              <tbody>{events.data?.map((e, i) => (
-                <tr key={i}><td className="num">{ksa(e.at)}</td><td><span className={`chip ${sevChip[e.severity]}`}>{sevLabel[e.severity]}</span></td>
-                  <td className="num">{e.action}</td><td>{e.user ?? '—'}</td><td className="num">{e.ip}</td><td style={{ whiteSpace: 'normal', minWidth: 240 }}>{e.detail}</td></tr>
-              ))}</tbody>
-            </table></div>
-          </section>
-        </>
+        <div className="ds-stack adm-gap">
+          <Card flush title="حسابات المستخدمين" icon={UsersRound} actions={<Count n={users.data?.length} unit="حساب" />}>
+            <DataTable columns={userCols} rows={users.data} rowKey={u => u.id} loading={users.isLoading} error={users.error} />
+          </Card>
+          <Card flush title="سجل الأحداث الأمنية" icon={ListChecks}
+            actions={<Tabs variant="seg" label="الخطورة" value={sev} onChange={setSev} items={[{ key: 'all', label: 'الكل' }, { key: 'High', label: 'مرتفع', count: events.data?.filter(e => e.severity === 'High').length, crit: true }, { key: 'Medium', label: 'متوسط' }, { key: 'Low', label: 'منخفض' }]} />}>
+            <DataTable columns={eventCols} rows={evRows} rowKey={(e, i) => e.at + i} loading={events.isLoading} error={events.error} empty="لا توجد أحداث." />
+          </Card>
+        </div>
       )}
+      <Confirm open={!!ask} title={ask?.title ?? ''} text={ask?.text} confirmLabel={ask?.label} danger busy={act.isPending}
+        onConfirm={() => ask && run(ask.path, ask.okText)} onCancel={() => setAsk(null)} />
     </>
   )
 }

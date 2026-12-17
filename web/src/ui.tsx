@@ -56,10 +56,8 @@ export function formData(form: HTMLFormElement, numeric: string[] = []) {
   return out
 }
 
-/** A small «؟» with the definition as tooltip (and as accessible name, so screen readers and tests can read it). */
-export function Hint({ text }: { text: string }) {
-  return <span className="hint" title={text} aria-label={text} role="img">؟</span>
-}
+/** A small «؟» with the definition as tooltip (and as accessible name, so screen readers and tests can read it). Lives in the design system. */
+export { Hint } from './ds'
 
 /** The two definitions as a short legend under a report or the dashboard. */
 export function Legend() {

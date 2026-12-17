@@ -57,7 +57,7 @@ public static class DbHardening
 {
     // Tables reached before the company is known (sign-in, token refresh). Protected by EF filters and code instead.
     private static readonly string[] PreTenantTables = ["users", "user_sessions", "refresh_tokens"];
-    private static readonly string[] AppendOnly = ["audit", "meter_readings", "part_movements", "fleet_document_versions", "document_alerts"];
+    private static readonly string[] AppendOnly = ["audit", "meter_readings", "part_movements", "fleet_document_versions", "document_alerts", "tank_movements", "invoice_lines"];
     private static readonly string[] AppDeletes = ["user_permissions"];
 
     public static async Task ApplyAsync(FuelUpDb db, string? appRole, CancellationToken ct = default)
@@ -95,6 +95,19 @@ public static class DbHardening
             CREATE TRIGGER append_only BEFORE UPDATE OR DELETE ON {t} FOR EACH ROW EXECUTE FUNCTION fu_append_only();
             DROP TRIGGER IF EXISTS append_only_truncate ON {t};
             CREATE TRIGGER append_only_truncate BEFORE TRUNCATE ON {t} FOR EACH STATEMENT EXECUTE FUNCTION fu_append_only();
+            """;
+        // an issued invoice never changes (a draft may still be issued); invoices are never deleted
+        sql += """
+
+            CREATE OR REPLACE FUNCTION fu_invoice_issued() RETURNS trigger LANGUAGE plpgsql AS $f$
+            BEGIN
+              IF TG_OP = 'DELETE' OR OLD.status = 'Issued' THEN
+                RAISE EXCEPTION 'issued invoice % cannot change', OLD.no USING ERRCODE = '42501';
+              END IF;
+              RETURN NEW;
+            END $f$;
+            DROP TRIGGER IF EXISTS invoice_issued ON invoices;
+            CREATE TRIGGER invoice_issued BEFORE UPDATE OR DELETE ON invoices FOR EACH ROW EXECUTE FUNCTION fu_invoice_issued();
             """;
         await db.Database.ExecuteSqlRawAsync(sql, ct);
 
