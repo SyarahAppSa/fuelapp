@@ -398,13 +398,15 @@ public class WorkService(FuelUpDb db, ReadinessService readiness, DocumentServic
                 {
                     Kind = WorkRules.CustodyAccept, Title = $"تسليم عهدة {t.No} بانتظار قبول {t.ToName}",
                     Reason = $"{what} من {t.FromName} إلى {t.ToName}" + (t.Reason is null ? "" : $" ({t.Reason})") + (receiverActs ? " — بانتظار تأكيد المستلم من حسابه" : " — المستلم بلا حساب: يقبل أمين المستودع بعد توقيعه"),
-                    RecordType = "custodytransfer", RecordId = t.Id, RecordNo = t.No, Link = receiverActs ? "/my-custody" : "/custody?tab=moves",
+                    RecordType = "custodytransfer", RecordId = t.Id, RecordNo = t.No, Link = receiverActs ? "/my-custody" : $"/custody?tab=moves&q={t.No}",
                     Owner = receiverActs ? $"{WorkRules.ReceiverRole}" : WorkRules.Storekeeper, OwnerUser = t.ToName, Next = $"{WorkRules.Storekeeper}: تُسجَّل العهدة باسم المستلم",
                     Due = t.RequestedAt.AddHours(24), Overdue = now > t.RequestedAt.AddHours(24), At = t.RequestedAt, Acts = acts,
                     Follows = x => CustodyEdit(x) || x.UserId == t.RequestedBy, FollowNote = $"بانتظار قبول الموظف {t.ToName} (سلّمها {requesters.GetValueOrDefault(t.RequestedBy) ?? "أمين المستودع"})",
-                }.Act(new WorkAction("accept", receiverActs ? "استلمت" : "قبول بعد توقيع المستلم", "post", $"/api/custody/transfers/{t.Id}/accept", false, "note"), x => acts(x) || CustodyEdit(x))
-                 .Act(new WorkAction("reject", "رفض الاستلام", "post", $"/api/custody/transfers/{t.Id}/reject", true, "reason"), x => acts(x) || CustodyEdit(x))
-                 .Act(Open(receiverActs ? "/my-custody" : "/custody?tab=moves", receiverActs ? "فتح عهدتي" : "فتح حركات العهد"), _ => true));
+                }.Act(new WorkAction("accept", receiverActs ? "استلمت" : "قبول بعد توقيع المستلم", "post", $"/api/custody/transfers/{t.Id}/accept", false, "note"), acts)
+                 .Act(new WorkAction("reject", "رفض الاستلام", "post", $"/api/custody/transfers/{t.Id}/reject", true, "reason"), acts)
+                 // the receiver opens their own custody page; the storekeeper who follows opens the transfer log
+                 .Act(Open("/my-custody", "فتح عهدتي"), x => receiverActs && acts(x))
+                 .Act(Open($"/custody?tab=moves&q={t.No}", "فتح حركات العهد"), x => !(receiverActs && acts(x))));
             }
             if (CustodyEdit(a))
             {
@@ -424,7 +426,7 @@ public class WorkService(FuelUpDb db, ReadinessService readiness, DocumentServic
             .Select(c => (c, act: c.Acts(a), follow: c.Follows(a)))
             .Where(x => x.act || x.follow)
             .Select(x => new WorkItem($"{x.c.Kind}:{x.c.RecordId}" + (x.c.Key is null ? "" : $":{x.c.Key}"), x.c.Kind, WorkRules.Label(x.c.Kind), x.c.Title, x.c.Reason, x.c.RecordType, x.c.RecordId, x.c.RecordNo,
-                x.c.Link, x.c.Owner, x.c.OwnerUser, x.c.Next, x.c.Due, x.c.Overdue, x.c.Severity, x.act ? "act" : "follow", x.act ? null : x.c.FollowNote,
+                x.c.Actions.Where(y => y.Action.Key == "open" && y.Allowed(a)).Select(y => y.Action.Href).FirstOrDefault() ?? x.c.Link, x.c.Owner, x.c.OwnerUser, x.c.Next, x.c.Due, x.c.Overdue, x.c.Severity, x.act ? "act" : "follow", x.act ? null : x.c.FollowNote,
                 x.c.Actions.Where(y => y.Allowed(a)).Select(y => y.Action).ToList(), x.c.At))
             .OrderBy(i => i.Relation == "act" ? 0 : 1).ThenBy(i => WorkRules.Rank(i.Overdue, i.Severity)).ThenBy(i => i.DueAt ?? DateTimeOffset.MaxValue).ThenBy(i => i.At)
             .ToList();
