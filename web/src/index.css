@@ -50,9 +50,6 @@
 .frfacts .v { font-size: 22px; font-weight: 700 }
 .frdecide { display: grid; grid-template-columns: 1fr 1fr; gap: 8px }
 @media (max-width: 900px) { .frdecide { grid-template-columns: 1fr } }
-.lightbox { position: fixed; inset: 0; background: rgba(8, 10, 30, .88); display: grid; place-items: center; z-index: 50; cursor: zoom-out; padding: 20px }
-.lightbox img { max-width: 100%; max-height: 88vh; border-radius: 8px }
-.lightbox-cap { color: #fff; margin-top: 8px; text-align: center }
 
 /* custody & spare parts */
 .facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px 16px; padding: 14px 16px }
@@ -107,26 +104,6 @@
 @media (max-width: 1100px) { .dispatch { grid-template-columns: minmax(0, 1fr) } }
 
 /* «توثيق التعبئة»: totals as filters, before/after thumbnails side by side, photo cards with capture facts and retake requests */
-.ld-stats .stat.on { box-shadow: var(--shadow), inset 0 0 0 2px var(--brand) }
-.ld-stats .stat.warn .stat-ic { background: var(--warn-soft); color: var(--warn) } .ld-stats .stat.crit .stat-ic { background: var(--crit-soft); color: var(--crit) }
-.ld-stats .stat.warn.on { box-shadow: var(--shadow), inset 0 0 0 2px var(--warn) } .ld-stats .stat.crit.on { box-shadow: var(--shadow), inset 0 0 0 2px var(--crit) }
-.ld-pair { display: inline-flex; gap: 6px }
-.ld-mini { display: inline-flex; flex-direction: column; align-items: center; gap: 2px; width: 64px }
-.ld-mini img, .ld-mini i { width: 64px; height: 48px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); display: grid; place-items: center; font-style: normal; background: var(--surface-2); color: var(--ink-3) }
-.ld-mini.none i { border-style: dashed; color: var(--crit) } .ld-mini small { font-size: 11px; color: var(--ink-3) }
-.ld-reasons { margin: 4px 0 0; padding-inline-start: 16px; font-size: 12px; color: var(--crit); white-space: normal; max-width: 320px }
-.ld-photos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; padding: 14px; align-items: start }
-@media (max-width: 1000px) { .ld-photos { grid-template-columns: 1fr } }
-.ld-photo { margin: 0; padding: 12px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface) }
-.ld-photo.retake { box-shadow: inset 0 0 0 2px var(--warn) }
-.ld-photo-h { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px }
-.ld-meta { display: grid; gap: 4px; margin-top: 8px; font-size: 13px }
-.ld-open { margin-top: 8px; padding: 8px 10px; border-radius: 10px; background: var(--warn-soft); color: var(--warn); font-weight: 700; font-size: 13px }
-.ld-ask { margin-top: 8px; display: grid; gap: 6px } .ld-ask textarea { width: 100% }
-.ld-vthumb { display: block; width: 72px; height: 54px; padding: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--surface-2); cursor: zoom-in }
-.ld-vthumb img { width: 100%; height: 100%; object-fit: cover }
-.lightbox-cap .btn { margin-inline-start: 8px }
-.ld-photos.ld-four { grid-template-columns: repeat(4, minmax(0, 1fr)) } @media (max-width: 1200px) { .ld-photos.ld-four { grid-template-columns: repeat(2, minmax(0, 1fr)) } } @media (max-width: 640px) { .ld-photos.ld-four { grid-template-columns: 1fr } }
 
 /* fleet readiness: trip phases and refusal causes */
 .blocks { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px }
@@ -145,74 +122,7 @@ a.stat, a.alert { text-decoration: none } .alerts a.stat { padding: 12px 16px } 
 .filter-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0 }
 
 
-/* «مطابقة الشحنة»: stage chain per trip; the stage where a difference first appears is outlined */
-.recon-totals { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; margin-top: 14px }
-.recon-total { background: var(--surface); border-radius: var(--r); box-shadow: var(--shadow); padding: 10px 12px }
-.recon-total .v { font-size: 20px; font-weight: 700; text-align: right }
-.recon-d { color: var(--warn); font-weight: 700; font-size: 12.5px }
-.recon-chain { list-style: none; margin: 0; padding: 12px; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; counter-reset: st }
-.recon-stage { position: relative; border: 1px solid var(--line); border-radius: 12px; padding: 10px 11px; background: var(--surface-2); min-width: 0; overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 3px }
-.recon-stage:not(:last-child)::after { content: "←"; position: absolute; inset-inline-end: -11px; top: 14px; color: var(--ink-3); font-size: 13px }
-.recon-stage.first { border: 2px solid var(--warn); background: var(--warn-soft) }
-.recon-stage.first.bad, .recon-stage.bad { border: 2px solid var(--crit); background: var(--crit-soft) }
-.recon-label { font-weight: 700; font-size: 13px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center }
-.recon-flag { background: var(--crit); color: #fff; border-radius: 99px; padding: 1px 8px; font-size: 11px }
-.recon-stage.first:not(.bad) .recon-flag { background: var(--warn) }
-.recon-qty { font-size: 19px; font-weight: 700; text-align: right }
-.recon-diff { font-size: 12.5px; font-weight: 700; text-align: right } .recon-diff.zero { color: var(--ok) } .recon-diff.warn { color: var(--warn) } .recon-diff.bad { color: var(--crit) }
-.recon-status { font-size: 12.5px; color: var(--info); font-weight: 700 }
-.recon-ok { font-size: 12.5px; color: var(--ok); font-weight: 700 }
-.recon-note { white-space: normal }
-.recon-ev { list-style: none; padding: 0; margin: 4px 0 0; display: flex; flex-direction: column; gap: 4px }
-.recon-ev .btn.ev { padding: 3px 8px; font-size: 12px; text-align: start; white-space: normal; width: 100% }
-.recon-ev .ev-doc { font-size: 12px }
-.recon-stage select { width: 100%; margin-top: 4px }
-.recon-charges { border-top: 1px solid var(--line); padding: 10px 16px 12px }
-.recon-charge-list { list-style: none; padding: 0; margin: 6px 0 0; display: grid; gap: 6px; font-size: 13px }
-.recon-cost { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; padding: 14px 16px }
-.recon-cost b { font-size: 18px } .recon-cost .hl { background: var(--brand-soft); border-radius: 12px; padding: 8px 10px }
-.recon-invoice { padding: 12px 16px; border-bottom: 1px solid var(--line) }
-.recon-invoice tfoot td { font-weight: 700; border-top: 1px solid var(--line) }
-@media (max-width: 1100px) { .recon-chain { grid-template-columns: repeat(3, minmax(0, 1fr)) } .recon-totals { grid-template-columns: repeat(3, minmax(0, 1fr)) } .recon-cost { grid-template-columns: repeat(3, minmax(0, 1fr)) } }
-@media (max-width: 640px) {
-  .recon-chain { grid-template-columns: minmax(0, 1fr) } .recon-stage:not(:last-child)::after { content: "↓"; inset-inline-end: auto; inset-inline-start: 50%; top: auto; bottom: -15px }
-  .recon-totals { grid-template-columns: repeat(2, minmax(0, 1fr)) } .recon-cost { grid-template-columns: repeat(2, minmax(0, 1fr)) }
-}
-
-.recon-invoice td.num { white-space: nowrap }
-@media (max-width: 640px) { .recon-invoice .hide-sm { display: none } }
-
 /* «تشغيل الموقع» and «مركز معالجة التعثر» (ops cycle part 2) */
-.so-alerts { display: grid; gap: 10px; margin-top: 14px }
-.so-alert { padding: 12px 16px; display: flex; flex-direction: column; gap: 6px }
-.so-alert.critical { box-shadow: var(--shadow), inset 0 0 0 2px var(--crit) } .so-alert.warning { box-shadow: var(--shadow), inset 0 0 0 1.5px var(--warn) }
-.so-alert.info { box-shadow: var(--shadow), inset 0 0 0 1px var(--info) } .so-alert.ok { color: var(--ok); font-weight: 700 }
-.so-reason { line-height: 1.7; color: var(--ink-2); overflow-wrap: anywhere }
-.so-actions { flex-wrap: wrap; gap: 8px }
-.so-tanks { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; margin-top: 14px }
-.so-tank { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0 } .so-tank h3 { margin: 0 }
-.so-tank.low { box-shadow: var(--shadow), inset 0 0 0 2px var(--crit) } .so-tank.off { opacity: .6 }
-.so-gauge { position: relative; height: 14px; border-radius: 99px; background: var(--surface-2); overflow: hidden }
-.so-fill { position: absolute; inset-block: 0; inset-inline-start: 0; background: var(--brand); border-radius: 99px }
-.so-tank.low .so-fill { background: var(--crit) }
-.so-safety { position: absolute; inset-block: -2px; width: 2px; background: var(--crit) }
-.so-kv { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px }
-.so-kv > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere } .so-kv b { font-size: 17px }
-.so-kv .so-bad b { color: var(--crit) } .so-kv .warn { color: var(--warn) }
-.so-two { display: grid; grid-template-columns: 1fr 2fr; gap: 14px } @media (max-width: 900px) { .so-two { grid-template-columns: 1fr } }
-.so-list { list-style: none; margin: 0; padding: 8px 16px 14px; display: grid; gap: 10px }
-.so-link { font-size: 12.5px; font-weight: 700; color: var(--warn) }
-.disr-card.critical { box-shadow: var(--shadow), inset 0 0 0 2px var(--crit) } .disr-card.high { box-shadow: var(--shadow), inset 0 0 0 1.5px var(--warn) }
-.disr-card.focus { outline: 3px solid var(--brand); outline-offset: 2px } .disr-card.accepted { opacity: .75 }
-.disr-body { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; padding: 12px 16px } @media (max-width: 900px) { .disr-body { grid-template-columns: 1fr } }
-.disr-body h4, .disr-alts h4 { margin: 10px 0 6px; font-size: 14px } .disr-body h4:first-child { margin-top: 0 }
-.disr-reasons { margin: 0; padding-inline-start: 18px; line-height: 1.7 } .disr-reasons li[data-type="late"] b { color: var(--warn) } .disr-reasons li:not([data-type="late"]) b { color: var(--crit) }
-.disr-tank { background: var(--surface-2); border-radius: 12px; padding: 12px 14px; min-width: 0; overflow-wrap: anywhere } .disr-tank.bad { background: var(--crit-soft) }
-.disr-impact { font-weight: 700; line-height: 1.7; margin: 8px 0 } .disr-tank.bad .disr-impact { color: var(--crit) }
-.disr-alts { padding: 0 16px 8px } tr.sel td { background: var(--ok-soft) } td.ok-t { color: var(--ok); font-weight: 700 } td.bad-t { color: var(--crit); font-weight: 700 }
-.disr-excluded { margin: 8px 0; color: var(--ink-2) } .disr-excluded summary { cursor: pointer; font-weight: 700 } .disr-excluded li { margin: 4px 0; line-height: 1.6 }
-.disr-decide { border-top: 1px solid var(--line); padding: 12px 16px; display: flex; flex-direction: column; gap: 8px } .disr-decide .row { flex-wrap: wrap; gap: 14px }
-.disr-decide .row label { display: inline-flex; gap: 6px; align-items: center; font-weight: 700 } .disr-decide input[type=radio] { width: auto }
 /* command palette (Ctrl/⌘+K) */
 .pal-scrim { position: fixed; inset: 0; z-index: 90; background: var(--scrim); display: flex; justify-content: center; align-items: flex-start; padding: 10vh 12px 12px }
 .pal { width: min(640px, 100%); max-height: 78vh; display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-lg); overflow: hidden }

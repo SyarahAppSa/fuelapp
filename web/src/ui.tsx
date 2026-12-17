@@ -1,7 +1,7 @@
 // Small shared pieces for the operations pages.
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api } from './api'
+import { api, blobUrl } from './api'
 import { DEF } from './glossary'
 
 export interface Station { id: string; name: string; type: 'Station' | 'MaysanYard' | 'Aramco'; city?: string }
@@ -71,4 +71,30 @@ export function Legend() {
       </dl>
     </details>
   )
+}
+
+/** A protected attachment (photo) loaded with the viewer's own session; the object URL is released on unmount. */
+export function useBlob(id?: string | null) {
+  const [url, setUrl] = useState<string | null>(null)
+  useEffect(() => {
+    if (!id) { setUrl(null); return }
+    let u: string | null = null, live = true
+    blobUrl(`/api/attachments/${id}`).then(x => { u = x; if (live) setUrl(x); else URL.revokeObjectURL(x) }).catch(() => setUrl(null))
+    return () => { live = false; if (u) URL.revokeObjectURL(u) }
+  }, [id])
+  return url
+}
+
+/** Several protected photos at once: id → object URL (filled in as they arrive). */
+export function useBlobs(ids: (string | null | undefined)[]) {
+  const key = ids.filter(Boolean).join(',')
+  const [urls, setUrls] = useState<Record<string, string>>({})
+  useEffect(() => {
+    const list = key ? key.split(',') : []
+    const made: string[] = []; let live = true
+    setUrls({})
+    list.forEach(id => blobUrl(`/api/attachments/${id}`).then(u => { made.push(u); if (live) setUrls(m => ({ ...m, [id]: u })); else URL.revokeObjectURL(u) }).catch(() => {}))
+    return () => { live = false; made.forEach(u => URL.revokeObjectURL(u)) }
+  }, [key])
+  return urls
 }
