@@ -326,7 +326,7 @@ td.oh-qc.diff .q-diff { background: var(--crit-soft); border-radius: var(--r-sm)
 .fr-decision .fr-box .btn { width: 100% }
 .ds-inline-facts b.diff { color: var(--crit) }
 .fr-list .ds-cell { --cell-max: 200px }
-.fr-stage-b { display: flex; flex-wrap: wrap; gap: 12px; align-items: stretch }
-.fr-stage-b .fr-ph { grid-template-columns: repeat(auto-fill, 172px); flex: 0 1 auto }
+.fr-stage-b { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start }
+.fr-stage-b .fr-ph { flex: 0 1 auto }
 .fr-stage-b .ds-inline-facts { flex: 1 1 220px; align-content: center; align-items: center }
-@media (max-width: 640px) { .fr-stage-b .fr-ph { grid-template-columns: repeat(2, minmax(0, 1fr)); flex-basis: 100% } }
+@media (max-width: 640px) { .fr-stage-b .fr-ph { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; flex-basis: 100% } }

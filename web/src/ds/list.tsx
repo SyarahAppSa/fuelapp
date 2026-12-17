@@ -139,6 +139,7 @@ export const PersonCell = ({ name, sub }: { name?: ReactNode; sub?: ReactNode })
 /** loaded → delivered (+ the difference as a chip, red only when outside the tolerance). Each value carries data-q. */
 export function QtyFlow({ loaded, delivered, diff, flagged, fmt, unit }: { loaded?: number | null; delivered?: number | null; diff?: number | null; flagged?: boolean; fmt: (n?: number | null) => string; unit?: string }) {
   const sgn = (n?: number | null) => n == null ? '—' : (n > 0 ? '+' : '') + fmt(n)
+  if (loaded == null && delivered == null) return <span className="ds-qty none"><span className="sub" data-q="loaded">—</span></span>
   return <span className="ds-qty">
     <span className="num" data-q="loaded" title="المحمّل">{fmt(loaded)}</span>
     <span className="ds-qty-a" aria-hidden>←</span>

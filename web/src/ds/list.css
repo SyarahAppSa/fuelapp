@@ -55,7 +55,7 @@
 
 /* ── table density inside lists: one line per cell, ~54px rows, no zebra, quiet hover, start-edge accent instead of tinted rows ── */
 .ds-list .ds-table td { padding: 9px 14px; height: 54px; line-height: 1.45 }
-.ds-list .ds-table th { padding: 10px 14px; background: color-mix(in srgb, var(--surface-2) 92%, transparent); backdrop-filter: blur(6px) }
+.ds-list .ds-table th { padding: 10px 14px; background: var(--surface-2) }
 .ds-list .ds-table td:first-child, .ds-list .ds-table th:first-child { padding-inline-start: 18px }
 .ds-list .ds-table td:last-child, .ds-list .ds-table th:last-child { padding-inline-end: 18px }
 .ds-table tr.click:hover td { background: var(--surface-2) }

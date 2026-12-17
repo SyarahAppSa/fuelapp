@@ -50,8 +50,11 @@ export function StageTimeline({ items, label }: { items: StageItem[]; label: str
 }
 
 /** Grid of photo tiles (3–4 per row on desktop, 2 on phones). */
-export function PhotoGallery({ children, className = '', min = 180 }: { children: ReactNode; className?: string; min?: number }) {
-  return <div className={`ds-gallery ${className}`.trim()} style={{ ['--ph-min' as string]: `${min}px` }}>{children}</div>
+export function PhotoGallery({ children, className = '', min = 180, fixed }: { children: ReactNode; className?: string; min?: number
+  /** exactly this many tiles of `min` px (no stretching), e.g. a stage's photos beside its facts */
+  fixed?: number }) {
+  const style = fixed ? { gridTemplateColumns: `repeat(${fixed}, ${min}px)` } : { ['--ph-min' as string]: `${min}px` }
+  return <div className={`ds-gallery ${className}`.trim()} style={style}>{children}</div>
 }
 
 /** One photo: image (button → lightbox), label, a compact meta row and small actions. Rendered as <figure>. */

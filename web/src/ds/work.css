@@ -101,9 +101,9 @@
 .ord-new { margin-bottom: 16px }
 .ord-form .actions { margin-top: 14px }
 .ord-form .fg, .ord-new .fg { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)) }
-.ord-type { display: flex; flex-direction: column; align-items: flex-start; gap: 2px }
-.ord-qty { min-width: 150px; display: flex; flex-direction: column; gap: 4px } .ord-qty .ds-progress { height: 6px }
-@media (max-width: 640px) { .ord-qty { min-width: 0; width: 55% } .ord-filter > .fl { flex-basis: calc(50% - 6px) } }
+.ord-type, .ord-due { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap }
+.ord-qty { width: 150px; display: flex; flex-direction: column; gap: 4px } .ord-qty .ds-progress { height: 5px }
+@media (max-width: 640px) { .ord-qty { min-width: 0; width: 160px } .ord-filter > .fl { flex-basis: calc(50% - 6px) } }
 
 /* order hub */
 .hub-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin: -8px 0 4px; padding-bottom: 8px; border-bottom: 1px solid var(--line) }
