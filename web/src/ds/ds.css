@@ -129,6 +129,7 @@ tr.picked td { background: var(--brand-soft) !important }
   .ds-table.stack td.lead { font-size: var(--fs-md) } .ds-table.stack td.lead::before { content: none }
   .ds-table.stack td.hide-sm { display: none }
   .ds-table.stack td .sub { display: inline }
+  .ds-table.stack td.num { flex-direction: row-reverse }   /* td.num is direction:ltr (.num): keep the label on the start (right) side */
 }
 
 /* ── forms ── */
