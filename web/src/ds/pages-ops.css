@@ -79,56 +79,6 @@
 
 /* ── loading docs ────────────────────────────────────────────────────────── */
 
-/* ── reconciliation ──────────────────────────────────────────────────────── */
-.recon { display: flex; flex-direction: column; gap: var(--sp-4) }
-.recon > .ds-ph, .recon > .page-h { margin-bottom: 0 }
-.rc-flow { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px }
-.rc-total { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: var(--r-lg); background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-sm); min-width: 0 }
-.rc-total > div { min-width: 0 } .rc-total b { font-size: 19px; display: block }
-.rc-total-n { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; background: var(--brand-soft); color: var(--brand) }
-.rc-total.diff { border-color: var(--warn); background: var(--warn-soft) } .rc-total.diff .rc-total-n { background: var(--warn); color: #fff }
-.rc-trip.has-diff { border-color: color-mix(in srgb, var(--crit) 40%, var(--line)) }
-.rc-trip-t { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px } .rc-trip-t h3 { font-size: var(--fs-lg); margin: 0 }
-/* horizontal stepper: a connecting rail, one node per stage, the first difference highlighted */
-.recon-chain.rc-steps { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0; padding: 18px 12px 14px; position: relative }
-.rc-steps .recon-stage { border: 0; background: none; padding: 0 6px; gap: 6px; align-items: stretch }
-.rc-steps .recon-stage::after { display: none }
-.rc-steps .recon-stage::before { content: ""; position: absolute; top: 15px; inset-inline: 0; height: 3px; background: var(--line); z-index: 0 }
-.rc-steps .recon-stage:first-child::before { inset-inline-start: 50% } .rc-steps .recon-stage:last-child::before { inset-inline-end: 50% }
-.rc-steps .recon-stage.ok::before { background: color-mix(in srgb, var(--ok) 55%, var(--line)) }
-.rc-steps .recon-stage.after::before { background: color-mix(in srgb, var(--crit) 35%, var(--line)) }
-.rc-node { position: relative; z-index: 1; align-self: center; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 13px;
-  background: var(--surface); border: 2px solid var(--line-strong); color: var(--ink-3) }
-.rc-steps .recon-stage.ok .rc-node { background: var(--ok); border-color: var(--ok); color: #fff }
-.rc-steps .recon-stage.first .rc-node { background: var(--warn); border-color: var(--warn); color: #fff; box-shadow: 0 0 0 5px var(--warn-soft) }
-.rc-steps .recon-stage.bad .rc-node, .rc-steps .recon-stage.first.bad .rc-node { background: var(--crit); border-color: var(--crit); color: #fff; box-shadow: 0 0 0 5px var(--crit-soft) }
-.rc-body { display: flex; flex-direction: column; gap: 3px; padding: 10px; border-radius: var(--r-md); border: 1px solid var(--line); background: var(--surface-2); min-width: 0; flex: 1 }
-.rc-steps .recon-stage.first .rc-body { border: 2px solid var(--warn); background: var(--warn-soft) }
-.rc-steps .recon-stage.bad .rc-body { border: 2px solid var(--crit); background: var(--crit-soft) }
-.rc-steps .recon-stage.empty .rc-body { background: var(--surface); border-style: dashed }
-.rc-steps .recon-label { justify-content: center; text-align: center } .rc-steps .recon-qty, .rc-steps .recon-diff { text-align: center }
-.rc-tank { display: flex; flex-direction: column; gap: 3px; font-size: 12px; font-weight: 600; color: var(--ink-3) }
-.ev-btn { display: inline-flex; gap: 5px; align-items: center; width: 100%; padding: 4px 8px; border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--surface);
-  color: var(--brand); font-size: 12px; font-weight: 600; text-align: start; cursor: zoom-in }
-.ev-btn:disabled { color: var(--ink-3); cursor: not-allowed } .recon-ev .ev-doc { display: inline-flex; gap: 5px; align-items: center; color: var(--ink-2) }
-.recon-charges { display: flex; flex-direction: column; gap: 10px; padding: 12px 18px 14px }
-.rc-charge-form { padding: 12px; border-radius: var(--r-md); background: var(--surface-2); align-items: end }
-.recon-charge-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px; border-radius: var(--r-md); background: var(--surface-2) }
-.rc-decide { margin-inline-start: auto; gap: 6px }
-.rc-hl { border-color: var(--brand-line); background: var(--brand-soft) }
-.recon-invoice { padding: 14px 18px; display: flex; flex-direction: column; gap: 10px } .recon-invoice:last-child { border-bottom: 0 }
-.rc-inv-t { border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden }
-.rc-inv-sum { margin: 0; display: grid; gap: 4px; width: min(340px, 100%); margin-inline-start: auto }
-.rc-inv-sum > div { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0 } .rc-inv-sum dt { color: var(--ink-2) } .rc-inv-sum dd { margin: 0; font-weight: 600 }
-.rc-inv-sum .tot { border-top: 1px solid var(--line); padding-top: 8px; font-weight: 800 } .rc-inv-sum .tot dd { font-size: 17px; color: var(--brand) }
-.recon .legend-box { margin-top: 0 }
-@media (max-width: 1000px) {
-  .recon-chain.rc-steps { grid-template-columns: 1fr; gap: 10px; padding: 14px }
-  .rc-steps .recon-stage { flex-direction: row; padding: 0 } .rc-steps .recon-stage::before { top: 0; bottom: -10px; inset-inline-start: 15px; inset-inline-end: auto; width: 3px; height: auto }
-  .rc-steps .recon-stage:first-child::before { inset-inline-start: 15px; top: 16px } .rc-steps .recon-stage:last-child::before { inset-inline-end: auto; bottom: auto; height: 16px }
-  .rc-node { align-self: flex-start } .rc-steps .recon-label { justify-content: flex-start; text-align: start } .rc-steps .recon-qty, .rc-steps .recon-diff { text-align: start }
-}
-
 /* ── disruptions (decision drawer; the cards are under «ops2») ── */
 .disr-decide { border-top: 0; padding: 0; gap: 14px }
 .disr-modes { display: grid; gap: 8px }
@@ -480,3 +430,86 @@ a.chip.dp-trip { font-size: 11.5px; padding: 0 8px; text-decoration: none; white
 .so-detail .ds-detail-a { position: static; max-height: none; overflow: visible }
 .so-card .ds-reason { max-width: 160px } .so-card .ds-cell { --cell-max: 180px } .so-card .so-next { max-width: 140px }
 @media (max-width: 1100px) { .so-detail .ds-detail-a { order: 1 } }
+@media (max-width: 640px) { .st-site .ds-cell-m, .st-site .ds-cell-s { white-space: normal } .st-a { align-items: start } }
+
+/* ── reconciliation ── */
+.recon { display: flex; flex-direction: column; gap: var(--sp-4) }
+.recon > .ds-ph { margin-bottom: 0 }
+.rc-trip { overflow: hidden }
+.rc-trip.has-diff { border-color: color-mix(in srgb, var(--crit) 35%, var(--line)) }
+.rc-trip-h { display: flex; flex-direction: column; gap: 4px; padding: 14px 18px 12px; border-bottom: 1px solid var(--line) }
+.rc-trip-t { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px } .rc-trip-t > svg { color: var(--ink-3) } .rc-trip-t h3 { font-size: var(--fs-lg); margin: 0 }
+.rc-trip-t [data-first-diff] { margin-inline-start: auto }
+.rc-trip-m { display: flex; flex-wrap: wrap; gap: 2px 16px; font-size: var(--fs-xs); color: var(--ink-3) } .rc-trip-m a { color: var(--brand) }
+/* stepper: a rail, one node per stage; the first difference highlighted; the selected one opens below */
+.recon-chain.rc-steps { list-style: none; margin: 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0; padding: 16px 10px 4px; position: relative; counter-reset: none }
+.rc-steps .recon-stage { position: relative; border: 0; background: none; padding: 0 4px; min-width: 0; display: block; overflow: visible }
+.rc-steps .recon-stage::after { display: none }
+.rc-steps .recon-stage::before { content: ""; position: absolute; top: 15px; inset-inline: 0; height: 3px; background: var(--line); z-index: 0 }
+.rc-steps .recon-stage:first-child::before { inset-inline-start: 50% } .rc-steps .recon-stage:last-child::before { inset-inline-end: 50% }
+.rc-steps .recon-stage.ok::before { background: color-mix(in srgb, var(--ok) 55%, var(--line)) }
+.rc-steps .recon-stage.after::before { background: color-mix(in srgb, var(--crit) 35%, var(--line)) }
+.rc-step { position: relative; z-index: 1; width: 100%; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 0 2px 10px; border: 0; background: none; cursor: pointer; color: inherit; font: inherit; border-radius: var(--r-md); text-align: center }
+.rc-step:hover .recon-label { color: var(--brand) }
+.recon-stage.on .rc-step { background: linear-gradient(to bottom, transparent 30px, var(--surface-2) 30px) }
+.recon-stage.on .rc-step::after { content: ""; position: absolute; bottom: -4px; left: 50%; width: 10px; height: 10px; background: var(--surface-2); transform: translateX(-50%) rotate(45deg) }
+.rc-node { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 13px; background: var(--surface); border: 2px solid var(--line-strong); color: var(--ink-3); margin-bottom: 6px; font-family: var(--f-num) }
+.rc-steps .recon-stage.ok .rc-node { background: var(--ok); border-color: var(--ok); color: #fff }
+.rc-steps .recon-stage.first .rc-node { background: var(--warn); border-color: var(--warn); color: #fff; box-shadow: 0 0 0 5px var(--warn-soft) }
+.rc-steps .recon-stage.bad .rc-node { background: var(--crit); border-color: var(--crit); color: #fff; box-shadow: 0 0 0 5px var(--crit-soft) }
+.recon-stage.on .rc-node { outline: 2px solid var(--brand); outline-offset: 3px }
+.rc-steps .recon-label { font-size: var(--fs-xs); font-weight: 600; color: var(--ink-2); line-height: 1.35; justify-content: center }
+.rc-steps .recon-qty { font-size: var(--fs-lg); font-weight: 700; text-align: center }
+.rc-steps .recon-stage.empty .recon-qty { color: var(--ink-3) }
+.rc-steps .recon-diff { font-size: 11.5px; text-align: center }
+.rc-steps .recon-flag { font-size: 10.5px; white-space: nowrap }
+.rc-steps .recon-stage.first.bad .recon-flag, .rc-steps .recon-stage.bad .recon-flag { background: var(--crit) }
+.recon-flag { display: inline-block; padding: 2px 8px; border-radius: 999px; background: var(--warn); color: #fff; font-weight: 700; margin-top: 2px }
+.recon-diff { font-weight: 600; color: var(--ink-3) } .recon-diff.warn { color: var(--warn) } .recon-diff.bad { color: var(--crit) } .recon-diff.zero { color: var(--ok) }
+.recon-status { font-size: var(--fs-xs); padding: 2px 8px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); color: var(--ink-2) }
+.recon-ok { display: inline-flex; align-items: center; gap: 4px; color: var(--ok); font-weight: 600 } .recon-note { color: var(--ink-2) }
+.rc-evn { display: inline-flex; align-items: center; gap: 2px; font-size: 10.5px; color: var(--ink-3) }
+.rc-stage-d { margin: 4px 16px 16px; padding: 14px 16px; border-radius: var(--r-md); background: var(--surface-2); display: flex; flex-direction: column; gap: 10px }
+.rc-stage-d.first.warn { box-shadow: inset 0 0 0 1.5px var(--warn) } .rc-stage-d.first.bad, .rc-stage-d.bad { box-shadow: inset 0 0 0 1.5px var(--crit) }
+.rc-stage-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px } .rc-stage-h b { font-size: var(--fs-md) }
+.rc-stage-h .recon-qty { font-size: var(--fs-xl); font-weight: 800; text-align: start }
+.rc-stage-n { width: 22px; height: 22px; border-radius: 50%; display: inline-grid; place-items: center; background: var(--brand-soft); color: var(--brand); font-size: 11.5px; font-weight: 700; align-self: center }
+.rc-stage-b { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px 24px; align-items: start }
+.rc-stage-b .ds-facts { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); padding: 2px 12px }
+.rc-stage-b .ds-facts:empty { display: none }
+.recon-ev { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px }
+.ev-btn, .ev-doc { width: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 1px 8px; padding: 8px 10px; border-radius: var(--r-md); border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; font-size: var(--fs-sm); font-weight: 600; text-align: start; cursor: pointer }
+.ev-btn > svg, .ev-doc > svg { grid-row: span 2; color: var(--brand) } .ev-doc > svg { color: var(--ink-3) }
+.ev-btn small, .ev-doc small { font-size: 11px; color: var(--ink-3); font-weight: 400 }
+.ev-btn:hover:not(:disabled) { border-color: var(--brand-line); background: var(--brand-soft) } .ev-btn:disabled { opacity: .55; cursor: not-allowed }
+.ev-doc { cursor: default }
+.rc-noev { align-self: center }
+.rc-tank { display: flex; flex-direction: column; gap: 3px; font-size: 12px; font-weight: 600; color: var(--ink-3) }
+.recon-charges { display: flex; flex-direction: column; gap: 10px; padding: 12px 18px 14px; border-top: 1px solid var(--line) }
+.rc-charge-form { padding: 12px; border-radius: var(--r-md); background: var(--surface-2); align-items: end }
+.recon-charge-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: var(--fs-sm) }
+.recon-charge-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px; border-radius: var(--r-md); background: var(--surface-2) }
+.rc-decide { margin-inline-start: auto; gap: 6px }
+.rc-flow { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column }
+.rc-total { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; grid-template-rows: auto auto; gap: 0 8px; align-items: center; padding: 7px 0; border-bottom: 1px dashed var(--line); position: relative }
+.rc-total:last-child { border-bottom: 0 }
+.rc-total-n { grid-row: span 2; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 700; background: var(--brand-soft); color: var(--brand) }
+.rc-total-l { grid-column: 2; font-size: var(--fs-sm); color: var(--ink-2) } .rc-total b { grid-column: 3; grid-row: 1 / span 2; font-size: var(--fs-lg) }
+.rc-total-d { grid-column: 2; justify-self: start; font-size: 11px; color: var(--ink-3) } .rc-total-d.recon-d { color: var(--warn); font-weight: 700 }
+.rc-total.diff .rc-total-n { background: var(--warn); color: #fff } .rc-total.diff b { color: var(--warn) }
+.rc-total.none b { color: var(--ink-3) }
+.rc-hl { background: var(--brand-soft) }
+.recon-invoice { padding: 14px 18px; display: flex; flex-direction: column; gap: 10px; border-bottom: 1px solid var(--line) } .recon-invoice:last-child { border-bottom: 0 }
+.rc-inv-t { border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden }
+.rc-inv-sum { margin: 0; display: grid; gap: 4px; width: min(340px, 100%); margin-inline-start: auto }
+.rc-inv-sum > div { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0 } .rc-inv-sum dt { color: var(--ink-2) } .rc-inv-sum dd { margin: 0; font-weight: 600 }
+.rc-inv-sum .tot { border-top: 1px solid var(--line); padding-top: 8px; font-weight: 800 } .rc-inv-sum .tot dd { font-size: 17px; color: var(--brand) }
+.recon .legend-box.ds-coll { margin: 0; padding: 0 } .recon .legend-box .ds-coll-b { margin: 0; padding: 12px 18px; display: flex; flex-direction: column; gap: 8px }
+.recon .legend-box .ds-coll-b dt { font-weight: 700 } .recon .legend-box .ds-coll-b dd { margin: 0; color: var(--ink-2) }
+@media (max-width: 900px) {
+  .recon-chain.rc-steps { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 8px }
+  .rc-steps .recon-stage:nth-child(3)::before { inset-inline-end: 50% } .rc-steps .recon-stage:nth-child(4)::before { inset-inline-start: 50% }
+  .rc-stage-b { grid-template-columns: 1fr }
+}
+@media (max-width: 640px) { .rc-stage-d { margin: 4px 10px 14px; padding: 12px } .rc-trip-h { padding: 12px 14px } .rc-steps .recon-flag { white-space: normal } }
+@media print { .recon .ds-detail { display: block } }

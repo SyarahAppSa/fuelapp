@@ -2,15 +2,15 @@
 // confirmed by the customer's receipt → added to the site tank → invoiced — with the difference from the previous stage, the evidence that
 // opens from here (photos and documents), who did and who approved it. The stage where a difference first appears is highlighted.
 // Below: the actual cost (fuel, transport, approved charges, cost per unit), the trip charges and the invoices of the order.
-import { useState, type FormEvent } from 'react'
+import { useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowRight, Banknote, CircleCheck, ClipboardList, Coins, FileText, Image as ImageIcon, Plus, Printer, Receipt, Scale, TriangleExclamationPoint, Truck, Wallet } from 'lucide-react'
+import { ArrowRight, Banknote, ChevronDown, CircleCheck, ClipboardList, Coins, FileText, Image as ImageIcon, Info, Paperclip, Plus, Printer, Receipt, Scale, TriangleExclamationPoint, Truck, Wallet } from 'lucide-react'
 import { ApiError, api, blobUrl, download, post } from '../api'
 import { useAction } from '../ui'
 import { DEFAULT_SETTINGS, formatters, type CompanySettings } from '../company'
 import { CHAIN_DEF } from '../glossary'
-import { Badge, Button, Card, Confirm, DataTable, EmptyState, Field, Modal, PageHeader, Skeleton, StatStrip, StatTile, StatusChip, type Tone } from '../ds'
+import { AsidePanel, Badge, Button, Card, Confirm, DataTable, DetailLayout, EmptyState, FactList, Field, Modal, PageHeader, Skeleton, StatusChip, type Tone } from '../ds'
 
 type StageKey = 'requested' | 'loaded' | 'delivered' | 'receipt' | 'tank' | 'invoiced'
 interface Evidence { kind: 'photo' | 'document' | 'movement' | 'invoice'; label: string; attachmentId?: string; url?: string; at?: string; by?: string; canOpen: boolean; ref?: string }
@@ -92,91 +92,12 @@ export default function Reconciliation() {
       {act.banner}
       {openErr && <div className="err" role="alert" style={{ margin: '8px 0' }}>{openErr}</div>}
 
-      <section className="rc-flow" aria-label="إجمالي المراحل">
-        {r.totals.map((t, i) => {
-          const prev = i > 0 ? r.totals.slice(0, i).reverse().find(x => x.qty != null)?.qty : null
-          const d = t.qty != null && prev != null ? t.qty - prev : null
-          return (
-            <div key={t.key} className={`rc-total ${i > 1 && d ? 'diff' : ''}`}>
-              <span className="rc-total-n num">{i + 1}</span>
-              <div><div className="sub">{t.label}</div>
-                <b className="num">{f.qty(t.qty, false)}</b>
-                {i > 1 && <div className={`num ${d ? 'recon-d' : 'sub'}`}>{d == null ? '—' : d === 0 ? 'بلا فرق' : f.signedQty(d)}</div>}
-                {i === 1 && <div className="sub">من المطلوب</div>}</div>
-            </div>)
-        })}
-      </section>
-
-      {r.trips.length === 0 && <Card><EmptyState icon={Truck} title="لا توجد رحلات على هذا الطلب بعد." /></Card>}
-      {r.trips.map(t => {
-        const received = t.stages.find(s => s.key === 'tank')?.qty != null
-        const firstIdx = t.stages.findIndex(s => s.isFirstDiff)
-        return (
-          <section key={t.id} className={`ds-card rc-trip ${t.firstDiffStage ? 'has-diff' : ''}`} aria-label={`الرحلة ${t.no}`}>
-            <div className="ds-card-h">
-              <div className="ds-card-t rc-trip-t">
-                <Truck size={18} aria-hidden />
-                <h3 className="num"><Link to={`/trips?open=${t.id}`}>{t.no}</Link></h3>
-                <StatusChip kind="trip" value={t.status} label={t.statusLabel} />
-                <span className="sub">{t.driver ?? '—'} · <span className="num">{t.plate ?? '—'}</span>{t.eta && <> · الوصول المتوقع <span className="num">{f.time(t.eta)}</span></>}</span>
-                {t.fillReport && <Link className="sub" to={`/fill-reports/${t.fillReport.id}`}>تقرير التعبئة <span className="num">{t.fillReport.no}</span></Link>}
-              </div>
-              <div className="row">
-                {t.firstDiffStage ? <Badge tone="crit" icon={TriangleExclamationPoint} data-first-diff={t.firstDiffStage}>أول فرق: {t.firstDiffLabel}</Badge> : <Badge tone="ok" icon={CircleCheck}>الكميات متطابقة</Badge>}
-                <span className="sub">المسموح ±<span className="num">{f.qty(t.tolerance, false)}</span></span>
-              </div>
-            </div>
-            <ol className="recon-chain rc-steps">
-              {t.stages.map((s, i) => {
-                const tone = s.isFirstDiff ? (s.withinTolerance ? 'first warn' : 'first bad') : s.diffFromPrevious && !s.withinTolerance ? 'bad' : ''
-                const state = s.qty == null ? 'empty' : tone ? '' : 'ok'
-                const after = firstIdx >= 0 && i > firstIdx
-                return (
-                  <li key={s.key} className={`recon-stage ${tone} ${state} ${after ? 'after' : ''}`} data-stage={s.key}>
-                    <div className="rc-node" aria-hidden>{s.isFirstDiff ? <TriangleExclamationPoint size={16} /> : s.qty != null ? <CircleCheck size={16} /> : i + 1}</div>
-                    <div className="rc-body">
-                      <div className="recon-label">{s.label}{s.isFirstDiff && <span className="recon-flag">ظهر الفرق هنا</span>}</div>
-                      <div className="recon-qty num">{s.qty == null ? '—' : f.qty(s.qty)}</div>
-                      {s.diffFromPrevious != null && (
-                        <div className={`recon-diff num ${s.diffFromPrevious === 0 ? 'zero' : s.withinTolerance ? 'warn' : 'bad'}`}>
-                          {s.diffFromPrevious === 0 ? 'بلا فرق' : `${f.signedQty(s.diffFromPrevious)} عن السابقة${s.withinTolerance ? ' (ضمن المسموح)' : ' (خارج المسموح)'}`}
-                        </div>)}
-                      {s.status && <div className="recon-status">{s.status}</div>}
-                      {s.docNo && <div className="sub">المرجع <span className="num">{s.docNo}</span></div>}
-                      {(s.at || s.by) && <div className="sub"><span className="num">{f.time(s.at)}</span>{s.by && ` · ${s.by}`}</div>}
-                      {s.key === 'tank' && s.detail && 'balanceAfter' in s.detail && (
-                        <div className="sub">{String(s.detail.tankName ?? '')} · الرصيد بعدها <span className="num">{f.qty(s.detail.balanceAfter as number)}</span></div>)}
-                      {s.key === 'invoiced' && s.detail?.lineAmount != null && <div className="sub">قيمة السطر <span className="num">{f.money(s.detail.lineAmount as number)}</span></div>}
-                      {s.key === 'delivered' && s.detail?.meterBefore != null && (
-                        <div className="sub">العداد <span className="num">{f.qty(s.detail.meterBefore as number, false)} ← {f.qty(s.detail.meterAfter as number, false)}</span></div>)}
-                      {s.approvedBy && <div className="recon-ok"><CircleCheck size={13} aria-hidden /> اعتمد: {s.approvedBy}</div>}
-                      {s.note && <div className="sub recon-note">{s.note}</div>}
-                      {s.key === 'tank' && !received && r.can.setTank && t.status !== 'Cancelled' && r.tanks.length > 0 && (
-                        <label className="sub rc-tank">خزان الرحلة
-                          <select value={t.tankId ?? ''} onChange={e => setTank(t.id, e.target.value)} disabled={act.busy} aria-label={`خزان الرحلة ${t.no}`}>
-                            <option value="">— خزان الطلب أو الوحيد —</option>
-                            {r.tanks.filter(x => x.isActive).map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
-                          </select>
-                        </label>)}
-                      {s.evidence.length > 0 && (
-                        <ul className="recon-ev">
-                          {s.evidence.map((e, j) => {
-                            const I = evIcon[e.kind] ?? FileText
-                            return (
-                              <li key={j}>
-                                {e.attachmentId || e.kind === 'invoice'
-                                  ? <button className="ev-btn" disabled={!e.canOpen} title={e.canOpen ? `فتح ${e.label}` : 'لا تملك صلاحية فتحه'} onClick={() => open(e)}><I size={13} aria-hidden /><span>{e.label}</span></button>
-                                  : <span className="ev-doc"><I size={13} aria-hidden /> {e.label}</span>}
-                                {e.at && <span className="sub num"> {f.time(e.at)}</span>}
-                              </li>)
-                          })}
-                        </ul>)}
-                    </div>
-                  </li>)
-              })}
-            </ol>
-            <div className="recon-charges">
-              <div className="spread"><b className="row" style={{ gap: 6 }}><Coins size={16} aria-hidden />رسوم الرحلة</b>
+      <DetailLayout className="rc-detail"
+        main={<>
+          {r.trips.length === 0 && <Card><EmptyState icon={Truck} title="لا توجد رحلات على هذا الطلب بعد." /></Card>}
+          {r.trips.map(t => <TripChain key={t.id} t={t} r={r} f={f} busy={act.busy} open={open} setTank={setTank}
+            charges={<div className="recon-charges">
+              <div className="spread"><b className="row" style={{ gap: 6 }}><Coins size={16} aria-hidden />رسوم الرحلة {t.charges.length > 0 && <span className="ds-count num">{t.charges.length}</span>}</b>
                 {r.can.addCharge && t.status !== 'Cancelled' && <Button size="sm" variant={chargeFor === t.id ? 'quiet' : 'ghost'} icon={Plus} onClick={() => setChargeFor(chargeFor === t.id ? null : t.id)}>{chargeFor === t.id ? 'إغلاق' : 'إضافة رسوم'}</Button>}</div>
               {chargeFor === t.id && (
                 <form className="ds-form-grid rc-charge-form" onSubmit={e => addCharge(e, t.id)}>
@@ -193,20 +114,7 @@ export default function Reconciliation() {
                     {c.status === 'Pending' && r.can.decideCharge && <span className="row rc-decide">
                       <Button size="sm" variant="ghost" disabled={act.busy} onClick={() => approveCharge(c)}>اعتماد</Button><Button size="sm" variant="quiet" disabled={act.busy} onClick={() => setRejecting(c)}>رفض</Button></span>}
                   </li>))}</ul>)}
-            </div>
-          </section>)
-      })}
-
-      {r.cost && (
-        <Card title="التكلفة الفعلية" icon={Wallet} className="rc-cost" footer={<span className="sub">الأساس: {r.cost.basis}. الأسعار من الطلب، والعملة من إعدادات الشركة.</span>}>
-          <StatStrip min={180}>
-            <StatTile compact icon={Banknote} label="الوقود" value={f.money(r.cost.fuel)} sub={r.cost.fuelPricePerLiter != null ? <span className="num">{f.rate(r.cost.fuelPricePerLiter)}</span> : undefined} />
-            <StatTile compact icon={Truck} label="النقل" value={f.money(r.cost.transport)} sub={<span className="num">{f.rate(r.cost.transportRatePerLiter)}</span>} />
-            <StatTile compact icon={Coins} label="الرسوم المعتمدة" value={f.money(r.cost.charges)} sub={r.cost.pendingCharges > 0 ? <>بانتظار الاعتماد <span className="num">{f.money(r.cost.pendingCharges)}</span></> : undefined} />
-            <StatTile compact icon={Wallet} label="الإجمالي" value={f.money(r.cost.total)} />
-            <StatTile compact icon={Scale} tone="info" className="rc-hl" label={`تكلفة ${r.settings.unitLabel} الفعلية`} value={r.cost.costPerLiter == null ? '—' : f.rate(r.cost.costPerLiter)} sub={<>على <span className="num">{f.qty(r.cost.receiptQty)}</span> بسند الاستلام</>} />
-          </StatStrip>
-        </Card>)}
+            </div>} />)}
 
       {r.invoices && (
         <Card title={`الفواتير (${r.invoices.length})`} icon={Receipt} flush className="rc-invoices" actions={r.can.invoice ? <Button variant="primary" size="sm" icon={Plus} disabled={act.busy}
@@ -236,11 +144,41 @@ export default function Reconciliation() {
             </div>))}
         </Card>)}
 
-      <details className="legend-box" data-glossary>
-        <summary>ما معنى كل مرحلة؟</summary>
-        <dl>{CHAIN_DEF.map(([t, d]) => <div key={t}><dt>{t}</dt><dd>{d}</dd></div>)}
+      <details className="legend-box ds-card ds-coll" data-glossary>
+        <summary><Info size={17} aria-hidden /><h2>ما معنى كل مرحلة؟</h2><ChevronDown size={16} className="ds-coll-c" aria-hidden /></summary>
+        <dl className="ds-coll-b">{CHAIN_DEF.map(([t, d]) => <div key={t}><dt>{t}</dt><dd>{d}</dd></div>)}
           <div><dt>التوقيت والعملة</dt><dd>الأوقات بالمنطقة الزمنية للشركة ({r.settings.timeZone})، والمبالغ بعملتها ({r.settings.currency}).</dd></div></dl>
       </details>
+        </>}
+        aside={<>
+          <AsidePanel title="إجمالي الطلب عبر المراحل" className="rc-totals">
+            <ol className="rc-flow" aria-label="إجمالي المراحل">
+              {r.totals.map((t, i) => {
+                const prev = i > 0 ? r.totals.slice(0, i).reverse().find(x => x.qty != null)?.qty : null
+                const d = t.qty != null && prev != null ? t.qty - prev : null
+                return (
+                  <li key={t.key} className={`rc-total ${i > 1 && d ? 'diff' : ''} ${t.qty == null ? 'none' : ''}`}>
+                    <span className="rc-total-n num">{i + 1}</span>
+                    <span className="rc-total-l">{t.label}</span>
+                    <b className="num">{f.qty(t.qty, false)}</b>
+                    <span className={`rc-total-d num ${i > 1 && d ? 'recon-d' : ''}`}>{i === 0 ? '' : i === 1 ? 'من المطلوب' : d == null ? '—' : d === 0 ? 'بلا فرق' : f.signedQty(d)}</span>
+                  </li>)
+              })}
+            </ol>
+          </AsidePanel>
+          {r.cost && (
+            <AsidePanel title="التكلفة الفعلية" className="rc-cost">
+              <div className="so-cost-hl rc-hl"><span className="sub">تكلفة {r.settings.unitLabel} الفعلية</span><b className="num">{r.cost.costPerLiter == null ? '—' : f.rate(r.cost.costPerLiter)}</b>
+                <span className="sub">على <span className="num">{f.qty(r.cost.receiptQty)}</span> بسند الاستلام</span></div>
+              <FactList items={[
+                { k: <><Banknote size={13} aria-hidden /> الوقود</>, v: <>{f.money(r.cost.fuel)}{r.cost.fuelPricePerLiter != null && <span className="sub num">{f.rate(r.cost.fuelPricePerLiter)}</span>}</> },
+                { k: <><Truck size={13} aria-hidden /> النقل</>, v: <>{f.money(r.cost.transport)}<span className="sub num">{f.rate(r.cost.transportRatePerLiter)}</span></> },
+                { k: <><Coins size={13} aria-hidden /> الرسوم المعتمدة</>, v: <>{f.money(r.cost.charges)}{r.cost.pendingCharges > 0 && <span className="sub">بانتظار الاعتماد <span className="num">{f.money(r.cost.pendingCharges)}</span></span>}</> },
+                { k: <><Wallet size={13} aria-hidden /> الإجمالي</>, v: f.money(r.cost.total) },
+              ]} />
+              <div className="sub so-cost-b">الأساس: {r.cost.basis}. الأسعار من الطلب، والعملة من إعدادات الشركة.</div>
+            </AsidePanel>)}
+        </>} />
 
       <Modal open={!!rejecting} onClose={() => setRejecting(null)} title="رفض الرسوم" width={440}>
         {rejecting && <form onSubmit={reject} className="ds-stack">
@@ -253,5 +191,96 @@ export default function Reconciliation() {
         onCancel={() => setIssuing(null)} onConfirm={() => { const inv = issuing!; setIssuing(null); act.run(() => post(`/api/invoices/${inv.id}/issue`), `صدرت الفاتورة ${inv.no}.`) }} />
       {zoom && <div className="lightbox" role="dialog" aria-label={zoom.label} onClick={() => { URL.revokeObjectURL(zoom.url); setZoom(null) }}><img src={zoom.url} alt={zoom.label} onError={() => { const z = zoom; setZoom(null); download(`/api/attachments/${z.id}`, z.label).catch(x => setOpenErr((x as Error).message)) }} /><div className="lightbox-cap">{zoom.label} — اضغط للإغلاق</div></div>}
     </div>
+  )
+}
+
+type F = ReturnType<typeof formatters>
+/** One trip: the six stages as a stepper (marker, label, quantity, difference), the first difference highlighted; the selected stage's
+ *  document, times, approver and evidence open underneath (by default the first difference, else the last stage reached). */
+function TripChain({ t, r, f, busy, open, setTank, charges }: { t: TripRow; r: Recon; f: F; busy: boolean; open: (e: Evidence) => void; setTank: (tripId: string, tankId: string) => void; charges: ReactNode }) {
+  const firstIdx = t.stages.findIndex(s => s.isFirstDiff)
+  const lastIdx = t.stages.reduce((a, s, i) => (s.qty != null ? i : a), 0)
+  const [sel, setSel] = useState<StageKey>(t.stages[firstIdx >= 0 ? firstIdx : lastIdx]?.key ?? 'requested')
+  const received = t.stages.find(s => s.key === 'tank')?.qty != null
+  const s = t.stages.find(x => x.key === sel) ?? t.stages[0]
+  const si = t.stages.indexOf(s)
+  const toneOf = (x: Stage) => x.isFirstDiff ? (x.withinTolerance ? 'first warn' : 'first bad') : x.diffFromPrevious && !x.withinTolerance ? 'bad' : ''
+  const diffText = (x: Stage) => x.diffFromPrevious == null ? null : x.diffFromPrevious === 0 ? 'بلا فرق' : f.signedQty(x.diffFromPrevious)
+  return (
+    <section className={`ds-card rc-trip ${t.firstDiffStage ? 'has-diff' : ''}`} aria-label={`الرحلة ${t.no}`}>
+      <div className="rc-trip-h">
+        <div className="rc-trip-t">
+          <Truck size={18} aria-hidden />
+          <h3 className="num"><Link to={`/trips?open=${t.id}`}>{t.no}</Link></h3>
+          <StatusChip kind="trip" value={t.status} label={t.statusLabel} />
+          {t.firstDiffStage ? <Badge tone={t.stages[firstIdx]?.withinTolerance ? 'warn' : 'crit'} icon={TriangleExclamationPoint} data-first-diff={t.firstDiffStage}>أول فرق: {t.firstDiffLabel}</Badge> : <Badge tone="ok" icon={CircleCheck}>الكميات متطابقة</Badge>}
+        </div>
+        <div className="rc-trip-m">
+          <span>{t.driver ?? '—'} · <span className="num">{t.plate ?? '—'}</span></span>
+          {t.eta && <span>الوصول المتوقع <span className="num">{f.time(t.eta)}</span></span>}
+          {t.fillReport && <Link to={`/fill-reports/${t.fillReport.id}`}>تقرير التعبئة <span className="num">{t.fillReport.no}</span></Link>}
+          <span>المسموح ±<span className="num">{f.qty(t.tolerance, false)}</span></span>
+        </div>
+      </div>
+      <ol className="recon-chain rc-steps" role="tablist" aria-label={`مراحل الرحلة ${t.no}`}>
+        {t.stages.map((x, i) => {
+          const tone = toneOf(x)
+          const state = x.qty == null ? 'empty' : tone ? '' : 'ok'
+          const after = firstIdx >= 0 && i > firstIdx
+          return (
+            <li key={x.key} className={`recon-stage ${tone} ${state} ${after ? 'after' : ''} ${sel === x.key ? 'on' : ''}`} data-stage={x.key}>
+              <button type="button" role="tab" aria-selected={sel === x.key} className="rc-step" onClick={() => setSel(x.key)}>
+                <span className="rc-node" aria-hidden>{x.isFirstDiff ? <TriangleExclamationPoint size={15} /> : x.qty != null ? <CircleCheck size={15} /> : i + 1}</span>
+                <span className="recon-label">{x.label}</span>
+                <span className="recon-qty num">{x.qty == null ? '—' : f.qty(x.qty, false)}</span>
+                {x.isFirstDiff ? <span className="recon-flag">ظهر الفرق هنا {diffText(x)}</span>
+                  : diffText(x) && <span className={`recon-diff num ${x.diffFromPrevious === 0 ? 'zero' : x.withinTolerance ? 'warn' : 'bad'}`}>{diffText(x)}</span>}
+                {x.evidence.length > 0 && <span className="rc-evn" title="المستندات والصور"><Paperclip size={11} aria-hidden /><span className="num">{x.evidence.length}</span></span>}
+              </button>
+            </li>)
+        })}
+      </ol>
+      <div className={`rc-stage-d ${toneOf(s)}`} role="tabpanel" aria-label={s.label}>
+        <div className="rc-stage-h">
+          <span className="rc-stage-n num">{si + 1}</span><b>{s.label}</b>
+          <span className="recon-qty num">{s.qty == null ? '—' : f.qty(s.qty)}</span>
+          {s.diffFromPrevious != null && (
+            <span className={`recon-diff num ${s.diffFromPrevious === 0 ? 'zero' : s.withinTolerance ? 'warn' : 'bad'}`}>
+              {s.diffFromPrevious === 0 ? 'بلا فرق عن السابقة' : `${f.signedQty(s.diffFromPrevious)} عن السابقة${s.withinTolerance ? ' (ضمن المسموح)' : ' (خارج المسموح)'}`}</span>)}
+          {s.status && <span className="recon-status">{s.status}</span>}
+        </div>
+        <div className="rc-stage-b">
+          <FactList items={[
+            !!s.docNo && { k: 'المرجع', v: <span className="num">{s.docNo}</span> },
+            !!(s.at || s.by) && { k: 'متى ومن', v: <><span className="num">{f.time(s.at)}</span>{s.by && ` · ${s.by}`}</> },
+            !!s.approvedBy && { k: 'الاعتماد', v: <span className="recon-ok"><CircleCheck size={13} aria-hidden /> {s.approvedBy}</span> },
+            s.key === 'tank' && s.detail && 'balanceAfter' in s.detail && { k: 'الخزان', v: <>{String(s.detail.tankName ?? '')} · الرصيد بعدها <span className="num">{f.qty(s.detail.balanceAfter as number)}</span></> },
+            s.key === 'invoiced' && s.detail?.lineAmount != null && { k: 'قيمة السطر', v: <span className="num">{f.money(s.detail.lineAmount as number)}</span> },
+            s.key === 'delivered' && s.detail?.meterBefore != null && { k: 'العداد', v: <span className="num">{f.qty(s.detail.meterBefore as number, false)} ← {f.qty(s.detail.meterAfter as number, false)}</span> },
+            !!s.note && { k: 'ملاحظة', v: <span className="recon-note">{s.note}</span> },
+          ]} />
+          {s.key === 'tank' && !received && r.can.setTank && t.status !== 'Cancelled' && r.tanks.length > 0 && (
+            <label className="sub rc-tank">خزان الرحلة
+              <select value={t.tankId ?? ''} onChange={e => setTank(t.id, e.target.value)} disabled={busy} aria-label={`خزان الرحلة ${t.no}`}>
+                <option value="">— خزان الطلب أو الوحيد —</option>
+                {r.tanks.filter(x => x.isActive).map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
+              </select>
+            </label>)}
+          {s.evidence.length > 0 ? (
+            <ul className="recon-ev">
+              {s.evidence.map((e, j) => {
+                const I = evIcon[e.kind] ?? FileText
+                return (
+                  <li key={j}>
+                    {e.attachmentId || e.kind === 'invoice'
+                      ? <button type="button" className="ev-btn" disabled={!e.canOpen} title={e.canOpen ? `فتح ${e.label}` : 'لا تملك صلاحية فتحه'} onClick={() => open(e)}><I size={15} aria-hidden /><span>{e.label}</span>{e.at && <small className="num">{f.time(e.at)}</small>}</button>
+                      : <span className="ev-doc"><I size={15} aria-hidden /><span>{e.label}</span>{e.at && <small className="num">{f.time(e.at)}</small>}</span>}
+                  </li>)
+              })}
+            </ul>) : s.qty != null && <div className="sub rc-noev">لا مستندات مرفقة لهذه المرحلة.</div>}
+        </div>
+      </div>
+      {charges}
+    </section>
   )
 }
