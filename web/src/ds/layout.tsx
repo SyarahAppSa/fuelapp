@@ -57,11 +57,13 @@ export type TileTone = '' | 'ok' | 'warn' | 'crit' | 'info'
 export interface StatTileProps extends DataAttrs {
   label: ReactNode; value: ReactNode; unit?: string; icon?: LucideIcon; sub?: ReactNode; delta?: { value: string; dir: 'up' | 'down' | 'flat' }
   to?: string; onClick?: () => void; tone?: TileTone; scope?: Scope; scopeLabel?: string; hint?: string; active?: boolean; compact?: boolean; title?: string; ariaLabel?: string
+  /** extra classes (e.g. legacy hooks tests select on) */
+  className?: string
 }
 /** A compact number tile: icon, label, value (+unit), subtitle/delta; a Link when `to` (drill-down), a toggle button when `onClick`.
  *  The value carries data-value; the scope chip renders as `.scope`. Pass data-* (e.g. data-card) straight through. */
-export function StatTile({ label, value, unit, icon: Icon, sub, delta, to, onClick, tone = '', scope, scopeLabel, hint, active, compact, title, ariaLabel, ...data }: StatTileProps) {
-  const cls = ['ds-tile', tone ? `tone-${tone}` : '', active ? 'on' : '', compact ? 'compact' : ''].filter(Boolean).join(' ')
+export function StatTile({ label, value, unit, icon: Icon, sub, delta, to, onClick, tone = '', scope, scopeLabel, hint, active, compact, title, ariaLabel, className, ...data }: StatTileProps) {
+  const cls = ['ds-tile', tone ? `tone-${tone}` : '', active ? 'on' : '', compact ? 'compact' : '', className ?? ''].filter(Boolean).join(' ')
   const body = <>
     {Icon && <span className="ds-tile-ic"><Icon size={compact ? 18 : 20} aria-hidden /></span>}
     <span className="ds-tile-tx">

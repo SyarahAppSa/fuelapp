@@ -307,8 +307,9 @@ else {
   // order hub
   await page.goto(`${B}/orders/${O3.id}`);
   const hubRow = page.locator('tr', { hasText: t3 }).first(); await hubRow.waitFor();
-  const hc = await cellsOf(hubRow);
-  web.push({ screen: 'المركز (المتصفح)', trip: t3, loaded: hc[7], delivered: hc[8], difference: hc[10], flagged: await hubRow.locator('td.diff').count() > 0 });
+  // the hub groups the quantities in one cell: each value carries data-q
+  const q = async (k) => (await hubRow.locator(`[data-q="${k}"]`).innerText()).trim();
+  web.push({ screen: 'المركز (المتصفح)', trip: t3, loaded: await q('loaded'), delivered: await q('delivered'), difference: await q('diff'), flagged: await hubRow.locator('td.diff').count() > 0 });
   // trips list
   await page.goto(`${B}/trips`);
   const trRow = page.locator('tr', { hasText: t3 }).first(); await trRow.waitFor();

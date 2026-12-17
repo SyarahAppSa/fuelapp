@@ -13,8 +13,10 @@ export interface Column<T> {
   /** label on phones when the header is not plain text */
   smLabel?: string
 }
-export function DataTable<T>({ columns, rows, rowKey, onRowClick, rowClass, loading, error, empty, stack = true, caption, footer, className = '' }: {
+export function DataTable<T>({ columns, rows, rowKey, onRowClick, rowClass, rowAttrs, loading, error, empty, stack = true, caption, footer, className = '' }: {
   columns: Column<T>[]; rows: T[] | undefined; rowKey: (row: T, i: number) => string; onRowClick?: (row: T) => void; rowClass?: (row: T) => string | undefined
+  /** extra attributes on each <tr> (e.g. data-id for tests and deep links) */
+  rowAttrs?: (row: T) => Record<`data-${string}`, string | undefined>
   loading?: boolean; error?: unknown; empty?: ReactNode; stack?: boolean; caption?: string; footer?: ReactNode; className?: string
 }) {
   const label = (c: Column<T>) => c.smLabel ?? (typeof c.header === 'string' ? c.header : '')
@@ -26,7 +28,7 @@ export function DataTable<T>({ columns, rows, rowKey, onRowClick, rowClass, load
         <tbody>
           {rows?.map((r, i) => (
             <tr key={rowKey(r, i)} className={[onRowClick ? 'click' : '', rowClass?.(r) ?? ''].join(' ').trim() || undefined}
-              onClick={onRowClick ? () => onRowClick(r) : undefined}>
+              onClick={onRowClick ? () => onRowClick(r) : undefined} {...rowAttrs?.(r)}>
               {columns.map(c => <td key={c.key} data-label={label(c)}
                 className={[c.num ? 'num' : '', c.wrap ? 'wrap' : '', c.sm === 'lead' ? 'lead' : c.sm === 'hide' ? 'hide-sm' : '', c.className?.(r) ?? ''].filter(Boolean).join(' ') || undefined}>{c.render(r, i)}</td>)}
             </tr>))}

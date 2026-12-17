@@ -9,7 +9,7 @@ import { Field, useAction } from '../ui'
 import { DEF, TERMS } from '../glossary'
 import { dateOnly, fillChip, fillLabel, sar, type Hub, type HubTrip } from '../orders'
 import { ArrowRight, Ban, Building, Camera, ChevronLeft, CircleCheck, ClipboardList, Clock, Droplets, FileText, History, Link2, Pencil, Printer, Scale, Truck } from 'lucide-react'
-import { Button, Card, DataTable, Hint, KeyValue, PageHeader, Progress, Skeleton, StatusChip, type Column } from '../ds'
+import { Button, Card, DataTable, Hint, KeyValue, PageHeader, Progress, Skeleton, StatusChip, Tooltip, type Column } from '../ds'
 import { OrderForm } from './Orders'
 import { NextActorChip, OrderDocsPanel } from '../work'
 
@@ -59,20 +59,24 @@ export default function OrderHub() {
     { value: Math.max(0, t.loaded - t.delivered), color: 'var(--info)', label: 'محمّل في الطريق' },
     { value: Math.max(0, t.planned - Math.max(t.loaded, t.delivered)), color: 'var(--brand-line)', label: 'مخطط لم يُحمَّل' },
   ]
+  // Grouped to fit 1240px: who (driver + truck), filling (station + refs), the five quantities stacked, dates in a tooltip.
+  // Each quantity carries data-q (planned|loaded|delivered|receipt|diff); the quantities cell gets class "diff" when flagged.
+  const qRow = (k: string, l: string, v: string, sub?: string, title?: string) =>
+    <div className={`oh-q-r q-${k}`} title={title}><span className="oh-q-l">{l}</span><span className="num" data-q={k}>{v}</span>{sub && <small className="sub num">{sub}</small>}</div>
   const tripCols: Column<HubTrip>[] = [
-    { key: 'no', header: 'الرحلة', sm: 'lead', render: x => <Link to={`/trips?open=${x.id}`} className="num"><b>{x.no}</b></Link> },
+    { key: 'no', header: 'الرحلة', sm: 'lead', render: x => <span className="oh-tno">
+      <Link to={`/trips?open=${x.id}`} className="num"><b>{x.no}</b></Link>
+      <Tooltip text={`أُنشئت ${ksa(x.createdAt)} · تحميل ${ksa(x.loadedAt)} · تسليم ${ksa(x.deliveredAt)}`}><span className="oh-when num" tabIndex={0}><Clock size={12} aria-hidden />{dateOnly(x.createdAt)}</span></Tooltip></span> },
     { key: 'st', header: 'الحالة', render: x => <span className={`chip st-${x.status}`}><i className="dot" aria-hidden />{x.statusLabel}</span> },
-    { key: 'drv', header: 'السائق', render: x => x.driver },
-    { key: 'plate', header: 'الشاحنة / المقطورة', render: x => <span className="num">{x.plate}{x.trailerPlate && <div className="sub">مقطورة {x.trailerPlate}</div>}</span> },
-    { key: 'stn', header: 'موقع التعبئة', render: x => x.station, sm: 'hide' },
-    { key: 'src', header: 'طلب التحميل / سند التعبئة', render: x => <span className="num">{x.sourceRef}<div className="sub">{x.loadingDocNo ?? '—'}</div></span>, sm: 'hide' },
-    { key: 'plan', header: 'المخطط', num: true, render: x => fmt(x.qtyRequested) },
-    { key: 'loaded', header: TERMS.loaded, num: true, render: x => fmt(x.loaded) },
-    { key: 'deliv', header: TERMS.delivered, num: true, render: x => fmt(x.delivered) },
-    { key: 'rcpt', header: TERMS.receipt, num: true, render: x => <>{fmt(x.receipt)}<div className="sub">{x.receiptNo || '—'}</div></> },
-    { key: 'diff', header: TERMS.loadedVsDelivered, title: DEF.loadedVsDelivered, num: true, render: x => signed(x.difference), className: x => x.differenceFlag ? 'diff' : undefined },
-    { key: 'fr', header: 'تقرير التعبئة', render: x => x.fillReport ? <Link to={`/fill-reports/${x.fillReport.id}`} className="num">{x.fillReport.no} <span className={`chip ${fillChip[x.fillReport.status]}`}>{fillLabel[x.fillReport.status]}</span></Link> : <span className="sub">—</span> },
-    { key: 'at', header: 'التواريخ', render: x => <span className="num" style={{ fontSize: 12 }}>{ksa(x.createdAt)}<div className="sub">تحميل {ksa(x.loadedAt)} · تسليم {ksa(x.deliveredAt)}</div></span>, sm: 'hide' },
+    { key: 'who', header: 'السائق / الشاحنة', wrap: true, render: x => <div className="oh-who"><b>{x.driver}</b><span className="num sub">{x.plate}{x.trailerPlate && ` · مقطورة ${x.trailerPlate}`}</span></div> },
+    { key: 'fill', header: 'التعبئة', wrap: true, sm: 'hide', render: x => <div className="oh-fill"><span>{x.station}</span><span className="num sub" title="طلب التحميل / سند التعبئة">{x.sourceRef} · {x.loadingDocNo ?? '—'}</span></div> },
+    { key: 'q', header: 'الكميات (لتر)', wrap: true, className: x => x.differenceFlag ? 'diff oh-qc' : 'oh-qc', render: x => <div className="oh-q">
+      {qRow('planned', 'المخطط', fmt(x.qtyRequested))}
+      {qRow('loaded', TERMS.loaded, fmt(x.loaded))}
+      {qRow('delivered', TERMS.delivered, fmt(x.delivered))}
+      {qRow('receipt', TERMS.receipt, fmt(x.receipt), x.receiptNo || undefined)}
+      {qRow('diff', 'الفرق', signed(x.difference), undefined, DEF.loadedVsDelivered)}</div> },
+    { key: 'fr', header: 'تقرير التعبئة', render: x => x.fillReport ? <Link to={`/fill-reports/${x.fillReport.id}`} className="num oh-fr">{x.fillReport.no} <span className={`chip ${fillChip[x.fillReport.status]}`}>{fillLabel[x.fillReport.status]}</span></Link> : <span className="sub">—</span> },
   ]
 
   return (
