@@ -1,0 +1,209 @@
+/* Page styles of the admin / fleet / custody pages (master data, users, security, attendance, documents, custody, truck file,
+   part view, labels, «عهدتي»). Imported once by pages/adminKit.tsx. Tokens only (see ds/README.md). Prefixes:
+   adm-* shared layout and forms · perm-* permission grid · att-* attendance · doc-* documents · cus-* / pv-* / tf-* custody · my-* «عهدتي». */
+
+/* ── shared layout ── */
+.adm-body { display: flex; flex-direction: column; gap: var(--sp-4); margin-top: var(--sp-4) }
+.adm-gap { margin-top: var(--sp-4) }
+.ds-tabs + .adm-body, .noprint + .adm-body { margin-top: var(--sp-4) }
+.ds-strip + .adm-body { margin-top: var(--sp-4) }
+.adm-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 360px); gap: var(--sp-4); align-items: start }
+.adm-split.solo { grid-template-columns: minmax(0, 1fr) }
+.adm-side { position: sticky; top: calc(var(--top-h) + 12px) }
+@media (max-width: 1100px) { .adm-split { grid-template-columns: minmax(0, 1fr) } .adm-side { position: static; order: -1 } }
+.adm-narrow { max-width: 860px }
+.adm-toolbar { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 10px 14px }
+.adm-toolbar > .fl { min-width: 220px }
+.adm-ms { margin-inline-start: 6px }
+.adm-danger { color: var(--crit) !important }
+.adm-acts { display: flex; flex-wrap: wrap; gap: 4px }
+.adm-who { display: inline-flex; align-items: center; gap: 10px; min-width: 0 } .adm-who > span:last-child { display: flex; flex-direction: column; min-width: 0 }
+.adm-who .sub { font-size: var(--fs-xs) }
+.adm-dev { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; background: var(--surface-3); color: var(--ink-2); flex: none }
+.adm-ua { max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block }
+.adm-tv { font-size: 18px; line-height: 1.4 }
+.ds-card-h .ds-search { min-width: 0; width: 220px } .ds-card-h .ds-search input { min-height: 32px; padding: 4px 0 }
+.ds-card-h > .row { flex-wrap: wrap }
+
+/* ── forms inside cards and drawers ── */
+.adm-form { display: flex; flex-direction: column; gap: 14px; margin: 0 }
+.adm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px 14px; align-items: start }
+.adm-grid.one { grid-template-columns: minmax(0, 1fr) }
+.adm-grid.two { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+@media (max-width: 520px) { .adm-grid.two { grid-template-columns: minmax(0, 1fr) } }
+.adm-grid > .fl.inline { align-self: end; min-height: 38px }
+.adm-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center }
+.adm-fs { margin: 2px 0 -4px; font-size: var(--fs-sm); font-weight: 700; color: var(--ink-2); display: flex; align-items: center; gap: 8px }
+.adm-fs::after { content: ""; flex: 1; height: 1px; background: var(--line) }
+.adm-checks { display: flex; flex-wrap: wrap; gap: 8px 20px }
+.adm-boxed { border: 1px solid var(--line); border-radius: var(--r-md) }
+.adm-boxed td { white-space: normal } .adm-boxed input:not([type="checkbox"]) { min-height: 32px; padding: 4px 8px }
+.adm-inline { padding: 14px 18px; border-bottom: 1px solid var(--line); background: var(--surface-2) }
+.adm-inline .adm-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)) }
+.adm-upload { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line) }
+.adm-preview { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 12px; border-radius: var(--r-md); background: var(--surface-2) }
+.adm-preview .sub { margin-inline-end: 4px }
+/* the drawer form kept as «form.filter» (document renewal): no card look inside the drawer */
+.ds-drawer form.filter { background: none; border: 0; box-shadow: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 14px }
+.ds-drawer-b > .okmsg, .ds-drawer-b .err, .adm-form > .okmsg, .adm-form > .err { margin: 0 !important }
+/* list filter row (like the orders page) */
+.adm-filter { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 12px; padding: 12px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-sm) }
+.adm-filter > .fl { flex: 1 1 150px; min-width: 0 } .adm-filter .adm-q { flex: 2 1 260px; display: block } .adm-filter > .btn { margin-inline-start: auto }
+@media (max-width: 640px) { .adm-filter > .fl { flex-basis: calc(50% - 6px) } .adm-filter > .btn { width: 100% } }
+
+/* ── users & permissions ── */
+.perm-sum { display: flex; flex-direction: column; gap: 3px; max-width: 420px; font-size: var(--fs-xs); line-height: 1.6 }
+.perm-line { display: flex; align-items: flex-start; gap: 6px } .perm-line .perm-mark { margin-top: 1px }
+.perm-mark { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 7px; flex: none; font-weight: 700 }
+.perm-mark.edit { background: var(--brand); color: var(--brand-ink) } .perm-mark.view { background: var(--info-soft); color: var(--info) } .perm-mark.none { color: var(--line-strong) }
+.perm-legend { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap } .perm-legend .perm-mark { margin-inline-start: 6px }
+.perm-matrix-w { max-height: 70vh }
+.perm-matrix th, .perm-matrix td { padding: 8px 6px; text-align: center }
+.perm-matrix th.perm-g { top: 0; background: var(--surface-3); color: var(--ink-2); font-size: var(--fs-xs); border-inline-start: 2px solid var(--surface) }
+.perm-matrix th.perm-h { top: 35px; white-space: normal; min-width: 64px; max-width: 84px; line-height: 1.35; vertical-align: bottom; font-size: 11.5px }
+.perm-matrix .gs { border-inline-start: 2px solid var(--line) }
+.perm-matrix .perm-user { position: sticky; inset-inline-start: 0; z-index: 2; text-align: start; background: var(--surface); min-width: 170px; box-shadow: -1px 0 0 var(--line) inset }
+.perm-matrix thead .perm-user { z-index: 3; background: var(--surface-2) }
+.perm-matrix td.perm-user { display: table-cell } .perm-matrix td.perm-user b, .perm-matrix td.perm-user .sub { display: block }
+.perm-matrix tbody tr:hover td { background: var(--surface-2) } .perm-matrix tbody tr:hover td.perm-user { background: var(--surface-2) }
+.perm-matrix td.perm-c .perm-mark { margin: 0 auto }
+.perm-group { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); overflow: hidden }
+.perm-group-h { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px; background: var(--surface-2); border-bottom: 1px solid var(--line) }
+.perm-group-h h3 { font-size: var(--fs-md) }
+.perm-all { display: inline-flex; align-items: center; gap: 2px; font-size: var(--fs-xs); color: var(--ink-3) }
+.perm-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--line) } .perm-row:last-child { border-bottom: 0 }
+.perm-name { font-weight: 600; font-size: var(--fs-sm); min-width: 0 }
+.perm-seg { display: inline-flex; background: var(--surface-3); border-radius: var(--r-pill); padding: 3px; gap: 2px; flex: none }
+.perm-seg label { position: relative; padding: 4px 12px; border-radius: var(--r-pill); font-size: var(--fs-sm); font-weight: 600; color: var(--ink-3); cursor: pointer; white-space: nowrap }
+.perm-seg label:focus-within { outline: 2px solid var(--brand); outline-offset: 1px }
+.perm-seg label.on { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-sm) }
+.perm-seg label.lv-View.on { color: var(--info) } .perm-seg label.lv-Edit.on { background: var(--brand); color: var(--brand-ink) }
+@media (max-width: 480px) { .perm-row { flex-direction: column; align-items: stretch } .perm-seg { align-self: flex-start } }
+
+/* ── attendance ── */
+.att-hero { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 18px 24px; align-items: center; margin-bottom: var(--sp-4) }
+.att-now { display: flex; flex-direction: column; gap: 2px }
+.att-state { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; color: rgba(255, 255, 255, .85) }
+.att-live { width: 10px; height: 10px; border-radius: 50%; background: #5fd39a; box-shadow: 0 0 0 4px rgba(95, 211, 154, .25) }
+.att-big { font-size: 44px; font-weight: 700; line-height: 1.15; display: flex; align-items: baseline; gap: 10px; direction: rtl }
+.att-big small { font-size: var(--fs-sm); font-weight: 500; color: rgba(255, 255, 255, .75) }
+.att-since { color: rgba(255, 255, 255, .78); font-size: var(--fs-sm) }
+.att-act { display: flex; flex-direction: column; align-items: stretch; gap: 8px; min-width: 260px }
+.att-act .btn.punch { display: inline-flex; gap: 10px; box-shadow: 0 6px 20px rgba(0, 0, 0, .25) }
+.att-note { display: inline-flex; align-items: center; gap: 4px; justify-content: center; font-size: var(--fs-xs); color: rgba(255, 255, 255, .75) }
+@media (max-width: 640px) { .att-hero { grid-template-columns: minmax(0, 1fr); padding: 18px } .att-act { min-width: 0 } .att-big { font-size: 38px } }
+
+/* ── documents ── */
+.doc-name { display: inline-flex; align-items: center; gap: 10px } .doc-name > span:last-child { display: flex; flex-direction: column }
+.doc-name .sub { font-size: var(--fs-xs) }
+.doc-ic { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; background: var(--ok-soft); color: var(--ok); flex: none }
+.doc-ic.soon { background: var(--warn-soft); color: var(--warn) } .doc-ic.expired { background: var(--crit-soft); color: var(--crit) } .doc-ic.nodate { background: var(--surface-3); color: var(--ink-3) }
+.doc-owner { display: inline-flex; align-items: center; gap: 6px } .doc-owner svg { color: var(--ink-3) }
+.doc-sub { display: block; font-size: var(--fs-xs) }
+.doc-days { font-weight: 700 } .doc-days small { font-weight: 500; color: var(--ink-3); font-size: var(--fs-xs) }
+.doc-days.expired { color: var(--crit) } .doc-days.soon { color: var(--warn) }
+.doc-inline { padding: 14px 18px; border-bottom: 1px solid var(--line); background: var(--surface-2) }
+.doc-hero { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 18px 24px; align-items: center; padding: 18px 20px; margin-bottom: var(--sp-4); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-sm); border-inline-start: 4px solid var(--ok) }
+.doc-hero.soon { border-inline-start-color: var(--warn) } .doc-hero.expired { border-inline-start-color: var(--crit) } .doc-hero.nodate { border-inline-start-color: var(--line-strong) }
+.doc-hero-d { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 10px; border-radius: var(--r-md); background: var(--ok-soft) }
+.doc-hero.soon .doc-hero-d { background: var(--warn-soft) } .doc-hero.expired .doc-hero-d { background: var(--crit-soft) } .doc-hero.nodate .doc-hero-d { background: var(--surface-2) }
+.doc-hero-d b { font-size: 40px; line-height: 1.1; color: var(--ok) } .doc-hero.soon .doc-hero-d b { color: var(--warn) } .doc-hero.expired .doc-hero-d b { color: var(--crit) } .doc-hero.nodate .doc-hero-d b { color: var(--ink-3) }
+@media (max-width: 640px) { .doc-hero { grid-template-columns: minmax(0, 1fr); padding: 14px } .doc-hero-d { flex-direction: row; gap: 10px; justify-content: center } .doc-hero-d b { font-size: 30px } }
+.doc-copy { display: inline-flex; padding: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--surface-2); cursor: zoom-in }
+.doc-copy img { width: 84px; height: 62px; object-fit: cover; display: block }
+.doc-copy-f { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; font-size: var(--fs-xs); max-width: 200px; color: var(--ink-2) } .doc-copy-f span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.doc-tl { list-style: none; margin: 0; padding: 0; position: relative }
+.doc-tl li { position: relative; padding: 0 22px 16px 0; border-inline-start: 0 } .doc-tl li:last-child { padding-bottom: 0 }
+.doc-tl li::before { content: ""; position: absolute; inset-inline-start: 5px; top: 14px; bottom: -2px; width: 2px; background: var(--line) } .doc-tl li:last-child::before { display: none }
+.doc-tl-dot { position: absolute; inset-inline-start: 0; top: 6px; width: 12px; height: 12px; border-radius: 50%; background: var(--surface); border: 2px solid var(--brand) }
+.doc-tl-h { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline }
+.doc-tl-d { color: var(--ink-2); font-size: var(--fs-sm); overflow-wrap: anywhere }
+.doc-tl-v { margin-top: 2px; font-size: var(--fs-xs); overflow-wrap: anywhere } .doc-tl-v .old { color: var(--ink-3); text-decoration: line-through } .doc-tl-v .new { color: var(--ink); font-weight: 600 }
+
+/* ── custody ── */
+.cus-search { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; padding: 14px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-sm) }
+.cus-search-ic { display: grid; place-items: center; width: 44px; height: 44px; border-radius: var(--r-md); background: var(--brand-soft); color: var(--brand); flex: none }
+.cus-search-in { flex: 1 1 300px; min-width: 0; display: block } .cus-search-in .ds-search input { min-height: 42px; font-size: var(--fs-md) }
+.cus-search .btn { min-height: 44px; padding-inline: 20px }
+.cus-search-err { width: 100% }
+@media (max-width: 640px) { .cus-search-ic { display: none } .cus-search .btn { width: 100% } }
+.cus-hits { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px 18px; border-bottom: 1px solid var(--line) } .cus-hits a.chip { text-decoration: none; font-size: var(--fs-sm); padding: 4px 12px }
+.cus-sub { display: block; font-size: var(--fs-xs) }
+.cus-acts { display: flex; flex-wrap: wrap; gap: 6px }
+.cus-acts button { border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink-2); border-radius: var(--r-pill); padding: 5px 14px; font-weight: 600; font-size: var(--fs-sm); cursor: pointer; white-space: nowrap }
+.cus-acts button:hover { border-color: var(--brand-line); color: var(--brand) }
+.cus-acts button.on { background: var(--brand); border-color: var(--brand); color: var(--brand-ink) }
+.ds-card-b > .cus-acts { margin-bottom: 14px }
+.cus-tr-st { display: flex; flex-direction: column; align-items: flex-start; gap: 2px }
+.cus-decide { gap: 6px; margin-top: 4px }
+.cus-banner { padding: 10px 18px 0 }
+.cus-result { padding: 12px 14px; border-radius: var(--r-md); background: var(--surface-2); border: 1px solid var(--line) }
+.cus-wo-head { padding: 16px 18px; display: flex; flex-direction: column; gap: 14px }
+.cus-wo-t { display: flex; align-items: center; gap: 12px; flex-wrap: wrap } .cus-wo-t h2 { font-size: var(--fs-2xl) } .cus-wo-t .chip { margin-inline-start: auto }
+.adm-body > .hub-tools { margin: 0 }
+/* the 14 reports: list on the side, report beside it */
+.rep { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: var(--sp-4); align-items: start }
+.rep-main { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0 }
+.rep .reppick { position: sticky; top: calc(var(--top-h) + 12px); display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 6px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-sm) }
+.rep .reppick button { display: flex; align-items: center; gap: 10px; text-align: start; border: 0; background: none; border-radius: var(--r-sm); padding: 7px 10px; font-weight: 600; font-size: var(--fs-sm); color: var(--ink-2); cursor: pointer }
+.rep .reppick button:hover { background: var(--surface-2); color: var(--ink) }
+.rep .reppick button .num { display: grid; place-items: center; min-width: 24px; height: 24px; border-radius: 50%; background: var(--surface-3); font-size: 11.5px; flex: none }
+.rep .reppick button.on { background: var(--brand-soft); color: var(--brand) } .rep .reppick button.on .num { background: var(--brand); color: var(--brand-ink) }
+.rep .report { display: flex; flex-direction: column; gap: var(--sp-4) }
+.rep-meta { margin-top: -6px }
+@media (max-width: 1100px) {
+  .rep { grid-template-columns: minmax(0, 1fr) }
+  .rep .reppick { position: static; flex-direction: row; overflow-x: auto; scrollbar-width: thin }
+  .rep .reppick button { white-space: nowrap; flex: none }
+}
+/* attachments */
+.afiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px }
+.afile { display: flex; align-items: center; gap: 10px; text-align: start; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); cursor: pointer; min-width: 0; color: var(--ink) }
+.afile:hover { border-color: var(--brand-line); background: var(--surface-2) }
+.afile > span:last-child { display: flex; flex-direction: column; min-width: 0 } .afile .sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-xs) }
+.afile-ic { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: var(--brand-soft); color: var(--brand); flex: none }
+
+/* part view */
+.pv-top { display: grid; grid-template-columns: minmax(280px, 380px) minmax(0, 1fr); gap: var(--sp-4); align-items: stretch }
+.pv-top > .ds-strip { align-content: stretch } .pv-top > .ds-strip > .ds-tile { min-height: 100% }
+@media (max-width: 1000px) { .pv-top { grid-template-columns: minmax(0, 1fr) } }
+.pv-label { display: flex; align-items: center; gap: 16px; padding: 14px 16px }
+.pv-qr { width: 112px; height: 112px; image-rendering: pixelated; border-radius: 8px; background: #fff; padding: 4px; border: 1px solid var(--line); flex: none }
+.pv-label-t { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0 }
+.pv-no { font-size: 26px; line-height: 1.2 }
+.pv-where { font-size: 16px; line-height: 1.45; font-family: var(--f-body); overflow-wrap: anywhere }
+.pv-facts { display: flex; flex-direction: column; gap: 16px }
+
+/* truck file */
+.tf-blocks { margin: -8px 0 var(--sp-4) }
+.tf-tv { font-size: 18px; line-height: 1.4; font-family: var(--f-body) }
+.tf-tabs { margin-top: var(--sp-4) }
+.tf-cat + .tf-cat { border-top: 1px solid var(--line) }
+.tf-cat-h { display: flex; align-items: center; gap: 8px; padding: 10px 18px; font-weight: 700; font-size: var(--fs-sm); color: var(--ink-2); background: var(--surface-2); border-bottom: 1px solid var(--line) }
+.tf-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: var(--sp-4) }
+
+/* «عهدتي» (phone first) */
+.my-cus { max-width: 920px }
+.my-list { display: flex; flex-direction: column; gap: 12px }
+.my-item { border: 1px solid var(--line); border-radius: var(--r-lg); padding: 14px; display: flex; flex-direction: column; gap: 10px; background: var(--surface); box-shadow: inset 3px 0 0 var(--warn) }
+.my-item-h { display: flex; align-items: center; gap: 12px }
+.my-item-t { display: flex; flex-direction: column; min-width: 0; flex: 1 } .my-item-t b { font-size: var(--fs-lg) }
+.my-ref { color: var(--ink-2); font-weight: 600 }
+.my-ic { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 12px; background: var(--warn-soft); color: var(--warn); flex: none }
+.my-ic.sm { width: 34px; height: 34px; border-radius: 10px; background: var(--brand-soft); color: var(--brand) }
+.my-meta { display: flex; flex-wrap: wrap; gap: 4px 14px } .my-meta span { display: inline-flex; align-items: center; gap: 4px }
+.my-btns { display: grid; grid-template-columns: 2fr 1fr; gap: 8px } .my-btns .btn { width: 100%; min-height: 48px; font-size: var(--fs-lg) }
+.my-held { list-style: none; margin: 0; padding: 0 }
+.my-held li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 12px 18px; border-bottom: 1px solid var(--line) } .my-held li:last-child { border-bottom: 0 }
+.my-held-e { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; text-align: end }
+@media (max-width: 480px) { .my-held li { grid-template-columns: auto minmax(0, 1fr) } .my-held-e { grid-column: 2; align-items: flex-start; text-align: start; flex-direction: row; flex-wrap: wrap; gap: 6px } }
+
+/* ── print: reports, part history and truck file ── */
+@media print {
+  .ds-card { box-shadow: none; border-color: #ccc; break-inside: auto }
+  .ds-card-h { padding: 6px 10px } .ds-card-b { padding: 8px 10px }
+  .rep { display: block } .rep .report { gap: 8px }
+  .ds-strip { gap: 6px } .ds-tile { box-shadow: none; border-color: #ccc; padding: 6px 10px } .ds-tile-ic { display: none }
+  .adm-split, .pv-top { display: block }
+  .ds-table.stack thead { display: table-header-group }
+}

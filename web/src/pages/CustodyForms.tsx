@@ -1,7 +1,7 @@
 // Form pieces shared by the custody pages: pickers that accept a scanned barcode, and the rule-bearing groups
 // (work order or approved reason, the old part's fate). The server enforces every rule; these only guide.
 import { useId, useState } from 'react'
-import { Field } from '../ui'
+import { Field } from '../ds'
 import { holderValue, useCatalog, useCVehicles, useHolders, useMeta, useWarehouses, useWorkOrders, type Part } from '../custody'
 
 /** Type or scan an internal number / serial; the matching part's id goes into the hidden field `name`. */
@@ -11,12 +11,11 @@ export function PartPicker({ parts, name, label, onPick }: { parts: Part[]; name
   const key = text.trim().toUpperCase().replace(/\s+/g, '')
   const found = key ? parts.find(p => p.internalNo === key || p.serial === key) : undefined
   return (
-    <Field label={label}>
-      <input list={id} value={text} placeholder="امسح الباركود أو اكتب رقم القطعة" autoComplete="off" required
+    <Field label={label} hint={found ? `${found.name} · ${found.serial ?? '—'} · ${found.statusLabel} · ${found.location}` : undefined} error={!found && key ? 'لا توجد قطعة متاحة بهذا الرقم' : undefined}>
+      <input list={id} value={text} placeholder="امسح الباركود أو اكتب رقم القطعة" autoComplete="off" required dir="ltr"
         onChange={e => { setText(e.target.value); const k = e.target.value.trim().toUpperCase().replace(/\s+/g, ''); onPick?.(parts.find(p => p.internalNo === k || p.serial === k)) }} />
       <datalist id={id}>{parts.slice(0, 400).map(p => <option key={p.id} value={p.internalNo}>{`${p.name} · ${p.serial ?? 'بدون تسلسلي'} · ${p.location}`}</option>)}</datalist>
       <input type="hidden" name={name} value={found?.id ?? ''} />
-      <span className={found ? 'sub' : 'sub diff'}>{found ? `${found.name} · ${found.serial ?? '—'} · ${found.statusLabel} · ${found.location}` : key ? 'لا توجد قطعة متاحة بهذا الرقم' : ''}</span>
     </Field>
   )
 }

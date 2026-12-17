@@ -1,14 +1,17 @@
 // Truck file: all parts installed now, replacement history, maintenance cost, and the custody held by its current driver.
 // Installed parts belong to the truck; the driver's custody is listed separately (a driver change does not move parts).
 import { useState } from 'react'
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
+import { ArrowRight, CircleCheck, ClipboardList, Gauge, History, Package, Printer, Route, TriangleExclamationPoint, Truck, UserRound, Wallet, Wrench } from 'lucide-react'
 import { api, fmt, ksa } from '../api'
-import { Field, Panel } from '../ui'
 import { day, money, useMeta, type Movement, type Part } from '../custody'
-import { MovesTable, PartsTable, StatusChip } from './Custody'
+import { useReadinessCheck } from '../readinessData'
+import { Badge, Button, Card, DataTable, DateRange, EmptyState, PageHeader, Skeleton, StatStrip, StatTile, type Column } from '../ds'
+import { MovesTable, PartsTable } from './Custody'
 import { DocsPanel } from './Documents'
 import { TruckReadiness } from './Readiness'
+import { BtnTabs, Count, PartChip } from './adminKit'
 
 interface File {
   vehicle: { id: string; plate: string; internalNo?: string; make?: string; model?: string; year?: number; vin?: string; trailerPlate?: string }
@@ -17,6 +20,9 @@ interface File {
   workOrders: { id: string; no: string; type: string; description: string; closed: boolean; openedAt: string; closedAt?: string; laborCost?: number; partsCost?: number }[]
   costs?: { parts: number; labor: number; total: number }; driverCustody?: { parts: Part[]; quantities: { catalogId: string; code: string; name: string; qty: number; since: string }[] }
 }
+interface VState { vehicle: { status: 'Active' | 'Suspended' | 'OutOfService'; statusLabel: string; statusReason?: string } }
+type Inst = File['installed'][number]
+type WO = File['workOrders'][number]
 
 export default function TruckFile() {
   const { id = '' } = useParams()
@@ -28,61 +34,89 @@ export default function TruckFile() {
   const [tab, setTab] = useState<'file' | 'docs' | 'ready'>(() => (['docs', 'ready'].includes(sp.get('tab') ?? '') ? sp.get('tab') as 'docs' | 'ready' : 'file'))
   const qs = new URLSearchParams(Object.entries(range).filter(([, v]) => v)).toString()
   const q = useQuery({ queryKey: ['custody', 'truck', id, qs], queryFn: () => api<File>(`/api/custody/vehicles/${id}?${qs}`) })
+  // operating status and the live readiness check for the header (hidden when the account may not read them)
+  const state = useQuery({ queryKey: ['readiness', 'vehicle', id], queryFn: () => api<VState>(`/api/readiness/vehicles/${id}`), retry: false })
+  const check = useReadinessCheck(id)
   const f = q.data
   if (q.isError) return <div className="err">{(q.error as Error).message}</div>
-  if (!f) return <div className="sub">جارٍ التحميل…</div>
+  if (!f) return <div className="ds-stack"><Skeleton w={260} h={30} /><Skeleton lines={6} h={18} gap={14} /></div>
   const v = f.vehicle
-  const byCat = new Map<string, File['installed']>()
+  const byCat = new Map<string, Inst[]>()
   for (const x of f.installed) { const k = x.part.category ?? 'أخرى'; byCat.set(k, [...(byCat.get(k) ?? []), x]) }
+  const st = state.data?.vehicle
+  const openWo = f.workOrders.filter(w => !w.closed).length
+  const costCols = !!meta.data?.canSeeCost
+
+  const instCols: Column<Inst>[] = [
+    { key: 'pos', header: 'الموضع', render: ({ part: p }) => p.position ?? '—' },
+    { key: 'no', header: 'رقم القطعة', sm: 'lead', render: ({ part: p }) => <b className="num">{p.internalNo}</b> },
+    { key: 'n', header: 'الصنف', render: ({ part: p }) => <span>{p.name}<span className="sub cus-sub">{[p.brand, p.model].filter(Boolean).join(' ')}</span></span> },
+    { key: 's', header: 'الرقم التسلسلي', sm: 'hide', render: ({ part: p }) => <span className="num">{p.serial ?? '—'}</span> },
+    { key: 'at', header: 'تاريخ التركيب', render: ({ part: p }) => <span className="num">{ksa(p.installedAt)}</span> },
+    { key: 'ik', header: 'عداد التركيب', num: true, sm: 'hide', render: ({ part: p }) => fmt(p.installKm) },
+    { key: 'km', header: 'كم منذ التركيب', num: true, render: x => fmt(x.kmSinceInstall) },
+    { key: 'd', header: 'أيام', num: true, render: x => x.daysInstalled ?? '' },
+    { key: 'w', header: 'الضمان', render: ({ part: p }) => <span className={p.warranty === 'ينتهي قريبًا' ? 'diff' : undefined}>{p.warranty}</span> },
+    { key: 'ni', header: 'الفحص القادم', render: ({ part: p }) => <span className="num">{day(p.nextInspection)}</span> },
+  ]
+  const woCols: Column<WO>[] = [
+    { key: 'no', header: 'الرقم', sm: 'lead', render: w => <b className="num">{w.no}</b> },
+    { key: 't', header: 'النوع', render: w => w.type },
+    { key: 'd', header: 'الوصف', wrap: true, render: w => w.description },
+    { key: 'o', header: 'فُتح', render: w => <span className="num">{ksa(w.openedAt)}</span> },
+    { key: 's', header: 'الحالة', render: w => <Badge tone={w.closed ? 'ok' : 'warn'} dot>{w.closed ? 'مغلق' : 'مفتوح'}</Badge> },
+    ...(costCols ? [{ key: 'pc', header: 'القطع', num: true, render: (w: WO) => money(w.partsCost) }, { key: 'lc', header: 'الأجور', num: true, render: (w: WO) => money(w.laborCost) }] : []),
+  ]
+  const qtyCols: Column<NonNullable<File['driverCustody']>['quantities'][number]>[] = [
+    { key: 'i', header: 'الصنف', sm: 'lead', render: x => `${x.code} · ${x.name}` }, { key: 'q', header: 'الكمية', num: true, render: x => x.qty }, { key: 's', header: 'منذ', render: x => <span className="num">{ksa(x.since)}</span> },
+  ]
+
   return (
     <>
-      <div className="row noprint"><button className="btn" onClick={() => nav(-1)}>← رجوع</button><Link className="btn" to="/custody">العُهد وقطع الغيار</Link><button className="btn" onClick={() => window.print()}>طباعة / PDF</button></div>
-      <section className="hero" style={{ marginTop: 14 }}>
-        <div><div>ملف الشاحنة</div><div className="big">{v.plate}</div><div>{v.make} {v.model} {v.year ?? ''}{v.internalNo ? ` · ${v.internalNo}` : ''}{v.trailerPlate ? ` · مقطورة ${v.trailerPlate}` : ''}</div>
-          <div className="num">{f.meter ? `العداد ${f.meter.serial} · المعايرة القادمة ${day(f.meter.nextCalibration)}` : 'بدون عداد مسجل'}</div></div>
-        <div className="tiles">
-          <div className="tile"><div>السائق الحالي</div><div className="v" style={{ fontSize: 18 }}>{f.driver?.name ?? '—'}</div><div className="num">{f.driver?.empNo ?? ''} {f.driver?.phone ?? ''}</div></div>
-          <div className="tile"><div>آخر قراءة عداد معروفة</div><div className="v">{fmt(f.lastKm)} كم</div><div>{f.installed.length} قطعة مركّبة</div></div>
-          {f.costs && <div className="tile"><div>تكلفة الصيانة {range.from || range.to ? 'للفترة' : '(الكل)'}</div><div className="v">{money(f.costs.total)}</div><div className="num">قطع {money(f.costs.parts)} · أجور {money(f.costs.labor)}</div></div>}
-          <div className="tile"><div>أوامر الصيانة</div><div className="v">{f.workOrders.length}</div><div>مفتوحة {f.workOrders.filter(w => !w.closed).length}</div></div>
-        </div>
-      </section>
-      <div className="tabs noprint"><button className={tab === 'file' ? 'on' : ''} onClick={() => setTab('file')}>القطع والصيانة</button><button className={tab === 'docs' ? 'on' : ''} onClick={() => setTab('docs')}>الوثائق</button>
-        <button className={tab === 'ready' ? 'on' : ''} onClick={() => setTab('ready')}>الجاهزية والرحلات</button></div>
-      {tab === 'docs' ? <DocsPanel ownerKind="vehicle" ownerId={v.id} /> : tab === 'ready' ? <TruckReadiness vehicleId={v.id} /> : <>
-      <Panel title="القطع المركّبة حاليًا">
-        {[...byCat.entries()].map(([cat, rows]) => (
-          <div key={cat}><div className="hd sub" style={{ padding: '8px 14px', fontWeight: 800 }}>{cat} ({rows.length})</div>
-            <div className="tblw"><table>
-              <thead><tr><th>الموضع</th><th>رقم القطعة</th><th>الصنف</th><th>الرقم التسلسلي</th><th>تاريخ التركيب</th><th>عداد التركيب</th><th>كم منذ التركيب</th><th>أيام</th><th>الضمان</th><th>الفحص القادم</th></tr></thead>
-              <tbody>{rows.map(({ part: p, kmSinceInstall, daysInstalled }) => (
-                <tr key={p.id} className="click" onClick={() => nav(`/custody/part/${p.id}`)}><td>{p.position ?? '—'}</td><td className="num"><b>{p.internalNo}</b></td><td>{p.name}<div className="sub">{p.brand} {p.model}</div></td>
-                  <td className="num">{p.serial ?? '—'}</td><td className="num">{ksa(p.installedAt)}</td><td className="num">{fmt(p.installKm)}</td><td className="num">{fmt(kmSinceInstall)}</td><td className="num">{daysInstalled ?? ''}</td>
-                  <td className={p.warranty === 'ينتهي قريبًا' ? 'diff' : ''}>{p.warranty}</td><td className="num">{day(p.nextInspection)}</td></tr>))}</tbody>
-            </table></div></div>))}
-        {f.installed.length === 0 && <div className="sub" style={{ padding: 16 }}>لا توجد قطع مركّبة مسجلة.</div>}
-      </Panel>
-      <Panel title={`عهدة السائق الحالي${f.driver ? ` — ${f.driver.name}` : ''} (منفصلة عن الشاحنة)`}>
-        {f.driverCustody ? <>
-          <PartsTable parts={f.driverCustody.parts} />
-          {f.driverCustody.quantities.length > 0 && <div className="tblw"><table><thead><tr><th>الصنف</th><th>الكمية</th><th>منذ</th></tr></thead>
-            <tbody>{f.driverCustody.quantities.map(x => <tr key={x.catalogId}><td>{x.code} · {x.name}</td><td className="num">{x.qty}</td><td className="num">{ksa(x.since)}</td></tr>)}</tbody></table></div>}
-          {f.driverCustody.parts.length + f.driverCustody.quantities.length === 0 && <div className="sub" style={{ padding: 16 }}>لا عهد على السائق.</div>}
-        </> : <div className="sub" style={{ padding: 16 }}>لا يوجد سائق مسند للشاحنة.</div>}
-      </Panel>
-      <Panel title="سجل التركيب والاستبدال"><MovesTable rows={f.replacements} /></Panel>
-      <Panel title="أوامر الصيانة والتكلفة" actions={meta.data?.canSeeCost && <div className="row noprint">
-        <Field label="من"><input type="date" value={range.from} onChange={e => setRange({ ...range, from: e.target.value })} /></Field>
-        <Field label="إلى"><input type="date" value={range.to} onChange={e => setRange({ ...range, to: e.target.value })} /></Field></div>}>
-        <div className="tblw"><table>
-          <thead><tr><th>الرقم</th><th>النوع</th><th>الوصف</th><th>فُتح</th><th>الحالة</th>{meta.data?.canSeeCost && <><th>القطع</th><th>الأجور</th></>}</tr></thead>
-          <tbody>{f.workOrders.map(w => <tr key={w.id}><td className="num"><b>{w.no}</b></td><td>{w.type}</td><td style={{ whiteSpace: 'normal' }}>{w.description}</td><td className="num">{ksa(w.openedAt)}</td>
-            <td><span className={`chip ${w.closed ? 'st-Approved' : 'st-AwaitingApproval'}`}>{w.closed ? 'مغلق' : 'مفتوح'}</span></td>{meta.data?.canSeeCost && <><td className="num">{money(w.partsCost)}</td><td className="num">{money(w.laborCost)}</td></>}</tr>)}</tbody>
-        </table></div>
-      </Panel>
-      <Panel title="كل حركات الشاحنة"><MovesTable rows={f.movements} /></Panel>
-      </>}
-      <div className="sub" style={{ marginTop: 8 }}>الحالات: {meta.data?.statuses.map(s => <span key={s.value} style={{ marginInlineEnd: 6 }}><StatusChip s={s.value} label={s.label} /></span>)}</div>
+      <PageHeader className="noprint tf-head" icon={Truck} crumbs={[{ label: 'العُهد وقطع الغيار', to: '/custody' }, { label: 'ملف الشاحنة' }]}
+        title={<span className="num">{v.plate}</span>}
+        chips={<>
+          {st && <Badge tone={st.status === 'Active' ? 'ok' : 'crit'} dot>{st.statusLabel}</Badge>}
+          {check.data && (check.data.blocked ? <Badge tone="crit" icon={TriangleExclamationPoint}>غير جاهزة للإسناد</Badge> : <Badge tone="ok" icon={CircleCheck}>جاهزة للإسناد</Badge>)}
+          {openWo > 0 && <Badge tone="warn" icon={Wrench}>في الصيانة ({openWo})</Badge>}
+        </>}
+        subtitle={<>{[v.make, v.model, v.year].filter(Boolean).join(' ') || 'مركبة'}{v.internalNo ? ` · ${v.internalNo}` : ''}{v.trailerPlate ? <> · مقطورة <span className="num">{v.trailerPlate}</span></> : ''}
+          {' · '}{f.meter ? <>العداد <span className="num">{f.meter.serial}</span> · المعايرة القادمة <span className="num">{day(f.meter.nextCalibration)}</span></> : 'بدون عداد مسجل'}</>}
+        actions={<><Button variant="quiet" icon={ArrowRight} onClick={() => nav(-1)}>رجوع</Button><Button icon={Printer} onClick={() => window.print()}>طباعة / PDF</Button></>} />
+      {check.data?.blocked && <ul className="blocks tf-blocks noprint">{check.data.blocks.map((b, i) => <li key={i} className={b.overridable ? 'ov' : ''}>{b.text}</li>)}</ul>}
+
+      <StatStrip min={190} label="ملخص الشاحنة">
+        <StatTile icon={UserRound} label="السائق الحالي" value={<span className="tf-tv">{f.driver?.name ?? '—'}</span>} sub={f.driver && <span className="num">{[f.driver.empNo, f.driver.phone].filter(Boolean).join(' · ')}</span>} />
+        <StatTile icon={Gauge} label="آخر قراءة عداد معروفة" value={fmt(f.lastKm)} unit="كم" sub={`${f.installed.length} قطعة مركّبة`} />
+        {f.costs && <StatTile icon={Wallet} label={`تكلفة الصيانة ${range.from || range.to ? 'للفترة' : '(الكل)'}`} value={money(f.costs.total)} sub={<span className="num">قطع {money(f.costs.parts)} · أجور {money(f.costs.labor)}</span>} />}
+        <StatTile icon={ClipboardList} tone={openWo ? 'warn' : ''} label="أوامر الصيانة" value={f.workOrders.length} sub={`مفتوحة ${openWo}`} />
+      </StatStrip>
+
+      <BtnTabs className="noprint tf-tabs" label="أقسام ملف الشاحنة" value={tab} onChange={setTab}
+        items={[['file', 'القطع والصيانة'], ['docs', 'الوثائق'], ['ready', 'الجاهزية والرحلات']]} />
+      <div className="adm-body">
+        {tab === 'docs' ? <DocsPanel ownerKind="vehicle" ownerId={v.id} /> : tab === 'ready' ? <TruckReadiness vehicleId={v.id} /> : <>
+          <Card flush title="القطع المركّبة حاليًا" icon={Package} actions={<Count n={f.installed.length} unit="قطعة" />}>
+            {f.installed.length === 0 ? <EmptyState icon={Package} title="لا توجد قطع مركّبة مسجلة." /> : [...byCat.entries()].map(([cat, rows]) => (
+              <div key={cat} className="tf-cat"><div className="tf-cat-h">{cat} <span className="ds-count num">{rows.length}</span></div>
+                <DataTable columns={instCols} rows={rows} rowKey={x => x.part.id} onRowClick={x => nav(`/custody/part/${x.part.id}`)} /></div>))}
+          </Card>
+          <Card flush title={`عهدة السائق الحالي${f.driver ? ` — ${f.driver.name}` : ''}`} sub="منفصلة عن الشاحنة: تغيير السائق لا ينقل القطع المركّبة." icon={UserRound}>
+            {f.driverCustody ? <>
+              {f.driverCustody.parts.length > 0 && <PartsTable parts={f.driverCustody.parts} />}
+              {f.driverCustody.quantities.length > 0 && <DataTable columns={qtyCols} rows={f.driverCustody.quantities} rowKey={x => x.catalogId} />}
+              {f.driverCustody.parts.length + f.driverCustody.quantities.length === 0 && <EmptyState icon={UserRound} title="لا عهد على السائق." />}
+            </> : <EmptyState icon={UserRound} title="لا يوجد سائق مسند للشاحنة." />}
+          </Card>
+          <Card flush title="سجل التركيب والاستبدال" icon={History}><MovesTable rows={f.replacements} /></Card>
+          <Card flush title="أوامر الصيانة والتكلفة" icon={Wrench}
+            actions={costCols && <div className="row noprint" style={{ gap: 6 }}><DateRange type="date" from={range.from} to={range.to} ids={['tf-from', 'tf-to']} onChange={setRange} />{(range.from || range.to) && <Button size="sm" variant="quiet" onClick={() => setRange({ from: '', to: '' })}>الكل</Button>}</div>}>
+            <DataTable columns={woCols} rows={f.workOrders} rowKey={w => w.id} empty="لا توجد أوامر صيانة." />
+          </Card>
+          <Card flush title="كل حركات الشاحنة" icon={Route}><MovesTable rows={f.movements} /></Card>
+        </>}
+      </div>
+      <div className="tf-legend sub">الحالات: {meta.data?.statuses.map(s => <PartChip key={s.value} s={s.value} label={s.label} />)}</div>
     </>
   )
 }

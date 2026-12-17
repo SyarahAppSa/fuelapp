@@ -1,8 +1,10 @@
 // Documents of a part or a work order: part photo, invoice, receipt voucher, work order, signed hand-over.
 import { useState, type FormEvent } from 'react'
+import { FileText, Image as ImageIcon, Paperclip, Upload } from 'lucide-react'
 import { blobUrl } from '../api'
-import { Field, Panel, useAction } from '../ui'
+import { useAction } from '../ui'
 import { attachmentKinds, uploadAttachment } from '../custody'
+import { Button, Card, EmptyState, Field } from '../ds'
 
 export default function Attachments({ ownerType, ownerId, files, canEdit }: { ownerType: 'part' | 'workorder'; ownerId: string; files: { id: string; kind: string; fileName: string }[]; canEdit: boolean }) {
   const act = useAction()
@@ -19,19 +21,20 @@ export default function Attachments({ ownerType, ownerId, files, canEdit }: { ow
     if (file) act.run(() => uploadAttachment(ownerType, ownerId, kind, file), 'رُفع الملف.')
   }
   return (
-    <Panel title={`المرفقات (${files.length})`}>
+    <Card title={`المرفقات (${files.length})`} icon={Paperclip}>
       {act.banner}
-      <div className="row" style={{ padding: 12 }}>
-        {files.map(f => <button key={f.id} className="btn" onClick={() => open(f.id).catch(() => undefined)}>📎 {label(f.kind)}{f.fileName ? ` · ${f.fileName}` : ''}</button>)}
-        {files.length === 0 && <span className="sub">لا توجد مرفقات.</span>}
-      </div>
-      {canEdit && <form className="filter noprint" style={{ boxShadow: 'none', margin: 0 }} onSubmit={send}>
-        <div className="fg">
+      {files.length === 0 ? <EmptyState icon={Paperclip} title="لا توجد مرفقات." /> : <div className="afiles">
+        {files.map(f => <button key={f.id} type="button" className="afile" onClick={() => open(f.id).catch(() => undefined)}>
+          <span className="afile-ic">{/\.(jpe?g|png|webp|heic)$/i.test(f.fileName) ? <ImageIcon size={18} aria-hidden /> : <FileText size={18} aria-hidden />}</span>
+          <span><b>{label(f.kind)}</b>{f.fileName && <span className="sub">{f.fileName}</span>}</span></button>)}
+      </div>}
+      {canEdit && <form className="adm-form adm-upload noprint" onSubmit={send}>
+        <div className="adm-grid">
           <Field label="نوع المستند"><select name="kind">{attachmentKinds.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
-          <Field label="الملف (صورة أو PDF حتى 10 ميجابايت)"><input type="file" accept="image/jpeg,image/png,image/webp,image/heic,application/pdf" onChange={e => setFile(e.target.files?.[0] ?? null)} required /></Field>
+          <Field label="الملف" hint="صورة أو PDF حتى 10 ميجابايت"><input type="file" accept="image/jpeg,image/png,image/webp,image/heic,application/pdf" onChange={e => setFile(e.target.files?.[0] ?? null)} required /></Field>
         </div>
-        <div className="actions"><button className="btn pri" disabled={act.busy || !file}>رفع</button></div>
+        <div className="adm-actions"><Button type="submit" variant="ghost" icon={Upload} loading={act.busy} disabled={!file}>رفع</Button></div>
       </form>}
-    </Panel>
+    </Card>
   )
 }
