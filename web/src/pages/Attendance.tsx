@@ -1,13 +1,13 @@
 // «الحضور والانصراف»: my punch (one big button, phone first), my last 30 days, and for supervisors the team's period with corrections.
 import { useEffect, useState, type FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { CalendarDays, Clock, Download, LogIn, LogOut, MapPin, Pencil, TimerReset, TriangleExclamationPoint, UsersRound } from 'lucide-react'
+import { CalendarDays, Clock, Download, LogIn, LogOut, MapPin, Pencil, UsersRound } from 'lucide-react'
 import { api, can, download, ksa, post } from '../api'
 import { useMe } from '../App'
 import { ksaMonthStart, ksaToday } from '../glossary'
 import { useAction } from '../ui'
-import { Badge, Button, Card, DataTable, DateRange, Drawer, Field, PageHeader, StatStrip, StatTile, type Column, type Tone } from '../ds'
-import { Count } from './adminKit'
+import { Avatar, Badge, Button, CellText, DataTable, DateRange, Drawer, EmptyState, Field, ListCard, PageHeader, Pager, SearchInput, StatusCell, StatusTabs, Tabs, Toolbar, useDebounced, type Column, type Tone } from '../ds'
+import { matches, usePaged } from './adminKit'
 
 interface Rec { id: string; userId: string; name?: string; day: string; checkInAt: string; checkOutAt?: string; minutes: number; status: string; forgotten: boolean; corrected: boolean; note?: string }
 interface Mine { open: Rec | null; todayMinutes: number; records: Rec[] }
@@ -30,9 +30,6 @@ function position(): Promise<{ lat?: number; lng?: number }> {
   })
 }
 
-function StatusBadge({ r }: { r: Rec }) {
-  return <span className="row" style={{ gap: 4 }}><Badge tone={tone(r)} dot>{r.status}</Badge>{r.corrected && <span className="sub">مُعدّل</span>}</span>
-}
 
 export default function Attendance() {
   const { data: me } = useMe()
@@ -43,6 +40,14 @@ export default function Attendance() {
   const [range, setRange] = useState({ from: monthStart(), to: today() })
   const team = useQuery({ queryKey: ['attendance', 'team', range], queryFn: () => api<Team>(`/api/attendance?from=${range.from}&to=${range.to}`), enabled: manager })
   const [editing, setEditing] = useState<Rec | null>(null)
+  const [tview, setTview] = useState('rec')
+  const [tst, setTst] = useState('')
+  const [q, setQ] = useState('')
+  const dq = useDebounced(q, 250)
+  const teamToolbar = (n: number, unit: string) => <Toolbar end={<span className="sub"><b className="num">{n}</b> {unit}</span>}>
+    <SearchInput value={q} onChange={e => setQ(e.target.value)} placeholder="بحث باسم الموظف" aria-label="بحث باسم الموظف" maxLength={60} />
+    <DateRange type="date" from={range.from} to={range.to} max={today()} ids={['att-from', 'att-to']} onChange={setRange} />
+  </Toolbar>
   const [, tick] = useState(0)
   useEffect(() => { const t = setInterval(() => tick(x => x + 1), 30_000); return () => clearInterval(t) }, [])
 
@@ -61,30 +66,36 @@ export default function Attendance() {
 
   const recs = mine.data?.records ?? []
   const monthMin = recs.reduce((a, r) => a + r.minutes, 0)
+  const myPg = usePaged(mine.data?.records, 10)
   const myCols: Column<Rec>[] = [
-    { key: 'd', header: 'التاريخ', sm: 'lead', render: r => <b className="num">{r.day}</b> },
-    { key: 'i', header: 'الحضور', render: r => <span className="num">{time(r.checkInAt)}</span> },
-    { key: 'o', header: 'الانصراف', render: r => <span className="num">{time(r.checkOutAt)}</span> },
-    { key: 'm', header: 'المدة', num: true, render: r => hm(r.minutes) },
-    { key: 's', header: 'الحالة', render: r => <StatusBadge r={r} /> },
-  ]
-  const sumCols: Column<Team['summary'][number]>[] = [
-    { key: 'n', header: 'الموظف', sm: 'lead', render: s => <><b>{s.name}</b> <span className="sub num">{s.username}</span></> },
-    { key: 'd', header: 'أيام الحضور', num: true, render: s => s.days },
-    { key: 'h', header: 'إجمالي الساعات', num: true, render: s => hm(s.minutes) },
-    { key: 'o', header: 'حاضر الآن', num: true, render: s => s.open - s.forgotten },
-    { key: 'f', header: 'انصراف منسي', num: true, render: s => s.forgotten, className: s => s.forgotten ? 'diff' : undefined },
-  ]
-  const teamCols: Column<Rec>[] = [
-    { key: 'n', header: 'الموظف', sm: 'lead', render: r => <b>{r.name}</b> },
-    { key: 'd', header: 'التاريخ', render: r => <span className="num">{r.day}</span> },
-    { key: 'i', header: 'الحضور', render: r => <span className="num">{ksa(r.checkInAt)}</span> },
-    { key: 'o', header: 'الانصراف', render: r => <span className="num">{ksa(r.checkOutAt)}</span> },
-    { key: 'm', header: 'المدة', num: true, render: r => hm(r.minutes) },
-    { key: 's', header: 'الحالة', render: r => <StatusBadge r={r} /> },
-    ...(canFix ? [{ key: 'a', header: '', render: (r: Rec) => <Button size="sm" variant="quiet" icon={Pencil} onClick={() => setEditing(r)}>تعديل</Button> }] : []),
+    { key: 'd', header: 'اليوم', sm: 'lead', render: r => <b className="num">{r.day}</b> },
+    { key: 'io', header: 'الحضور ← الانصراف', render: r => <span className="att-io num">{time(r.checkInAt)}<span aria-hidden>←</span>{time(r.checkOutAt)}</span> },
+    { key: 'm', header: 'المدة', num: true, render: r => <b className="num">{hm(r.minutes)}</b> },
+    { key: 's', header: 'الحالة', sm: 'full', render: r => <StatusCell chip={<Badge tone={tone(r)} dot>{r.status}</Badge>} reasons={[r.corrected ? 'عُدّل السجل' : null, r.note]} /> },
   ]
   const t = team.data
+  const isOpen = (r: Rec) => !r.checkOutAt && !r.forgotten
+  const tbase = t?.records.filter(r => matches(dq, r.name))
+  const trows = tbase?.filter(r => tst === '' || (tst === 'open' ? isOpen(r) : tst === 'forgot' ? r.forgotten : tst === 'done' ? !!r.checkOutAt : r.corrected))
+  const tpg = usePaged(trows, 20, dq + tst + range.from + range.to)
+  const sbase = t?.summary.filter(x => matches(dq, x.name, x.username))
+  const spg = usePaged(sbase, 20, dq + range.from + range.to)
+  const tn = (f: (r: Rec) => boolean) => tbase?.filter(f).length ?? 0
+  const sumCols: Column<Team['summary'][number]>[] = [
+    { key: 'n', header: 'الموظف', sm: 'lead', render: x => <span className="adm-who"><Avatar name={x.name} size={30} /><CellText main={x.name} sub={x.username} subNum strong /></span> },
+    { key: 'd', header: 'أيام الحضور', num: true, render: x => <b className="num">{x.days}</b> },
+    { key: 'h', header: 'الساعات', num: true, render: x => <span className="num">{hm(x.minutes)}</span> },
+    { key: 's', header: 'الآن', sm: 'full', render: x => <StatusCell chip={x.open - x.forgotten > 0 ? <Badge tone="info" dot>حاضر الآن</Badge> : <Badge tone="neutral" dot>غير حاضر</Badge>}
+      reasons={[x.forgotten ? `انصراف منسي ${x.forgotten === 1 ? 'مرة' : x.forgotten + ' مرات'}` : null]} tone="crit" /> },
+  ]
+  const teamCols: Column<Rec>[] = [
+    { key: 'n', header: 'الموظف', sm: 'lead', render: r => <span className="adm-who"><Avatar name={r.name} size={28} /><b>{r.name}</b></span> },
+    { key: 'd', header: 'اليوم', render: r => <span className="num">{r.day}</span> },
+    { key: 'io', header: 'الحضور ← الانصراف', render: r => <span className="att-io num">{time(r.checkInAt)}<span aria-hidden>←</span>{time(r.checkOutAt)}</span> },
+    { key: 'm', header: 'المدة', num: true, render: r => <b className="num">{hm(r.minutes)}</b> },
+    { key: 's', header: 'الحالة', sm: 'full', render: r => <StatusCell chip={<Badge tone={tone(r)} dot>{r.status}</Badge>} reasons={[r.corrected ? 'عُدّل السجل' : null, r.note]} /> },
+    ...(canFix ? [{ key: 'a', header: <span className="sr">تعديل</span>, smLabel: 'تعديل', render: (r: Rec) => <Button size="sm" variant="quiet" icon={Pencil} onClick={() => setEditing(r)}>تعديل</Button> }] : []),
+  ]
 
   return (
     <>
@@ -96,6 +107,12 @@ export default function Attendance() {
           <b className="att-big num">{open ? hm(sinceOpen) : hm(mine.data?.todayMinutes ?? 0)}<small>{open ? 'ساعة منذ الحضور' : 'ساعة اليوم'}</small></b>
           <span className="att-since">{open ? <>منذ <span className="num">{ksa(open.checkInAt)}</span></> : <>مجموع اليوم <span className="num">{hm(mine.data?.todayMinutes ?? 0)}</span> ساعة</>}</span>
         </div>
+        <dl className="att-mini">
+          <div><dt>أيام الحضور</dt><dd className="num">{new Set(recs.map(r => r.day)).size}</dd></div>
+          <div><dt>الساعات</dt><dd className="num">{hm(monthMin)}</dd></div>
+          <div className={recs.some(r => r.forgotten) ? 'bad' : undefined}><dt>انصراف منسي</dt><dd className="num">{recs.filter(r => r.forgotten).length}</dd></div>
+          <span className="att-mini-l">آخر 30 يومًا</span>
+        </dl>
         <div className="att-act">
           {open
             ? <button className="btn punch out" disabled={act.busy} onClick={() => punch('check-out')}><LogOut size={22} aria-hidden />تسجيل الانصراف</button>
@@ -104,41 +121,42 @@ export default function Attendance() {
         </div>
       </section>
 
-      <StatStrip min={160} label="ملخص آخر 30 يومًا">
-        <StatTile compact icon={TimerReset} label="مجموع اليوم" value={hm((mine.data?.todayMinutes ?? 0) + sinceOpen)} unit="ساعة" />
-        <StatTile compact icon={CalendarDays} label="أيام الحضور (30 يومًا)" value={new Set(recs.map(r => r.day)).size} />
-        <StatTile compact icon={Clock} label="الساعات (30 يومًا)" value={hm(monthMin)} />
-        <StatTile compact icon={TriangleExclamationPoint} tone={recs.some(r => r.forgotten) ? 'crit' : ''} label="انصراف منسي" value={recs.filter(r => r.forgotten).length} />
-      </StatStrip>
-
-      <Card flush title="سجلي (آخر 30 يومًا)" icon={CalendarDays} className="adm-gap" actions={<Count n={recs.length} unit="سجل" />}>
-        <DataTable columns={myCols} rows={mine.data?.records} rowKey={r => r.id} loading={mine.isLoading} error={mine.error} rowClass={r => r.forgotten ? 'flag' : undefined} empty="لا توجد سجلات بعد." />
-      </Card>
+      <ListCard className="att-mine" toolbar={<Toolbar end={<span className="sub"><b className="num">{recs.length}</b> سجل</span>}><span className="ds-list-t"><CalendarDays size={17} aria-hidden />سجلي — آخر 30 يومًا</span></Toolbar>}
+        footer={myPg.total > myPg.size && <Pager page={myPg.page} size={myPg.size} total={myPg.total} onPage={myPg.setPage} unit="سجل" />}>
+        <DataTable columns={myCols} rows={myPg.rows} rowKey={r => r.id} loading={mine.isLoading} error={mine.error} rowClass={r => r.forgotten ? 'flag' : undefined} empty={<EmptyState icon={CalendarDays} title="لا توجد سجلات بعد." text="اضغط «تسجيل الحضور» لبدء أول يوم." />} />
+      </ListCard>
 
       {manager && (
-        <div className="ds-stack adm-gap">
-          <div className="adm-toolbar">
-            <h2 className="ds-sec-t" style={{ margin: 0 }}><UsersRound size={18} aria-hidden /> حضور الموظفين</h2>
+        <section className="ds-stack adm-gap" aria-label="حضور الموظفين">
+          <div className="att-team-h">
+            <h2 className="adm-h2"><UsersRound size={18} aria-hidden />حضور الموظفين</h2>
             <div className="row">
-              <DateRange type="date" from={range.from} to={range.to} max={today()} ids={['att-from', 'att-to']} onChange={setRange} />
-              {can(me, 'Export', 'Edit') && <Button className="rx" icon={Download} onClick={() => download(`/api/attendance?from=${range.from}&to=${range.to}&format=xlsx`, `الحضور-${range.from}-${range.to}.xlsx`)}>إكسل</Button>}
+              <Tabs variant="seg" label="العرض" value={tview} onChange={setTview} items={[{ key: 'rec', label: 'السجلات' }, { key: 'emp', label: 'حسب الموظف' }]} />
+              {can(me, 'Export', 'Edit') && <Button variant="quiet" icon={Download} onClick={() => download(`/api/attendance?from=${range.from}&to=${range.to}&format=xlsx`, `الحضور-${range.from}-${range.to}.xlsx`)}>تصدير Excel</Button>}
             </div>
           </div>
-          {t && <StatStrip min={160} label="ملخص الفترة">
-            <StatTile compact icon={UsersRound} label="موظفون حضروا" value={t.summary.filter(s => s.days > 0).length} scope="period" />
-            <StatTile compact icon={Clock} label="إجمالي الساعات" value={hm(t.summary.reduce((a, s) => a + s.minutes, 0))} scope="period" />
-            <StatTile compact icon={LogIn} tone="info" label="حاضرون الآن" value={t.summary.reduce((a, s) => a + s.open - s.forgotten, 0)} scope="now" />
-            <StatTile compact icon={TriangleExclamationPoint} tone={t.summary.some(s => s.forgotten) ? 'crit' : ''} label="انصراف منسي" value={t.summary.reduce((a, s) => a + s.forgotten, 0)} scope="period" />
-          </StatStrip>}
-          <div className="ds-grid-2 adm-wide">
-            <Card flush title="إجمالي الموظفين في الفترة" icon={UsersRound}>
-              <DataTable columns={sumCols} rows={t?.summary} rowKey={s => s.userId} loading={team.isLoading} error={team.error} empty="لا يوجد حضور في الفترة." />
-            </Card>
-            <Card flush title="سجلات الفترة" icon={CalendarDays} actions={<Count n={t?.records.length} unit="سجل" />}>
-              <DataTable columns={teamCols} rows={t?.records} rowKey={r => r.id} rowClass={r => r.forgotten ? 'flag' : undefined} loading={team.isLoading} empty="لا توجد سجلات." />
-            </Card>
-          </div>
-        </div>)}
+          {tview === 'rec' ? (
+            <ListCard className="att-team"
+              tabs={<StatusTabs label="حالة السجل" value={tst} onChange={setTst} items={[
+                { key: '', label: 'الكل', count: tbase?.length ?? '—' },
+                { key: 'open', label: 'حاضرون الآن', count: tn(isOpen) },
+                { key: 'forgot', label: 'انصراف منسي', count: tn(r => r.forgotten), tone: tn(r => r.forgotten) ? 'crit' : undefined, title: 'حضور بلا انصراف بعد نهاية اليوم' },
+                { key: 'done', label: 'مكتملة', count: tn(r => !!r.checkOutAt) },
+                { key: 'fixed', label: 'معدّلة', count: tn(r => r.corrected) },
+              ]} />}
+              toolbar={teamToolbar(trows?.length ?? 0, 'سجل')}
+              footer={tpg.total > 0 && <Pager page={tpg.page} size={tpg.size} total={tpg.total} onPage={tpg.setPage} unit="سجل" />}>
+              <DataTable columns={teamCols} rows={tpg.rows} rowKey={r => r.id} rowClass={r => r.forgotten ? 'flag' : undefined} loading={team.isLoading} error={team.error}
+                empty={<EmptyState icon={CalendarDays} title="لا توجد سجلات في الفترة." />} />
+            </ListCard>
+          ) : (
+            <ListCard className="att-sum" toolbar={teamToolbar(sbase?.length ?? 0, 'موظف')}
+              footer={spg.total > 0 && <Pager page={spg.page} size={spg.size} total={spg.total} onPage={spg.setPage} unit="موظف" />}>
+              <DataTable columns={sumCols} rows={spg.rows} rowKey={x => x.userId} loading={team.isLoading} error={team.error} rowClass={x => x.forgotten ? 'flag' : undefined}
+                empty={<EmptyState icon={UsersRound} title="لا يوجد حضور في الفترة." />} />
+            </ListCard>
+          )}
+        </section>)}
 
       <Drawer open={!!editing} onClose={() => setEditing(null)} width={460} title={`تعديل سجل ${editing?.name ?? ''} — ${editing?.day ?? ''}`}>
         {editing && <form className="adm-form" onSubmit={saveCorrection}>
