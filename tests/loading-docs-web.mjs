@@ -7,6 +7,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { call, token, nextCode, B, PASS } from './fuauth.mjs';
+import { attachRequiredDocs } from './order-docs.mjs';
 const require = createRequire(import.meta.url);
 let pw; try { pw = require('playwright') } catch { pw = createRequire('/opt/node-tools/')('playwright') }
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1 };
@@ -25,6 +26,7 @@ const admin = await token('admin'), sup = await token('supervisor'), d1 = await 
 const me1 = (await call(d1, 'GET', '/api/me')).j;
 const stations = (await call(admin, 'GET', '/api/master/stations')).j, customers = (await call(admin, 'GET', '/api/master/customers')).j;
 const order = (await call(sup, 'POST', '/api/orders', { customerId: customers[0].id, type: 'Transport', product: 'ديزل', qtyRequested: 24000, priority: 'Scheduled' })).j.order;
+await attachRequiredDocs(sup, order.id);   // «أمر الشراء من العميل» is required before dispatch
 const trip = async (type, n) => (await call(sup, 'POST', `/api/orders/${order.id}/trips`, { vehicleId: me1.vehicles[0].id, stationId: stations.find(s => s.type === type).id, sourceRef: `W-${tag}-${n}`, qty: 12000 })).j;
 const tA = await trip('Aramco', 'A'), tB = await trip('Station', 'B');
 const rA = (await call(d1, 'POST', '/api/fill-reports/start', { tripId: tA.tripId })).j;

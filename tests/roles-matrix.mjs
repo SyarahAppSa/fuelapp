@@ -1,5 +1,5 @@
 // Roles, sections and company isolation: a server-side permission matrix.
-// For every API endpoint (all 162, enumerated from the controllers) it states which accounts may view / edit / export,
+// For every API endpoint (all 179, enumerated from the controllers) it states which accounts may view / edit / export,
 // calls it as each role and compares what the server actually allows with what the role's sections allow.
 // Then company B («الخليج») tries every list / detail / export / attachment endpoint of company A, including by id.
 // Prints both tables and fails on any violation.
@@ -87,7 +87,8 @@ const attWo = woDet.attachments?.[0]?.id;
 const attDoc = docs.map(() => null) && (await (async () => { for (const d of docs.filter(x => x.hasCopy).slice(0, 5)) { const v = (await G(admin, `/api/documents/${d.id}`)).j.versions.find(v => v.files?.length); if (v) return v.files[0].id; } })());
 ok(tripOwn && tripOther && order && frApproved && partScrapped && woClosed && trDone && doc && attRec && attFill, 'sample data of company A found (trips, orders, fill reports, parts, work orders, transfers, documents, attendance, photos)');
 const X = randomUUID();   // an id that exists nowhere
-const limits = (await G(admin, '/api/readiness/limits')).j;   // PUT back unchanged: the probe changes nothing
+const limits = (await G(admin, '/api/readiness/limits')).j;
+const orderDocPolicy = (await G(admin, '/api/order-docs/policy')).j;   // PUT back unchanged   // PUT back unchanged: the probe changes nothing
 const ownMeter = me.driver.vehicles.find(v => v.meterId)?.meterId;
 const otherMeter = meters.find(m => m.id !== ownMeter && m.vehicleId)?.id;
 ok(ownMeter && otherMeter, "driver1's truck meter and another truck's meter found");
@@ -246,6 +247,13 @@ const M = [
   ['edit', 'PUT', `/api/documents/types/${X}`, (p) => E(p, 'Documents'), { name: 'نوع', appliesTo: 'vehicle', fields: [] }],
   ['edit', 'PUT', '/api/documents/settings', (p) => E(p, 'Documents'), { offsets: [] }],
   ['edit', 'POST', '/api/documents/run-alerts', (p, m) => m.role === 'Admin', undefined, 'administrators only (runs the daily check)'],
+  // «لوحة عملي»: own inbox (items filtered by permission), readiness list, unified search; order documents and their policy
+  ['self', 'GET', '/api/work/inbox', any], ['view', 'GET', '/api/work/readiness', readinessRead],
+  ['self', 'GET', `/api/search?q=${encodeURIComponent('عميل')}`, any, undefined, 'every account may search; the groups returned follow its sections'],
+  ['view', 'GET', `/api/orders/${order.id}/documents`, (p) => V(p, 'Ops')], ['view', 'GET', `/api/orders/${order.id}/documents/${X}`, (p) => V(p, 'Ops')],
+  ['edit', 'POST', `/api/orders/${X}/documents`, (p) => E(p, 'Ops'), 'ORDER-DOC', 'attach to an order (random id → 404 for Ops:Edit)'],
+  ['view', 'GET', '/api/order-docs/policy', (p) => V(p, 'Ops')],
+  ['edit', 'PUT', '/api/order-docs/policy', (p) => E(p, 'Master'), orderDocPolicy, 'the current policy sent back unchanged'],
   // users and security log
   ['view', 'GET', '/api/users', (p) => V(p, 'Users')], ['view', 'GET', '/api/security/events', (p) => V(p, 'Users')],
   ['edit', 'POST', '/api/users', (p) => E(p, 'Users'), { username: 'matrix.probe', displayName: 'xx', password: 'short', role: 'Viewer' }],
@@ -272,7 +280,15 @@ const missing = codeEndpoints.map(pattern).filter(e => !covered.has(e));
 ok(codeEndpoints.length >= 160 && missing.length === 0, `all ${codeEndpoints.length} endpoints of the controllers are in the matrix` + (missing.length ? ` — missing: ${missing.join(', ')}` : ''));
 
 const jpeg = Buffer.concat([Buffer.from([0xFF, 0xD8, 0xFF, 0xE0, 0, 16, 0x4A, 0x46, 0x49, 0x46, 0, 1]), Buffer.alloc(200, 7), Buffer.from([0xFF, 0xD9])]);
+// the API limits requests per user per minute: wait and retry on 429 (as call() does) instead of reading it as a refusal
 async function send(t, method, path, body) {
+  for (let i = 0; ; i++) { const r = await send1(t, method, path, body); if (r.s !== 429 || i > 30) return r; await new Promise(res => setTimeout(res, 3000)); }
+}
+async function send1(t, method, path, body) {
+  if (body === 'ORDER-DOC') {
+    const f = new FormData(); f.append('file', new Blob([Buffer.from('%PDF-1.4\n%%EOF\n')], { type: 'application/pdf' }), 'po.pdf'); f.append('code', 'customer-po');
+    return { s: (await fetch(B + path, { method, headers: { authorization: 'Bearer ' + t }, body: f })).status };
+  }
   if (body === 'FORM' || body === 'ATTACH-PART') {
     const f = new FormData(); f.append('file', new Blob([jpeg], { type: 'image/jpeg' }), 'm.jpg');
     if (body === 'FORM') { f.append('kind', 'tank-pre-fill'); f.append('clientId', randomUUID()); }
@@ -366,7 +382,7 @@ const iso = [
   ['GET', `/api/custody/parts/${A.part}`], ['GET', `/api/attachments/by-owner/${A.part}?ownerType=part`], ['GET', `/api/custody/workorders/${A.wo}`], ['GET', `/api/attachments/by-owner/${A.wo}?ownerType=workorder`],
   ...(A.attWo ? [['GET', `/api/attachments/${A.attWo}`]] : []), ['GET', `/api/custody/vehicles/${A.vehicle}`], ['GET', `/api/custody/reports/history?partId=${A.part}`],
   ['GET', `/api/documents/${A.doc}`], ['GET', `/api/attachments/by-owner/${A.docVer}?ownerType=docversion`], ...(A.attDoc ? [['GET', `/api/attachments/${A.attDoc}`]] : []),
-  ['GET', `/api/meters/${A.meter}/ledger`],
+  ['GET', `/api/meters/${A.meter}/ledger`], ['GET', `/api/orders/${A.order}/documents`], ['POST', `/api/orders/${A.order}/documents`, 'ORDER-DOC'],
   ['PUT', `/api/attendance/${A.att}`, okBody.attendanceFix], ['PUT', `/api/master/vehicles/${A.vehicle}?reason=x`, { plate: 'غزو 1', capacity: 1 }],
   ['POST', `/api/assignments/vehicles/${A.vehicle}`, { driverId: null }], ['POST', `/api/meters/${A.meter}/reset`, { type: 'تصفير', reason: 'اختبار', newBaseline: 0 }],
   ['POST', `/api/trips/${A.trip}/cancel`, { note: 'غزو' }], ['POST', `/api/trips/${A.trip}/corrections`, { field: 'qty', newValue: '1', reason: 'غزو' }],
@@ -400,7 +416,7 @@ const lists = ['/api/trips?size=100', '/api/orders?size=100', '/api/dispatch', '
   '/api/custody/warehouses', '/api/custody/catalog', '/api/custody/vehicles', '/api/custody/holders', '/api/documents', '/api/documents/expiring', '/api/attendance', '/api/master/vehicles',
   '/api/master/customers', '/api/master/drivers', '/api/master/meters', '/api/users', '/api/assignments/vehicles', '/api/reports/fill-operations', '/api/notifications', '/api/security/events', '/api/dashboard/summary',
   '/api/custody/reports/custody', '/api/custody/reports/issues', `/api/documents?ownerId=${A.vehicle}`, `/api/custody/workorders?vehicleId=${A.vehicle}`, `/api/custody/parts?vehicleId=${A.vehicle}`,
-  `/api/attendance?userId=${A.user}`, `/api/reports/fill-operations?driverId=${trips[0].driverId}`, `/api/trips?driverId=${trips[0].driverId}`];
+  `/api/attendance?userId=${A.user}`, '/api/work/inbox', '/api/work/readiness', `/api/search?q=${encodeURIComponent(customers[0].name.slice(0, 6))}`, `/api/search?q=${encodeURIComponent(vehicles[0].plate)}`, `/api/reports/fill-operations?driverId=${trips[0].driverId}`, `/api/trips?driverId=${trips[0].driverId}`];
 for (const p of lists) {
   const r = await call(gulf, 'GET', p);
   const leak = [...JSON.stringify(r.j).matchAll(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g)].map(x => x[0]).filter(id => aIds.has(id));

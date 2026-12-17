@@ -11,6 +11,7 @@ import { spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { call, token, B } from './fuauth.mjs';
+import { attachRequiredDocs } from './order-docs.mjs';
 
 const STATE = new URL('./.fill-app-flow.json', import.meta.url).pathname;
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1 };
@@ -71,6 +72,7 @@ if (mode === 'loading') {
   const customer = (await call(admin, 'GET', '/api/master/customers')).j[0];
   const aramco = (await call(admin, 'GET', '/api/master/stations')).j.find(x => x.type === 'Aramco');
   const order = (await call(sup, 'POST', '/api/orders', { customerId: customer.id, type: 'Transport', product: 'ديزل', qtyRequested: 20000, priority: 'Scheduled' })).j.order;
+  await attachRequiredDocs(sup, order.id);   // «أمر الشراء من العميل» is required before dispatch
   const trip = (await call(sup, 'POST', `/api/orders/${order.id}/trips`, { vehicleId: vehicle.id, stationId: aramco.id, sourceRef: `AR-${tag}`, qty: 20000 })).j;
   ok(trip.tripNo && order.no, `prepared: driver ${username}, truck ${vehicle.plate}, order ${order.no}, trip ${trip.tripNo} from ${aramco.name}`);
   const dir = mkdtempSync(join(tmpdir(), 'ld-sync-'));

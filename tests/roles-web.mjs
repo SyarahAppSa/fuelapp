@@ -38,10 +38,10 @@ const nav = async (page) => (await page.locator('aside.side nav a').allTextConte
   ok(!(await nav(page)).includes('وثائق المركبات والسائقين'), 'driver: fleet documents not in his menu (server refuses them)');
   ok(errors.length === 0, 'driver: no page errors ' + errors.join(' | '));
 }
-// reviewer (FillReports: Edit only): starts on fill reports, the order number is not a link to a page he cannot open
+// reviewer (FillReports: Edit only): starts on «لوحة عملي» (his fill-report items), the order number is not a link to a page he cannot open
 {
   const { page, errors } = await session(`wrev.${tag}`, 'Reviewer-Web-Pass-2026');
-  ok(new URL(page.url()).pathname === '/fill-reports', `reviewer lands on ${new URL(page.url()).pathname} (expected /fill-reports)`);
+  ok(new URL(page.url()).pathname === '/' && await page.locator('aside.side nav a.active', { hasText: 'لوحة عملي' }).count() === 1, `reviewer lands on ${new URL(page.url()).pathname} (expected «لوحة عملي» at /)`);
   ok(await refusedOnScreen(page) === 0, 'reviewer: no «ليست لديك صلاحية» on his start page');
   await page.goto(B + `/fill-reports/${frWithOrder.id}`);
   await page.waitForSelector('section.hero', { timeout: 15000 });
@@ -49,10 +49,10 @@ const nav = async (page) => (await page.locator('aside.side nav a').allTextConte
     `reviewer sees the order number ${frDet.orderNo} as text, not as a link to the order hub (Ops only)`);
   ok(errors.length === 0, 'reviewer: no page errors ' + errors.join(' | '));
 }
-// storekeeper (Custody: Edit, VehicleFile: View): starts on custody; fleet documents are open to him on the server → in his menu
+// storekeeper (Custody: Edit, VehicleFile: View): starts on «لوحة عملي»; fleet documents are open to him on the server → in his menu
 {
   const { page, errors } = await session(`wstore.${tag}`, 'Store-Web-Pass-2026x');
-  ok(new URL(page.url()).pathname === '/custody', `storekeeper lands on ${new URL(page.url()).pathname} (expected /custody)`);
+  ok(new URL(page.url()).pathname === '/' && await page.locator('aside.side nav a.active', { hasText: 'لوحة عملي' }).count() === 1, `storekeeper lands on ${new URL(page.url()).pathname} (expected «لوحة عملي» at /)`);
   ok((await nav(page)).includes('وثائق المركبات والسائقين'), 'storekeeper: fleet documents in his menu (server allows VehicleFile office accounts)');
   ok(errors.length === 0, 'storekeeper: no page errors ' + errors.join(' | '));
 }
@@ -66,7 +66,7 @@ const nav = async (page) => (await page.locator('aside.side nav a').allTextConte
 // operations supervisor (Custody: View + VehicleFile: Edit): the server lets him open / close work orders → the form is shown
 {
   const { page, errors } = await session('supervisor', PASS, true);
-  ok(new URL(page.url()).pathname === '/' && await page.locator('h1', { hasText: 'لوحة التحكم' }).count() === 1, 'supervisor still starts on the dashboard');
+  ok(new URL(page.url()).pathname === '/' && await page.locator('aside.side nav a.active', { hasText: 'لوحة عملي' }).count() === 1 && await page.locator('aside.side nav a', { hasText: 'لوحة التحكم' }).count() === 1, 'supervisor starts on «لوحة عملي»; «لوحة التحكم» stays in his menu');
   await page.goto(B + '/custody?tab=wo'); await page.waitForTimeout(1500);
   ok(await page.locator('h3', { hasText: 'فتح أمر صيانة' }).count() === 1, 'supervisor sees «فتح أمر صيانة» (allowed by the server)');
   ok(await page.locator('button', { hasText: '+ استلام قطعة جديدة' }).count() === 0, 'supervisor does not get stock actions (Custody: View)');

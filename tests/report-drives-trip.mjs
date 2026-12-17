@@ -6,6 +6,7 @@
 // Run on a fresh database with the demo seed: API=http://127.0.0.1:5005 node tests/report-drives-trip.mjs
 import { randomUUID } from 'node:crypto';
 import { call as rawCall, token, B } from './fuauth.mjs';
+import { attachRequiredDocs } from './order-docs.mjs';
 async function call(...args) { for (let i = 0; ; i++) { const r = await rawCall(...args); if (r.s !== 429 || i > 30) return r; await new Promise(res => setTimeout(res, 3000)); } }
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1 };
 const P = (t, p, b) => call(t, 'POST', p, b ?? {});
@@ -42,7 +43,11 @@ const opsRow = async (no) => (await G(sup, `/api/reports/fill-operations?custome
 const listRow = async (id) => (await G(sup, '/api/trips?size=100')).j.items.find(x => x.trip.id === id);
 const audits = (t, action) => t.audit.filter(a => a.action === action).length;
 
-async function newOrder(qty, note) { return (await P(sup, '/api/orders', { customerId: C1.id, type: 'TransportAndSupply', product: 'ديزل', qtyRequested: qty, priority: 'Scheduled', customerRef: `PO-${tag}-${note}`, transportRatePerLiter: 0.12, fuelPricePerLiter: 1.7 })).j.order; }
+async function newOrder(qty, note) {
+  const o = (await P(sup, '/api/orders', { customerId: C1.id, type: 'TransportAndSupply', product: 'ديزل', qtyRequested: qty, priority: 'Scheduled', customerRef: `PO-${tag}-${note}`, transportRatePerLiter: 0.12, fuelPricePerLiter: 1.7 })).j.order;
+  await attachRequiredDocs(sup, o.id);   // «أمر الشراء من العميل» is required before dispatch
+  return o;
+}
 async function dispatch(o, v, qty) { return (await P(sup, `/api/orders/${o.id}/trips`, { vehicleId: v.id, stationId: aramco.id, sourceRef: `AR-${tag}-${o.no.slice(-4)}-${qty}`, qty })).j; }
 
 const dash0 = (await G(sup, '/api/dashboard/summary')).j;
