@@ -1,0 +1,196 @@
+/* FuelUp design system components (see ds/README.md). Class names: ds-* for new components; .btn, .chip, .seg, .scope, .hint,
+   .tblw/table and .fl are shared with the legacy pages and defined only here. */
+
+/* ── buttons ── */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); border-radius: var(--r-sm);
+  padding: 7px 14px; font-weight: 600; font-size: var(--fs-md); line-height: 1.3; cursor: pointer; text-decoration: none; white-space: nowrap; transition: background .15s, border-color .15s, color .15s, box-shadow .15s }
+.btn:hover:not(:disabled) { background: var(--surface-2); border-color: var(--ink-3) }
+.btn.pri { background: var(--brand); border-color: var(--brand); color: var(--brand-ink) } .btn.pri:hover:not(:disabled) { background: var(--brand-hover); border-color: var(--brand-hover) }
+.btn.ok { background: var(--ok); border-color: var(--ok); color: #fff }
+.btn.ghost { border-color: var(--brand-line); color: var(--brand); background: transparent } .btn.ghost:hover:not(:disabled) { background: var(--brand-soft); border-color: var(--brand) }
+.btn.quiet { border-color: transparent; background: transparent; color: var(--ink-2) } .btn.quiet:hover:not(:disabled) { background: var(--surface-3); border-color: transparent }
+.btn.danger { background: var(--crit); border-color: var(--crit); color: #fff } .btn.danger:hover:not(:disabled) { filter: brightness(.95); background: var(--crit) }
+.btn.danger-ghost { color: var(--crit); border-color: color-mix(in srgb, var(--crit) 35%, transparent); background: transparent }
+.btn.rx { border-color: var(--ok); color: var(--ok) }
+.btn.sm { min-height: 30px; padding: 4px 10px; font-size: var(--fs-sm); border-radius: 7px }
+.btn.lg { min-height: 44px; padding: 10px 20px; font-size: var(--fs-lg) }
+.btn.icon { padding: 0; width: 36px } .btn.icon.sm { width: 30px }
+.btn:disabled { opacity: .55; cursor: default }
+.btn .ds-spin { animation: ds-spin .8s linear infinite }
+a.btn { color: var(--ink) } a.btn.pri { color: var(--brand-ink) } a.btn.ghost { color: var(--brand) } a.btn.danger { color: #fff }
+.btn.linkish { border: 0; background: none; padding: 0 4px; min-height: 0; color: var(--brand); text-decoration: underline; font-weight: 600; white-space: normal; text-align: start; display: inline; overflow-wrap: anywhere }
+@keyframes ds-spin { to { transform: rotate(360deg) } }
+
+/* ── chips / badges / status ── */
+.chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 10px; border-radius: var(--r-pill); font-size: var(--fs-xs); font-weight: 600; line-height: 1.7; white-space: nowrap; background: var(--surface-3); color: var(--ink-2) }
+.chip .dot, .ds-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none }
+.tone-neutral { background: var(--surface-3); color: var(--ink-2) } .tone-brand { background: var(--brand-soft); color: var(--brand) }
+.tone-ok { background: var(--ok-soft); color: var(--ok) } .tone-warn { background: var(--warn-soft); color: var(--warn) } .tone-crit { background: var(--crit-soft); color: var(--crit) } .tone-info { background: var(--info-soft); color: var(--info) }
+.tone-muted { background: var(--surface-2); color: var(--ink-3) } .tone-solid-crit { background: var(--crit); color: #fff }
+/* legacy status classes (trip / order / fill report / phase / severity / document / source) */
+.st-WaitingLoad { background: var(--surface-3); color: var(--ink-2) } .st-Loaded, .st-EnRoute, .st-Arrived, .st-Unloading { background: var(--info-soft); color: var(--info) }
+.st-AwaitingApproval { background: var(--warn-soft); color: var(--warn) } .st-Approved { background: var(--ok-soft); color: var(--ok) } .st-UnderReview { background: var(--crit-soft); color: var(--crit) }
+.st-Cancelled { background: var(--surface-2); color: var(--ink-3) } .st-Closed { background: var(--brand-soft); color: var(--brand) }
+.ph-running { background: var(--info-soft); color: var(--info) } .ph-upcoming { background: var(--surface-3); color: var(--ink-2) }
+.ph-awaiting { background: var(--warn-soft); color: var(--warn) } .ph-stale { background: var(--crit-soft); color: var(--crit) } .ph-closed { background: var(--ok-soft); color: var(--ok) }
+.chip.sev-high { background: var(--crit-soft); color: var(--crit) } .chip.sev-medium { background: var(--warn-soft); color: var(--warn) } .chip.sev-low { background: var(--surface-3); color: var(--ink-3) }
+.src-Aramco { background: var(--info-soft); color: var(--info) } .src-Station { background: var(--ok-soft); color: var(--ok) } .src-MaysanYard { background: var(--brand-soft); color: var(--brand) }
+.so-lv-critical { background: var(--crit); color: #fff } .so-lv-warning { background: var(--warn-soft); color: var(--warn) } .so-lv-info { background: var(--info-soft); color: var(--info) }
+.ds-count { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: var(--r-pill); font-size: 11px; font-weight: 700; font-family: var(--f-num); background: var(--surface-3); color: var(--ink-2) }
+.ds-count.crit { background: var(--crit); color: #fff } .ds-count.brand { background: var(--brand); color: var(--brand-ink) }
+
+/* scope chip («الآن» / «للفترة المختارة») and the «؟» hint */
+.scope { display: inline-flex; align-items: center; width: fit-content; font-size: 11px; font-weight: 600; padding: 0 8px; border-radius: var(--r-pill); background: var(--surface-3); color: var(--ink-3); font-family: var(--f-body); line-height: 1.8; white-space: nowrap }
+.scope-now { background: var(--brand-soft); color: var(--brand) } .scope-period { background: var(--warn-soft); color: var(--warn) }
+.hint { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: var(--surface-3); color: var(--ink-3); font-size: 10.5px; font-weight: 700; cursor: help; vertical-align: middle; flex: none }
+.ds-tip { position: relative; display: inline-flex }
+.ds-tip[data-tip]:hover::after, .ds-tip[data-tip]:focus-within::after { content: attr(data-tip); position: absolute; bottom: calc(100% + 6px); inset-inline-start: 50%; transform: translateX(50%); z-index: 90; width: max-content; max-width: 260px;
+  background: var(--ink); color: var(--bg); font-size: var(--fs-xs); font-weight: 500; line-height: 1.5; padding: 6px 10px; border-radius: var(--r-sm); white-space: normal; pointer-events: none }
+
+/* ── page header ── */
+.ds-ph { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px 16px; flex-wrap: wrap; margin-bottom: var(--sp-5) }
+.ds-ph-main { min-width: 0; display: flex; flex-direction: column; gap: 2px }
+.ds-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: var(--fs-sm); color: var(--ink-3); margin-bottom: 2px }
+.ds-crumbs a { color: var(--ink-3); text-decoration: none } .ds-crumbs a:hover { color: var(--brand); text-decoration: underline }
+.ds-ph-title { display: flex; align-items: center; gap: 10px; flex-wrap: wrap } .ds-ph-title h1 { font-size: var(--fs-2xl); letter-spacing: -.01em }
+.ds-ph-ic { display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--r-md); background: var(--brand-soft); color: var(--brand); flex: none }
+.ds-ph-sub { color: var(--ink-3); font-size: var(--fs-md) }
+.ds-ph-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center }
+
+/* ── cards / sections ── */
+.ds-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-sm); min-width: 0 }
+.ds-card-h { display: flex; justify-content: space-between; align-items: center; gap: 8px 12px; flex-wrap: wrap; padding: 14px 18px; border-bottom: 1px solid var(--line) }
+.ds-card-h.flush { border-bottom: 0; padding-bottom: 4px }
+.ds-card-t { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0 } .ds-card-t h2, .ds-card-t h3 { font-size: var(--fs-lg); font-weight: 700 }
+.ds-card-t > svg { color: var(--ink-3) }
+.ds-card-sub { width: 100%; color: var(--ink-3); font-size: var(--fs-sm); margin-top: -2px }
+.ds-card-b { padding: 16px 18px } .ds-card-b.flush { padding: 0 }
+.ds-card-f { padding: 10px 18px; border-top: 1px solid var(--line); display: flex; gap: 8px; flex-wrap: wrap; align-items: center }
+.ds-stack { display: flex; flex-direction: column; gap: var(--sp-4) }
+.ds-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-4); align-items: stretch }
+.ds-grid-main { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: var(--sp-4); align-items: start }
+@media (max-width: 1100px) { .ds-grid-2, .ds-grid-main { grid-template-columns: minmax(0, 1fr) } }
+.ds-sec-t { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: var(--fs-lg); font-weight: 700; margin: var(--sp-6) 0 var(--sp-3) } .ds-sec-t:first-child { margin-top: 0 }
+.ds-sec-t .sub { font-weight: 500 }
+
+/* ── stat tiles ── */
+.ds-strip { display: flex; flex-wrap: wrap; gap: var(--sp-3) }
+.ds-strip > * { flex: 1 1 var(--tile-min, 190px); min-width: 0 }
+@media (max-width: 640px) { .ds-strip > * { flex-basis: min(var(--tile-min, 190px), calc(50% - 6px)) } .ds-tile { padding: 10px 12px; gap: 10px } .ds-tile-ic { width: 34px; height: 34px } .ds-tile-v { font-size: 20px } }
+.ds-tile { position: relative; display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-sm);
+  color: var(--ink); text-decoration: none; text-align: start; font: inherit; transition: border-color .15s, box-shadow .15s, transform .15s }
+a.ds-tile, button.ds-tile { cursor: pointer } a.ds-tile:hover, button.ds-tile:hover { border-color: var(--brand-line); box-shadow: var(--shadow); transform: translateY(-1px) }
+.ds-tile-ic { display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--r-md); background: var(--brand-soft); color: var(--brand); flex: none }
+.ds-tile-tx { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1 }
+.ds-tile-l { font-size: var(--fs-sm); font-weight: 600; color: var(--ink-2); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; line-height: 1.4 }
+.ds-tile-v { font-family: var(--f-num); font-size: 24px; font-weight: 700; line-height: 1.25; color: var(--ink); display: flex; align-items: baseline; gap: 5px; flex-wrap: wrap; direction: rtl }
+.ds-tile-v .num { direction: ltr } .ds-tile-v small { font-size: var(--fs-xs); font-weight: 500; color: var(--ink-3) }
+.ds-tile-s { font-size: var(--fs-xs); color: var(--ink-3); display: flex; gap: 6px; align-items: center; flex-wrap: wrap }
+.ds-tile.tone-warn .ds-tile-ic { background: var(--warn-soft); color: var(--warn) } .ds-tile.tone-warn .ds-tile-v { color: var(--warn) }
+.ds-tile.tone-crit .ds-tile-ic { background: var(--crit-soft); color: var(--crit) } .ds-tile.tone-crit .ds-tile-v { color: var(--crit) }
+.ds-tile.tone-ok .ds-tile-ic { background: var(--ok-soft); color: var(--ok) }
+.ds-tile.tone-info .ds-tile-ic { background: var(--info-soft); color: var(--info) }
+.ds-tile.tone-crit, .ds-tile.tone-warn, .ds-tile.tone-ok, .ds-tile.tone-info { background: var(--surface) }
+.ds-tile.on { border-color: var(--brand); box-shadow: 0 0 0 1px var(--brand) inset, var(--shadow-sm) }
+.ds-tile.compact { padding: 10px 12px; gap: 10px } .ds-tile.compact .ds-tile-ic { width: 34px; height: 34px; border-radius: 10px } .ds-tile.compact .ds-tile-v { font-size: 20px }
+.ds-delta { font-weight: 700 } .ds-delta.up { color: var(--ok) } .ds-delta.down { color: var(--crit) }
+
+/* ── tabs ── */
+.ds-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: thin }
+.ds-tabs > button { display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; padding: 10px 12px; font-weight: 600; font-size: var(--fs-sm); color: var(--ink-3); cursor: pointer;
+  border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap }
+.ds-tabs > button:hover { color: var(--ink) }
+.ds-tabs > button.on { color: var(--brand); border-bottom-color: var(--brand) }
+.ds-tabs > button .ds-count { height: 18px; min-width: 18px; font-size: 10.5px }
+.ds-tabs > button.on .ds-count:not(.crit) { background: var(--brand-soft); color: var(--brand) }
+.seg { display: inline-flex; background: var(--surface-3); border-radius: var(--r-pill); padding: 3px; gap: 2px; flex-wrap: wrap }
+.seg button { border: 0; background: none; border-radius: var(--r-pill); padding: 4px 12px; font-weight: 600; color: var(--ink-2); cursor: pointer; font-size: var(--fs-sm); white-space: nowrap }
+.seg button.on { background: var(--surface); color: var(--brand); box-shadow: var(--shadow-sm) }
+
+/* ── tables ── */
+.tblw { overflow-x: auto }
+table { border-collapse: separate; border-spacing: 0; width: 100%; font-size: var(--fs-sm) }
+th { position: sticky; top: 0; z-index: 1; font-size: var(--fs-xs); font-weight: 600; color: var(--ink-3); text-align: start; padding: 9px 12px; background: var(--surface-2); border-bottom: 1px solid var(--line); white-space: nowrap }
+td { padding: 10px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; vertical-align: middle }
+tbody tr:last-child td { border-bottom: 0 }
+th.n, td.n { text-align: end } td.num { text-align: end }
+td .sub { font-size: var(--fs-xs) }
+tr.click { cursor: pointer } tr.click:hover td { background: var(--surface-2) } tr.flag td { background: var(--crit-soft) }
+tr.picked td { background: var(--brand-soft) !important }
+.ds-table td.wrap { white-space: normal; min-width: 180px }
+.ds-table-state { padding: 28px 16px; text-align: center; color: var(--ink-3) }
+.ds-table .ds-row-flag td:first-child { box-shadow: inset -3px 0 0 var(--crit) }
+@media (max-width: 640px) {
+  .ds-table.stack thead { display: none }
+  .ds-table.stack, .ds-table.stack tbody, .ds-table.stack tr, .ds-table.stack td { display: block; width: 100% }
+  .ds-table.stack tr { padding: 10px 14px; border-bottom: 1px solid var(--line) }
+  .ds-table.stack td { border: 0; padding: 3px 0; display: flex; justify-content: space-between; gap: 12px; white-space: normal; text-align: start }
+  .ds-table.stack td::before { content: attr(data-label); color: var(--ink-3); font-size: var(--fs-xs); font-weight: 600; flex: none }
+  .ds-table.stack td.lead { font-size: var(--fs-md) } .ds-table.stack td.lead::before { content: none }
+  .ds-table.stack td.hide-sm { display: none }
+  .ds-table.stack td .sub { display: inline }
+}
+
+/* ── forms ── */
+label.fl { display: flex; flex-direction: column; gap: 5px; font-size: var(--fs-sm); font-weight: 600; color: var(--ink-2) }
+.fl .fl-hint { font-weight: 400; color: var(--ink-3); font-size: var(--fs-xs) } .fl .fl-err { font-weight: 600; color: var(--crit); font-size: var(--fs-xs) }
+.fl.inline { flex-direction: row; align-items: center; gap: 8px }
+.ds-form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px 14px }
+.ds-range { display: inline-flex; align-items: center; gap: 6px; background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--r-sm); padding: 2px 4px 2px 10px }
+.ds-range > svg { color: var(--ink-3) }
+.ds-range input { border: 0; min-height: 32px; padding: 4px 6px; width: auto; background: none; font-weight: 600 } .ds-range input:focus-visible { box-shadow: none }
+.ds-range .sep { color: var(--ink-3); font-size: var(--fs-sm) }
+.ds-search { display: flex; align-items: center; gap: 8px; background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--r-sm); padding: 0 10px; color: var(--ink-3) }
+.ds-search input { border: 0; background: none; padding: 8px 0; min-height: 36px } .ds-search input:focus-visible { box-shadow: none }
+.ds-search:focus-within { border-color: var(--brand); box-shadow: var(--focus) }
+
+/* ── feedback ── */
+.err { color: var(--crit); font-weight: 600; font-size: var(--fs-sm) }
+.ds-alert { display: flex; gap: 10px; align-items: flex-start; padding: 10px 14px; border-radius: var(--r-md); font-size: var(--fs-sm); font-weight: 500 }
+.ds-alert > svg { margin-top: 2px }
+.okmsg { background: var(--ok-soft); color: var(--ok); padding: 10px 14px; border-radius: var(--r-md); font-weight: 600 }
+.ds-empty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; padding: 32px 16px; color: var(--ink-3) }
+.ds-empty-ic { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: var(--surface-3); color: var(--ink-3); margin-bottom: 4px }
+.ds-empty b { color: var(--ink-2); font-size: var(--fs-md) } .ds-empty .btn { margin-top: 6px }
+.ds-skel { display: block; background: linear-gradient(90deg, var(--surface-3) 0%, var(--surface-2) 50%, var(--surface-3) 100%); background-size: 200% 100%; animation: ds-shimmer 1.3s ease infinite; border-radius: 6px }
+@keyframes ds-shimmer { from { background-position: 200% 0 } to { background-position: -200% 0 } }
+.ds-avatar { display: inline-grid; place-items: center; border-radius: 50%; background: linear-gradient(135deg, var(--brand), var(--hero-c)); color: #fff; font-weight: 700; flex: none; line-height: 1 }
+.ds-progress { display: flex; height: 10px; border-radius: var(--r-pill); background: var(--surface-3); overflow: hidden }
+.ds-progress > span { height: 100% } .ds-progress > span + span { box-shadow: -2px 0 0 var(--surface) inset }
+
+/* ── overlays: drawer, modal, toast ── */
+.ds-scrim { position: fixed; inset: 0; z-index: 80; background: var(--scrim); display: flex; animation: ds-fade .15s ease }
+.ds-drawer { margin-inline-end: auto; background: var(--bg); width: min(var(--drawer-w, 560px), 100%); height: 100%; display: flex; flex-direction: column; box-shadow: var(--shadow-lg); animation: ds-slide .2s ease }
+.ds-drawer-h, .ds-modal-h { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--line); background: var(--surface) }
+.ds-drawer-h h2, .ds-modal-h h2 { font-size: var(--fs-lg) }
+.ds-drawer-b { flex: 1; overflow-y: auto; padding: 18px; display: flex; flex-direction: column; gap: 14px }
+.ds-drawer-f, .ds-modal-f { display: flex; gap: 8px; justify-content: flex-start; padding: 12px 18px; border-top: 1px solid var(--line); background: var(--surface) }
+.ds-scrim.center { align-items: center; justify-content: center; padding: 16px }
+.ds-modal { background: var(--surface); border-radius: var(--r-lg); width: min(var(--modal-w, 480px), 100%); max-height: 90vh; display: flex; flex-direction: column; box-shadow: var(--shadow-lg); overflow: hidden }
+.ds-modal-b { padding: 16px 18px; overflow-y: auto; color: var(--ink-2) }
+@keyframes ds-fade { from { opacity: 0 } } @keyframes ds-slide { from { transform: translateX(24px); opacity: .6 } }
+.ds-toasts { position: fixed; z-index: 95; bottom: 18px; inset-inline-start: 18px; display: flex; flex-direction: column; gap: 8px; width: min(380px, calc(100vw - 36px)) }
+.ds-toast { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: var(--r-md); background: var(--ink); color: var(--bg); box-shadow: var(--shadow-lg); font-weight: 500; animation: ds-fade .2s ease }
+.ds-toast.ok svg { color: #5fd39a } .ds-toast.crit svg { color: #ff8a84 } .ds-toast .x { margin-inline-start: auto; background: none; border: 0; color: inherit; opacity: .7; cursor: pointer; padding: 0 }
+
+/* ── key/value facts ── */
+.ds-kv { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px 18px }
+.ds-kv > div { display: flex; flex-direction: column; gap: 1px; min-width: 0 } .ds-kv dt, .ds-kv .k { font-size: var(--fs-xs); color: var(--ink-3); font-weight: 600 }
+.ds-kv dd, .ds-kv .v { margin: 0; font-weight: 600; overflow-wrap: anywhere }
+
+/* ── charts ── */
+.ds-chart { padding: 16px 18px }
+.ds-chart-h { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; flex-wrap: wrap; margin-bottom: 8px }
+.ds-chart-h h2 { font-size: var(--fs-lg); display: flex; align-items: center; gap: 8px; flex-wrap: wrap }
+.recharts-surface { direction: ltr } .recharts-legend-wrapper { direction: rtl }
+.recharts-default-tooltip { border-radius: var(--r-sm) !important; border-color: var(--line) !important; background: var(--surface) !important; box-shadow: var(--shadow) }
+.recharts-tooltip-label { color: var(--ink) } .recharts-text { font-family: var(--f-num) }
+
+/* ── hero banner (work board, order hub) ── */
+.ds-hero { position: relative; overflow: hidden; border-radius: var(--r-xl); padding: 22px 24px; color: #fff; background: var(--hero-bg) }
+.ds-hero::after { content: ""; position: absolute; inset-block: -40% -60%; inset-inline-start: -10%; width: 340px; border-radius: 50%; background: radial-gradient(closest-side, rgba(255, 255, 255, .10), transparent); pointer-events: none }
+.ds-hero > * { position: relative; z-index: 1 }
+.ds-hero .sub { color: rgba(255, 255, 255, .75) }
+.ds-hero-chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: var(--r-pill); background: rgba(255, 255, 255, .12); border: 1px solid rgba(255, 255, 255, .18); color: #fff;
+  font-weight: 600; font-size: var(--fs-sm); text-decoration: none; cursor: pointer; white-space: nowrap; transition: background .15s }
+.ds-hero-chip:hover { background: rgba(255, 255, 255, .22) }

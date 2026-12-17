@@ -5,9 +5,11 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { api, blobUrl, can, fmt, ksa, post, signed } from '../api'
 import { useMe } from '../App'
-import { Field, Hint, Panel, useAction } from '../ui'
+import { Field, useAction } from '../ui'
 import { DEF, TERMS } from '../glossary'
-import { dateOnly, fillChip, fillLabel, orderChip, sar, type Hub } from '../orders'
+import { dateOnly, fillChip, fillLabel, sar, type Hub, type HubTrip } from '../orders'
+import { ArrowRight, Ban, Building, Camera, ChevronLeft, CircleCheck, ClipboardList, Clock, Droplets, FileText, History, Link2, Pencil, Printer, Scale, Truck } from 'lucide-react'
+import { Button, Card, DataTable, Hint, KeyValue, PageHeader, Progress, Skeleton, StatusChip, type Column } from '../ds'
 import { OrderForm } from './Orders'
 import { NextActorChip, OrderDocsPanel } from '../work'
 
@@ -37,7 +39,7 @@ export default function OrderHub() {
   const linkable = useQuery({ queryKey: ['order', id, 'linkable'], queryFn: () => api<{ id: string; no: string; statusLabel: string; qtyRequested: number; createdAt: string; driver?: string; plate?: string }[]>(`/api/orders/${id}/linkable`), enabled: mode === 'link' })
   if (q.isError) return <div className="err">{(q.error as Error).message}</div>
   const h = q.data
-  if (!h) return <div className="sub">جارٍ التحميل…</div>
+  if (!h) return <div className="ds-stack"><Skeleton w={240} h={28} /><Skeleton lines={6} h={18} gap={14} /></div>
   const o = h.order, t = o.totals
   const edit = can(me, 'Ops', 'Edit') && o.status !== 'Closed' && o.status !== 'Cancelled'
 
@@ -52,23 +54,51 @@ export default function OrderHub() {
     act.run(async () => { await post(`/api/orders/${id}/link-trip`, { tripId }); setMode('') }, 'رُبطت الرحلة بالطلب.')
   }
 
+  const qtyParts = [
+    { value: t.delivered, color: 'var(--ok)', label: TERMS.delivered },
+    { value: Math.max(0, t.loaded - t.delivered), color: 'var(--info)', label: 'محمّل في الطريق' },
+    { value: Math.max(0, t.planned - Math.max(t.loaded, t.delivered)), color: 'var(--brand-line)', label: 'مخطط لم يُحمَّل' },
+  ]
+  const tripCols: Column<HubTrip>[] = [
+    { key: 'no', header: 'الرحلة', sm: 'lead', render: x => <Link to={`/trips?open=${x.id}`} className="num"><b>{x.no}</b></Link> },
+    { key: 'st', header: 'الحالة', render: x => <span className={`chip st-${x.status}`}><i className="dot" aria-hidden />{x.statusLabel}</span> },
+    { key: 'drv', header: 'السائق', render: x => x.driver },
+    { key: 'plate', header: 'الشاحنة / المقطورة', render: x => <span className="num">{x.plate}{x.trailerPlate && <div className="sub">مقطورة {x.trailerPlate}</div>}</span> },
+    { key: 'stn', header: 'موقع التعبئة', render: x => x.station, sm: 'hide' },
+    { key: 'src', header: 'طلب التحميل / سند التعبئة', render: x => <span className="num">{x.sourceRef}<div className="sub">{x.loadingDocNo ?? '—'}</div></span>, sm: 'hide' },
+    { key: 'plan', header: 'المخطط', num: true, render: x => fmt(x.qtyRequested) },
+    { key: 'loaded', header: TERMS.loaded, num: true, render: x => fmt(x.loaded) },
+    { key: 'deliv', header: TERMS.delivered, num: true, render: x => fmt(x.delivered) },
+    { key: 'rcpt', header: TERMS.receipt, num: true, render: x => <>{fmt(x.receipt)}<div className="sub">{x.receiptNo || '—'}</div></> },
+    { key: 'diff', header: TERMS.loadedVsDelivered, title: DEF.loadedVsDelivered, num: true, render: x => signed(x.difference), className: x => x.differenceFlag ? 'diff' : undefined },
+    { key: 'fr', header: 'تقرير التعبئة', render: x => x.fillReport ? <Link to={`/fill-reports/${x.fillReport.id}`} className="num">{x.fillReport.no} <span className={`chip ${fillChip[x.fillReport.status]}`}>{fillLabel[x.fillReport.status]}</span></Link> : <span className="sub">—</span> },
+    { key: 'at', header: 'التواريخ', render: x => <span className="num" style={{ fontSize: 12 }}>{ksa(x.createdAt)}<div className="sub">تحميل {ksa(x.loadedAt)} · تسليم {ksa(x.deliveredAt)}</div></span>, sm: 'hide' },
+  ]
+
   return (
     <>
-      <div className="spread noprint">
-        <div className="row"><button className="btn" onClick={() => nav(-1)}>← رجوع</button><Link className="btn" to="/orders">طلبات العملاء</Link>
-          <h1 className="num">{o.no}</h1><span className={`chip ${orderChip[o.status]}`}>{o.statusLabel}</span>
-          <span className={`chip ${o.priority === 'Urgent' ? 'st-UnderReview' : 'st-WaitingLoad'}`}>{o.priorityLabel}</span>{t.late && <span className="chip st-UnderReview">متأخر</span>}
-          {(h.missingDocuments?.length ?? 0) > 0 && <span className="chip st-UnderReview" data-doc-missing>ناقص مستند: {h.missingDocuments!.map(m => m.name).join('، ')}</span>}</div>
-        <div className="row">
-          {edit && <Link className="btn pri" to={`/dispatch?order=${o.id}`}>إسناد شاحنة</Link>}
-          <Link className="btn" to={`/orders/${o.id}/reconciliation`}>مطابقة الشحنة</Link>
-          {can(me, 'Sites') && <Link className="btn" to={`/sites/${o.customerId}`}>تشغيل الموقع</Link>}
-          {edit && <button className="btn" onClick={() => setMode(mode === 'edit' ? '' : 'edit')}>تعديل</button>}
-          {edit && <button className="btn" onClick={() => setMode(mode === 'link' ? '' : 'link')}>ربط رحلة سابقة</button>}
-          {edit && <button className="btn" onClick={() => setMode(mode === 'close' ? '' : 'close')}>إغلاق الطلب</button>}
-          {edit && <button className="btn" onClick={() => setMode(mode === 'cancel' ? '' : 'cancel')}>إلغاء الطلب</button>}
-          <button className="btn" onClick={() => window.print()}>طباعة</button>
-        </div>
+      <PageHeader className="noprint hub-head" crumbs={[{ label: 'طلبات العملاء', to: '/orders' }]} icon={ClipboardList}
+        title={<span className="num">{o.no}</span>}
+        chips={<>
+          <StatusChip kind="order" value={o.status} label={o.statusLabel} />
+          <span className={`chip ${o.priority === 'Urgent' ? 'tone-crit' : 'tone-neutral'}`}>{o.priorityLabel}</span>
+          {t.late && <span className="chip tone-crit"><Clock size={12} aria-hidden />متأخر</span>}
+          {(h.missingDocuments?.length ?? 0) > 0 && <span className="chip tone-crit" data-doc-missing>ناقص مستند: {h.missingDocuments!.map(m => m.name).join('، ')}</span>}
+        </>}
+        subtitle={<>{o.customerName} — {o.site} · {o.typeLabel} · {o.product}</>}
+        actions={<>
+          {edit && <Button variant="primary" icon={Truck} to={`/dispatch?order=${o.id}`}>إسناد شاحنة</Button>}
+          <Button icon={Scale} to={`/orders/${o.id}/reconciliation`}>مطابقة الشحنة</Button>
+          {can(me, 'Sites') && <Button icon={Building} to={`/sites/${o.customerId}`}>تشغيل الموقع</Button>}
+        </>} />
+      <div className="hub-tools noprint">
+        <Button variant="quiet" size="sm" icon={ArrowRight} onClick={() => nav(-1)}>رجوع</Button>
+        <span className="hub-sep" aria-hidden />
+        {edit && <Button variant="quiet" size="sm" icon={Pencil} aria-pressed={mode === 'edit'} onClick={() => setMode(mode === 'edit' ? '' : 'edit')}>تعديل</Button>}
+        {edit && <Button variant="quiet" size="sm" icon={Link2} aria-pressed={mode === 'link'} onClick={() => setMode(mode === 'link' ? '' : 'link')}>ربط رحلة سابقة</Button>}
+        {edit && <Button variant="quiet" size="sm" icon={CircleCheck} aria-pressed={mode === 'close'} onClick={() => setMode(mode === 'close' ? '' : 'close')}>إغلاق الطلب</Button>}
+        {edit && <Button variant="quiet" size="sm" icon={Ban} className="hub-danger" aria-pressed={mode === 'cancel'} onClick={() => setMode(mode === 'cancel' ? '' : 'cancel')}>إلغاء الطلب</Button>}
+        <Button variant="quiet" size="sm" icon={Printer} onClick={() => window.print()}>طباعة</Button>
       </div>
       {act.banner}
       <NextActorChip next={h.nextActor} />
@@ -77,7 +107,7 @@ export default function OrderHub() {
         <form className="filter" onSubmit={e => reasonAction(e, mode)}>
           <div className="fg"><Field label={mode === 'close' ? 'سبب الإغلاق *' : 'سبب الإلغاء *'}><input name="reason" required minLength={3} maxLength={500} /></Field></div>
           <div className="sub">{mode === 'close' ? 'يُغلق الطلب بعد اكتمال تفريغ كل رحلاته.' : 'يُلغى الطلب فقط إذا لم تبدأ أي رحلة؛ الرحلات المنتظرة تُلغى معه.'}</div>
-          <div className="actions"><button className="btn pri" disabled={act.busy}>{mode === 'close' ? 'إغلاق الطلب' : 'إلغاء الطلب'}</button></div>
+          <div className="actions"><button className={`btn ${mode === 'cancel' ? 'danger' : 'pri'}`} disabled={act.busy}>{mode === 'close' ? 'إغلاق الطلب' : 'إلغاء الطلب'}</button></div>
         </form>)}
       {mode === 'link' && (
         <form className="filter" onSubmit={link}>
@@ -87,58 +117,68 @@ export default function OrderHub() {
           <div className="actions"><button className="btn pri" disabled={act.busy}>ربط</button></div>
         </form>)}
 
-      <section className="hero" style={{ marginTop: 14 }}>
-        <div>
-          <div>{o.typeLabel} · {o.product}</div>
-          <div className="big" style={{ fontSize: 26, direction: 'rtl', fontFamily: 'var(--f-body)' }}>{o.customerName}</div>
-          <div>{o.site}</div>
-          <div className="num">{o.customerRef ? `أمر الشراء ${o.customerRef} · ` : ''}التسليم {dateOnly(o.requestedFrom)} ← {dateOnly(o.requestedTo)}</div>
-          <div style={{ fontSize: 12.5, opacity: .85 }}>أنشأه {h.createdBy ?? '—'} · {ksa(o.createdAt)}{o.statusReason ? ` · ${o.statusReason}` : ''}</div>
+      <div className="ds-grid-main hub-top">
+        <div className="ds-stack">
+          <Card title="كميات الطلب" icon={Droplets} className="hub-qty" sub={<span className="num">{t.trips} رحلة · مفتوحة {t.openTrips} · للإسناد {fmt(t.toDispatch)} لتر</span>}>
+            <ol className="hub-flow">
+              <li><span>المطلوب</span><b className="num">{fmt(t.requested)}</b><small>مخطط <span className="num">{fmt(t.planned)}</span></small></li>
+              <li><span>{TERMS.loaded}</span><b className="num">{fmt(t.loaded)}</b><small>من سند التحميل</small></li>
+              <li><span>{TERMS.delivered}</span><b className="num">{fmt(t.delivered)}</b><small>{TERMS.receipt} <span className="num">{fmt(t.receipt)}</span> <Hint text={DEF.meterVsReceipt} /></small></li>
+              <li className={t.remaining > 0 ? 'rem' : 'done'}><span>المتبقي للتسليم</span><b className="num">{fmt(t.remaining)}</b><small>{t.late ? 'متأخر عن موعد التسليم' : 'ضمن الموعد'}</small></li>
+            </ol>
+            <Progress total={Math.max(t.requested, t.planned, t.loaded, t.delivered)} parts={qtyParts} label={`المسلّم ${fmt(t.delivered)} من ${fmt(t.requested)} لتر`} />
+            <div className="hub-legend">{qtyParts.map(p => <span key={p.label}><i style={{ background: p.color }} />{p.label} <b className="num">{fmt(p.value)}</b></span>)}<span><i style={{ background: 'var(--surface-3)' }} />المتبقي <b className="num">{fmt(t.remaining)}</b></span></div>
+            <div className={`tile hub-diff ${t.differenceFlag ? 'bad' : 'okd'}`}>
+              <div><span>{TERMS.loadedVsDelivered}</span> <Hint text={DEF.loadedVsDelivered} /></div>
+              <b className="num">{signed(t.difference)}</b>
+              <span className={`chip ${t.differenceFlag ? 'tone-crit' : 'tone-ok'}`}>{t.differenceFlag ? 'يتجاوز المسموح' : 'ضمن المسموح'} (±{fmt(t.tolerance)})</span>
+            </div>
+          </Card>
+          <OrderDocsPanel orderId={o.id} me={me} open={o.status !== 'Closed' && o.status !== 'Cancelled'} />
         </div>
-        <div className="tiles">
-          <div className="tile"><div>المطلوب / المخطط</div><div className="v">{fmt(t.requested)} / {fmt(t.planned)}</div><div>{t.trips} رحلة · مفتوحة {t.openTrips} · للإسناد {fmt(t.toDispatch)}</div></div>
-          <div className="tile"><div>{TERMS.loaded} / {TERMS.delivered}</div><div className="v">{fmt(t.loaded)} / {fmt(t.delivered)}</div><div className="num">السند (المعتمد من العميل) {fmt(t.receipt)} <Hint text={DEF.meterVsReceipt} /></div></div>
-          <div className="tile"><div>المتبقي للتسليم</div><div className="v">{fmt(t.remaining)}</div><div>{t.late ? 'متأخر عن موعد التسليم' : 'ضمن الموعد'}</div></div>
-          <div className="tile"><div>{TERMS.loadedVsDelivered} <Hint text={DEF.loadedVsDelivered} /></div><div className="v">{signed(t.difference)}</div><div>{t.differenceFlag ? 'يتجاوز المسموح' : 'ضمن المسموح'} (±{fmt(t.tolerance)})</div></div>
-          {h.money && <div className="tile"><div>الأجرة / سعر الوقود (ريال/لتر)</div><div className="v">{sar(h.money.transportRatePerLiter)}{o.type === 'TransportAndSupply' ? ` / ${sar(h.money.fuelPricePerLiter)}` : ''}</div><div>قيمة الطلب {sar(h.money.orderValue)}</div></div>}
-          {h.money && <div className="tile"><div>الإيراد التقديري (المسلّم)</div><div className="v">{sar(h.money.revenueEstimate)}</div><div>ريال · {sar(h.money.ratePerLiter)} للتر</div></div>}
+        <div className="ds-stack">
+          <Card title="تفاصيل الطلب" icon={FileText}>
+            <KeyValue min={150} items={[
+              { k: 'العميل', v: o.customerName }, { k: 'موقع التسليم', v: o.site },
+              { k: 'نوع الطلب', v: o.typeLabel }, { k: 'المنتج', v: o.product },
+              { k: 'أمر الشراء', v: <span className="num">{o.customerRef || '—'}</span> },
+              { k: 'التسليم', v: <span className="num">{dateOnly(o.requestedFrom)} ← {dateOnly(o.requestedTo)}</span> },
+              { k: 'أنشأه', v: <>{h.createdBy ?? '—'} <span className="sub num">{ksa(o.createdAt)}</span></> },
+              ...(o.statusReason ? [{ k: 'سبب الحالة', v: o.statusReason }] : []),
+              ...(h.money ? [
+                { k: 'الأجرة / سعر الوقود (ريال/لتر)', v: <span className="num">{sar(h.money.transportRatePerLiter)}{o.type === 'TransportAndSupply' ? ` / ${sar(h.money.fuelPricePerLiter)}` : ''}</span> },
+                { k: 'قيمة الطلب', v: <span className="num">{sar(h.money.orderValue)} ريال</span> },
+                { k: 'الإيراد التقديري (المسلّم)', v: <span className="num">{sar(h.money.revenueEstimate)} ريال · {sar(h.money.ratePerLiter)} للتر</span> },
+              ] : []),
+            ]} />
+            {o.notes && <div className="hub-notes"><b>ملاحظات:</b> {o.notes}</div>}
+          </Card>
+          <div className="hub-links noprint">
+            <Link to={`/orders/${o.id}/reconciliation`}><span><Scale size={18} aria-hidden /></span><div><b>مطابقة الشحنة</b><small>من سند التحميل والعداد إلى رصيد الخزان والفاتورة</small></div><ChevronLeft size={16} aria-hidden /></Link>
+            {can(me, 'Sites') && <Link to={`/sites/${o.customerId}`}><span><Building size={18} aria-hidden /></span><div><b>تشغيل الموقع</b><small>الخزانات والشحنات القادمة لهذا الموقع</small></div><ChevronLeft size={16} aria-hidden /></Link>}
+          </div>
         </div>
-      </section>
-      {o.notes && <div className="card" style={{ padding: 12, marginTop: 12 }}><b>ملاحظات:</b> {o.notes}</div>}
-      <OrderDocsPanel orderId={o.id} me={me} open={o.status !== 'Closed' && o.status !== 'Cancelled'} />
+      </div>
 
-      <Panel title={`الشاحنات والرحلات (${h.trips.length})`}>
-        <div className="tblw"><table>
-          <thead><tr><th>الرحلة</th><th>الحالة</th><th>السائق</th><th>الشاحنة / المقطورة</th><th>موقع التعبئة</th><th>طلب التحميل / سند التعبئة</th><th>المخطط</th><th>{TERMS.loaded}</th><th>{TERMS.delivered}</th><th>{TERMS.receipt}</th><th title={DEF.loadedVsDelivered}>{TERMS.loadedVsDelivered}</th><th>تقرير التعبئة</th><th>التواريخ</th></tr></thead>
-          <tbody>{h.trips.map(x => {
-            const bad = x.differenceFlag
-            return (
-              <tr key={x.id}>
-                <td className="num"><Link to={`/trips?open=${x.id}`}><b>{x.no}</b></Link></td>
-                <td><span className={`chip st-${x.status}`}>{x.statusLabel}</span></td>
-                <td>{x.driver}</td><td className="num">{x.plate}{x.trailerPlate && <div className="sub">مقطورة {x.trailerPlate}</div>}</td>
-                <td>{x.station}</td><td className="num">{x.sourceRef}<div className="sub">{x.loadingDocNo ?? '—'}</div></td>
-                <td className="num">{fmt(x.qtyRequested)}</td><td className="num">{fmt(x.loaded)}</td><td className="num">{fmt(x.delivered)}</td>
-                <td className="num">{fmt(x.receipt)}<div className="sub">{x.receiptNo || '—'}</div></td>
-                <td className={`num ${bad ? 'diff' : ''}`}>{signed(x.difference)}</td>
-                <td>{x.fillReport ? <Link to={`/fill-reports/${x.fillReport.id}`} className="num">{x.fillReport.no} <span className={`chip ${fillChip[x.fillReport.status]}`}>{fillLabel[x.fillReport.status]}</span></Link> : <span className="sub">—</span>}</td>
-                <td className="num" style={{ fontSize: 12 }}>{ksa(x.createdAt)}<div className="sub">تحميل {ksa(x.loadedAt)} · تسليم {ksa(x.deliveredAt)}</div></td>
-              </tr>)
-          })}</tbody>
-        </table></div>
-        {h.trips.length === 0 && <div className="sub" style={{ padding: 16 }}>لم تُسند شاحنات لهذا الطلب بعد.</div>}
-      </Panel>
+      <Card title="الشاحنات والرحلات" icon={Truck} flush actions={<span className="ds-count num">{h.trips.length}</span>} className="hub-trips">
+        <DataTable columns={tripCols} rows={h.trips} rowKey={x => x.id} empty="لم تُسند شاحنات لهذا الطلب بعد." />
+      </Card>
 
       {h.photos && (
-        <Panel title={`صور آخر تقرير تعبئة — ${h.photos.reportNo} (الرحلة ${h.photos.tripNo})`} actions={<Link className="btn" to={`/fill-reports/${h.photos.reportId}`}>فتح التقرير</Link>}>
-          <div className="frphotos" style={{ padding: 14 }}>{h.photos.items.map(p => <Photo key={p.id} id={p.id} label={p.label} onOpen={(url, label) => setZoom({ url, label })} />)}</div>
-        </Panel>)}
+        <Card title={`صور آخر تقرير تعبئة — ${h.photos.reportNo} (الرحلة ${h.photos.tripNo})`} icon={Camera} actions={<Button size="sm" to={`/fill-reports/${h.photos.reportId}`}>فتح التقرير</Button>}>
+          <div className="frphotos">{h.photos.items.map(p => <Photo key={p.id} id={p.id} label={p.label} onOpen={(url, label) => setZoom({ url, label })} />)}</div>
+        </Card>)}
 
-      <Panel title="سجل الطلب">
-        <div className="tblw"><table><thead><tr><th>الوقت</th><th>الإجراء</th><th>بواسطة</th><th>التفاصيل</th><th>القيمة السابقة</th><th>القيمة الجديدة</th></tr></thead>
-          <tbody>{h.history.slice().reverse().map((x, i) => <tr key={i}><td className="num">{ksa(x.at)}</td><td><b>{x.action}</b></td><td>{x.by ?? '—'}</td><td style={{ whiteSpace: 'normal' }}>{x.detail}</td>
-            <td className="num" style={{ whiteSpace: 'normal', maxWidth: 320, fontSize: 12 }}>{x.oldValue ?? ''}</td><td className="num" style={{ whiteSpace: 'normal', maxWidth: 320, fontSize: 12 }}>{x.newValue ?? ''}</td></tr>)}</tbody></table></div>
-      </Panel>
+      <Card title="سجل الطلب" icon={History} flush>
+        <DataTable rows={h.history.slice().reverse()} rowKey={(_, i) => String(i)} columns={[
+          { key: 'at', header: 'الوقت', render: x => <span className="num">{ksa(x.at)}</span> },
+          { key: 'a', header: 'الإجراء', sm: 'lead', render: x => <b>{x.action}</b> },
+          { key: 'by', header: 'بواسطة', render: x => x.by ?? '—' },
+          { key: 'd', header: 'التفاصيل', wrap: true, render: x => x.detail },
+          { key: 'o', header: 'القيمة السابقة', wrap: true, render: x => <span className="num" style={{ fontSize: 12 }}>{x.oldValue ?? ''}</span>, sm: 'hide' },
+          { key: 'n', header: 'القيمة الجديدة', wrap: true, render: x => <span className="num" style={{ fontSize: 12 }}>{x.newValue ?? ''}</span>, sm: 'hide' },
+        ]} />
+      </Card>
       {zoom && <div className="lightbox" role="dialog" aria-label={zoom.label} onClick={() => setZoom(null)}><img src={zoom.url} alt={zoom.label} /><div className="lightbox-cap">{zoom.label} — اضغط للإغلاق</div></div>}
     </>
   )

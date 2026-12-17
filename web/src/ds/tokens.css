@@ -1,0 +1,89 @@
+/* FuelUp design tokens («فيول آب»). Brand from the logo: deep navy/royal blue, red hose accent (used sparingly: alerts, brand mark).
+   Every colour, radius, shadow, space and font size of the app comes from here. Legacy names (--bg, --surface, --ink…, --brand…)
+   are the tokens themselves, so old pages pick up the new look without code changes.
+   Theme: light by default, dark by the OS (prefers-color-scheme) unless the user picked one (html[data-theme], see ds/theme.ts). */
+:root {
+  /* neutrals */
+  --bg: #f4f5fa; --surface: #ffffff; --surface-2: #f6f7fb; --surface-3: #eceef6; --line: #e3e6f0; --line-strong: #cfd3e3;
+  --ink: #10132f; --ink-2: #454a69; --ink-3: #6b7090;
+  /* brand */
+  --brand: #1d27b3; --brand-deep: #0a0f8c; --brand-hover: #151e99; --brand-ink: #ffffff; --brand-soft: #eceefe; --brand-line: #c8ccf7;
+  --accent: #d3202a; --accent-soft: #fde9ea; --brand-red: var(--accent); --cyan: #0a9fb2;
+  /* semantic (text colour + soft background) */
+  --ok: #13703f; --ok-soft: #e2f4ea; --warn: #9a5800; --warn-soft: #fdf0d9; --crit: #c42727; --crit-soft: #fdeaea; --info: #1c56c0; --info-soft: #e7effd;
+  /* chart series (categorical, in this order) */
+  --s1: #2f3bd0; --s2: #0a9fb2; --s3: #e08a00; --s4: #c9508e; --s5: #7a5bd6; --s6: #3f9b5b;
+  /* hero banner (CRM-style indigo gradient) */
+  --hero-a: #0a0f8c; --hero-b: #2a32c8; --hero-c: #6a45d8;
+  --hero-bg: radial-gradient(90% 160% at 0% 0%, rgba(255, 255, 255, .14) 0%, transparent 45%), linear-gradient(115deg, var(--hero-a) 0%, var(--hero-b) 55%, var(--hero-c) 100%);
+  /* sidebar (always dark navy) */
+  --side-bg: #0b0f45; --side-bg-2: #070a33; --side-ink: #d5d8f5; --side-ink-2: #8e94c9; --side-hover: rgba(255, 255, 255, .07); --side-active: rgba(255, 255, 255, .13); --side-line: rgba(255, 255, 255, .08);
+  /* radius */
+  --r-sm: 8px; --r-md: 12px; --r-lg: 16px; --r-xl: 20px; --r-pill: 999px; --r: var(--r-md);
+  /* shadow */
+  --shadow-sm: 0 1px 2px rgba(16, 19, 47, .05);
+  --shadow: 0 1px 2px rgba(16, 19, 47, .04), 0 4px 16px rgba(16, 19, 47, .05);
+  --shadow-lg: 0 12px 40px rgba(16, 19, 47, .18);
+  --scrim: rgba(8, 10, 40, .45);
+  /* spacing scale */
+  --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 20px; --sp-6: 24px; --sp-8: 32px;
+  /* type scale */
+  --fs-xs: 12px; --fs-sm: 13px; --fs-md: 14px; --fs-lg: 16px; --fs-xl: 18px; --fs-2xl: 24px; --fs-3xl: 28px;
+  --f-body: "IBM Plex Sans Arabic", system-ui, "Segoe UI", Tahoma, sans-serif; --f-num: var(--f-body);
+  --focus: 0 0 0 3px color-mix(in srgb, var(--brand) 35%, transparent);
+  --side-w: 256px; --side-rail: 72px; --top-h: 64px;
+  color-scheme: light;
+}
+/* dark: by the OS unless the user chose light, or chosen explicitly */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0a0d1e; --surface: #121632; --surface-2: #181d3d; --surface-3: #1f2549; --line: #252b52; --line-strong: #343b6a;
+    --ink: #e9ebff; --ink-2: #b3b8dc; --ink-3: #8c92bd;
+    --brand: #8d96ff; --brand-deep: #6c76ff; --brand-hover: #a2a9ff; --brand-ink: #0a0d1e; --brand-soft: #1f2558; --brand-line: #3a4290;
+    --accent: #ff6d74; --accent-soft: #3c171b;
+    --ok: #5fd39a; --ok-soft: #10301f; --warn: #f2b552; --warn-soft: #362811; --crit: #ff7b74; --crit-soft: #3b1618; --info: #8fb4ff; --info-soft: #172a52;
+    --s1: #6d78ff; --s2: #2cb8c9; --s3: #e9a23a; --s4: #e06aa3; --s5: #9b80f0; --s6: #5fc27e;
+    --hero-a: #0c1170; --hero-b: #222aa8; --hero-c: #5133b5;
+    --side-bg: #080b26; --side-bg-2: #05071a;
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, .3); --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 4px 16px rgba(0, 0, 0, .25); --shadow-lg: 0 12px 40px rgba(0, 0, 0, .5);
+    --scrim: rgba(0, 0, 0, .6);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0a0d1e; --surface: #121632; --surface-2: #181d3d; --surface-3: #1f2549; --line: #252b52; --line-strong: #343b6a;
+  --ink: #e9ebff; --ink-2: #b3b8dc; --ink-3: #8c92bd;
+  --brand: #8d96ff; --brand-deep: #6c76ff; --brand-hover: #a2a9ff; --brand-ink: #0a0d1e; --brand-soft: #1f2558; --brand-line: #3a4290;
+  --accent: #ff6d74; --accent-soft: #3c171b;
+  --ok: #5fd39a; --ok-soft: #10301f; --warn: #f2b552; --warn-soft: #362811; --crit: #ff7b74; --crit-soft: #3b1618; --info: #8fb4ff; --info-soft: #172a52;
+  --s1: #6d78ff; --s2: #2cb8c9; --s3: #e9a23a; --s4: #e06aa3; --s5: #9b80f0; --s6: #5fc27e;
+  --hero-a: #0c1170; --hero-b: #222aa8; --hero-c: #5133b5;
+  --side-bg: #080b26; --side-bg-2: #05071a;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, .3); --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 4px 16px rgba(0, 0, 0, .25); --shadow-lg: 0 12px 40px rgba(0, 0, 0, .5);
+  --scrim: rgba(0, 0, 0, .6);
+  color-scheme: dark;
+}
+
+/* base */
+* { box-sizing: border-box }
+html, body, #root { height: 100% }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: var(--fs-md); line-height: 1.6; direction: rtl; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility }
+button, input, select, textarea { font: inherit; color: inherit }
+h1, h2, h3, h4 { margin: 0; line-height: 1.35; font-weight: 700 }
+h1 { font-size: var(--fs-2xl) } h2 { font-size: var(--fs-xl) } h3 { font-size: var(--fs-lg) } h4 { font-size: var(--fs-md) }
+a { color: var(--brand) }
+svg.lucide { flex: none }
+.num { font-family: var(--f-num); font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate }
+.sub { color: var(--ink-3); font-size: var(--fs-sm) }
+.sr, .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap }
+.row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap }
+.spread { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap }
+input, select, textarea { border: 1px solid var(--line-strong); background: var(--surface); border-radius: var(--r-sm); padding: 8px 11px; width: 100%; min-height: 38px; transition: border-color .15s, box-shadow .15s }
+textarea { min-height: 72px }
+input[type="checkbox"], input[type="radio"] { width: auto; min-height: 0; accent-color: var(--brand) }
+input:hover, select:hover, textarea:hover { border-color: var(--ink-3) }
+input:focus-visible, select:focus-visible, textarea:focus-visible { outline: none; border-color: var(--brand); box-shadow: var(--focus) }
+.btn:focus-visible, a:focus-visible, button:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px }
+::placeholder { color: var(--ink-3) }
+kbd { font-family: var(--f-num); font-size: 11px; padding: 1px 6px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink-3); direction: ltr; unicode-bidi: isolate }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important } }

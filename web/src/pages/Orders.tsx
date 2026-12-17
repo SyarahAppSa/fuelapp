@@ -4,8 +4,10 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { api, can, fmt, post } from '../api'
 import { useMe } from '../App'
-import { Field, Panel, formData, useAction, useCustomers } from '../ui'
-import { dateOnly, fromLocalInput, orderChip, orderStatuses, priorityLabels, sar, toLocalInput, typeLabels, type OrderRow, type OrderType } from '../orders'
+import { Field, formData, useAction, useCustomers } from '../ui'
+import { dateOnly, fromLocalInput, orderStatuses, priorityLabels, sar, toLocalInput, typeLabels, type OrderRow, type OrderType } from '../orders'
+import { ClipboardList, ListFilter, Plus, Search, X } from 'lucide-react'
+import { Button, Card, DataTable, PageHeader, Progress, SearchInput, StatusChip, type Column } from '../ds'
 
 export default function Orders() {
   const { data: me } = useMe()
@@ -32,42 +34,44 @@ export default function Orders() {
     setPage(1)
   }
 
+  const cols: Column<OrderRow>[] = [
+    { key: 'no', header: 'رقم الطلب', sm: 'lead', render: o => <span className="num"><b>{o.no}</b>{o.customerRef && <div className="sub">{o.customerRef}</div>}</span> },
+    { key: 'cust', header: 'العميل / الموقع', render: o => <>{o.customerName}<div className="sub">{o.site}</div></> },
+    { key: 'type', header: 'النوع والأولوية', render: o => <div className="ord-type"><span>{o.typeLabel}</span>{o.priority === 'Urgent' ? <span className="chip tone-crit">{o.priorityLabel}</span> : <span className="sub">{o.priorityLabel}</span>}</div> },
+    { key: 'qty', header: 'الكمية (لتر)', smLabel: 'المسلّم / المطلوب', render: o => (
+      <div className="ord-qty">
+        <div className="num"><b>{fmt(o.totals.delivered)}</b> <span className="sub">/ {fmt(o.qtyRequested)}</span></div>
+        <Progress total={Math.max(o.qtyRequested, o.totals.loaded, o.totals.delivered)} label={`المسلّم ${fmt(o.totals.delivered)} من ${fmt(o.qtyRequested)}`}
+          parts={[{ value: o.totals.delivered, color: 'var(--ok)', label: 'المسلّم' }, { value: Math.max(0, o.totals.loaded - o.totals.delivered), color: 'var(--info)', label: 'محمّل في الطريق' }]} />
+        <div className="sub">المتبقي <span className="num">{fmt(o.totals.remaining)}</span></div>
+      </div>) },
+    { key: 'trips', header: 'الرحلات', num: true, render: o => o.totals.trips },
+    { key: 'due', header: 'موعد التسليم', render: o => <span className="num">{dateOnly(o.requestedTo)}{o.totals.late && <div><span className="chip tone-crit">متأخر</span></div>}</span> },
+    ...(money ? [{ key: 'money', header: 'الأجرة / السعر', num: true, sm: 'hide' as const, render: (o: OrderRow) => <>{sar(o.money?.transportRatePerLiter)}{o.money?.fuelPricePerLiter != null && <div className="sub">وقود {sar(o.money.fuelPricePerLiter)}</div>}</> }] : []),
+    { key: 'st', header: 'الحالة', render: o => <StatusChip kind="order" value={o.status} label={o.statusLabel} /> },
+  ]
+  const activeFilters = Object.entries(filters).filter(([, v]) => v).length
+
   return (
     <>
-      <div className="spread"><h1>طلبات العملاء</h1>
-        {can(me, 'Ops', 'Edit') && <button className="btn pri" onClick={() => setCreating(!creating)}>{creating ? 'إغلاق' : 'طلب عميل جديد'}</button>}</div>
-      {creating && <OrderForm prefill={prefill} onDone={(id) => { setCreating(false); nav(`/orders/${id}`) }} />}
-      <form className="filter" onSubmit={search}>
-        <div className="fg">
-          <Field label="بحث: رقم الطلب، العميل، رقم أمر الشراء"><input name="q" maxLength={60} defaultValue={params.get('q') ?? ''} /></Field>
-          <Field label="الحالة"><select name="status"><option value="">الكل</option>{orderStatuses.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
-          <Field label="النوع"><select name="type"><option value="">الكل</option>{Object.entries(typeLabels).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
-          <Field label="الأولوية"><select name="priority"><option value="">الكل</option>{Object.entries(priorityLabels).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
-          <Field label="من تاريخ"><input name="from" type="date" /></Field>
-          <Field label="إلى تاريخ"><input name="to" type="date" /></Field>
-          <label className="fl" style={{ flexDirection: 'row', gap: 8, alignItems: 'center', marginTop: 18 }}><input type="checkbox" name="late" style={{ width: 'auto' }} /> المتأخرة فقط</label>
-        </div>
-        <div className="actions"><button className="btn pri">بحث</button></div>
+      <PageHeader title="طلبات العملاء" icon={ClipboardList} subtitle="كل طلب هو مركز عملياته: الشاحنات والكميات والمستندات والمطابقة."
+        actions={can(me, 'Ops', 'Edit') && <Button variant={creating ? 'secondary' : 'primary'} icon={creating ? X : Plus} onClick={() => setCreating(!creating)}>{creating ? 'إغلاق النموذج' : 'طلب عميل جديد'}</Button>} />
+      {creating && <Card title="طلب عميل جديد" icon={Plus} className="ord-new"><OrderForm prefill={prefill} onDone={(id) => { setCreating(false); nav(`/orders/${id}`) }} /></Card>}
+      <form className="ord-filter" onSubmit={search} role="search">
+        <label className="ord-q"><span className="sr">بحث: رقم الطلب، العميل، رقم أمر الشراء</span><SearchInput name="q" maxLength={60} defaultValue={params.get('q') ?? ''} placeholder="ابحث برقم الطلب أو العميل أو أمر الشراء" /></label>
+        <Field label="الحالة"><select name="status"><option value="">الكل</option>{orderStatuses.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
+        <Field label="النوع"><select name="type"><option value="">الكل</option>{Object.entries(typeLabels).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
+        <Field label="الأولوية"><select name="priority"><option value="">الكل</option>{Object.entries(priorityLabels).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
+        <Field label="من تاريخ"><input name="from" type="date" /></Field>
+        <Field label="إلى تاريخ"><input name="to" type="date" /></Field>
+        <div className="ord-go"><label className="fl inline ord-late"><input type="checkbox" name="late" /> المتأخرة فقط</label>
+          <Button type="submit" variant="primary" icon={Search}>بحث</Button></div>
       </form>
-      <Panel title={`الطلبات (${list.data?.total ?? 0})`}>
-        <div className="tblw"><table>
-          <thead><tr><th>رقم الطلب</th><th>العميل / الموقع</th><th>النوع</th><th>الأولوية</th><th>المطلوب</th><th>المسلّم</th><th>المتبقي</th><th>الرحلات</th><th>موعد التسليم</th>{money && <th>الأجرة / السعر</th>}<th>الحالة</th></tr></thead>
-          <tbody>{list.data?.items.map(o => (
-            <tr key={o.id} className={`click ${o.totals.late ? 'flag' : ''}`} onClick={() => nav(`/orders/${o.id}`)}>
-              <td className="num"><b>{o.no}</b>{o.customerRef && <div className="sub">{o.customerRef}</div>}</td>
-              <td>{o.customerName}<div className="sub">{o.site}</div></td>
-              <td>{o.typeLabel}</td>
-              <td><span className={`chip ${o.priority === 'Urgent' ? 'st-UnderReview' : 'st-WaitingLoad'}`}>{o.priorityLabel}</span></td>
-              <td className="num">{fmt(o.qtyRequested)}</td><td className="num">{fmt(o.totals.delivered)}</td><td className="num">{fmt(o.totals.remaining)}</td>
-              <td className="num">{o.totals.trips}</td>
-              <td className="num">{dateOnly(o.requestedTo)}{o.totals.late && <div className="diff">متأخر</div>}</td>
-              {money && <td className="num">{sar(o.money?.transportRatePerLiter)}{o.money?.fuelPricePerLiter != null && <div className="sub">وقود {sar(o.money.fuelPricePerLiter)}</div>}</td>}
-              <td><span className={`chip ${orderChip[o.status]}`}>{o.statusLabel}</span></td>
-            </tr>))}</tbody>
-        </table></div>
-        {list.data?.items.length === 0 && <div className="sub" style={{ padding: 16 }}>لا توجد طلبات مطابقة.</div>}
+      <Card flush title="الطلبات" icon={ListFilter} actions={<span className="sub">{activeFilters > 0 ? `مصفّاة (${activeFilters}) · ` : ''}<b className="num">{list.data?.total ?? 0}</b> طلب</span>}>
+        <DataTable columns={cols} rows={list.data?.items} rowKey={o => o.id} loading={list.isLoading} error={list.error}
+          onRowClick={o => nav(`/orders/${o.id}`)} rowClass={o => o.totals.late ? 'flag' : undefined} empty="لا توجد طلبات مطابقة." />
         {pages > 1 && <div className="pager">{Array.from({ length: pages }, (_, i) => i + 1).map(p => <button key={p} className={p === page ? 'on' : ''} onClick={() => setPage(p)}>{p}</button>)}</div>}
-      </Panel>
+      </Card>
     </>
   )
 }
@@ -89,7 +93,7 @@ export function OrderForm({ order, prefill, onDone }: { order?: OrderRow; prefil
     }, order ? 'حُفظ التعديل.' : 'أُنشئ الطلب.')
   }
   return (
-    <form className="filter" onSubmit={submit}>
+    <form className={order ? 'filter' : 'ord-form'} onSubmit={submit}>
       {act.banner}
       <div className="fg">
         <Field label="العميل (موقع التسليم) *"><select name="customerId" required defaultValue={order?.customerId ?? prefill?.customerId ?? ''} key={customers.data ? 'loaded' : 'loading'}><option value="">اختر</option>{customers.data?.map(c => <option key={c.id} value={c.id}>{c.name} — {c.site}</option>)}</select></Field>

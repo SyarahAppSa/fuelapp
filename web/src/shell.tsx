@@ -1,0 +1,168 @@
+// App shell: the grouped side menu (dark navy, icons, badges, icon rail on desktop, drawer ≤900px) and the sticky top bar
+// (page context, unified search, notifications, theme, user menu). Who sees which link is decided in App.tsx (`navLinks`).
+import { useEffect, useRef, useState } from 'react'
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Bell as BellIcon, ChevronDown, LogOut, Menu, Moon, PanelRightClose, PanelRightOpen, Search, ShieldCheck, Sun, Monitor, type LucideIcon } from 'lucide-react'
+import { api, ksa, logout, post, type Me } from './api'
+import { Avatar, useTheme, type ThemeChoice } from './ds'
+
+export interface NavItem { to: string; label: string; icon: LucideIcon; group: string; show: boolean; badge?: 'disruptions' | 'inbox' }
+export const NAV_GROUPS = ['يومي', 'التشغيل', 'التوثيق والمطابقة', 'الأسطول', 'المخزون والعهد', 'الموارد', 'التقارير', 'الإدارة'] as const
+/** links whose sub-pages keep them active (/orders/123 keeps «طلبات العملاء» lit) */
+const PREFIX = ['/custody', '/orders', '/documents', '/fill-reports', '/loading-docs', '/sites']
+
+const ROLE_LABEL: Record<string, string> = { Admin: 'مدير النظام', OpsSupervisor: 'مشرف تشغيل', Driver: 'سائق', Storekeeper: 'أمين مستودع', Viewer: 'اطلاع' }
+export const roleLabel = (r?: string) => (r ? ROLE_LABEL[r] ?? r : '')
+
+const store = {
+  get<T>(k: string, d: T): T { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) as T : d } catch { return d } },
+  set(k: string, v: unknown) { try { localStorage.setItem(k, JSON.stringify(v)) } catch { /* private mode */ } },
+}
+
+/** Open disruptions not accepted yet, refreshed every two minutes. */
+function DisruptionBadge() {
+  const { data } = useQuery({ queryKey: ['disruptions', 'count'], queryFn: () => api<{ open: number; critical: number }>('/api/disruptions/count'), refetchInterval: 120_000 })
+  if (!data?.open) return null
+  return <span className="nav-badge" aria-label={`${data.open} متعثرة، ${data.critical} حرجة`}>{data.open}</span>
+}
+/** Items waiting for my action on «لوحة عملي» (same query as the board). */
+function InboxBadge() {
+  const { data } = useQuery({ queryKey: ['work', 'inbox'], queryFn: () => api<{ act: number; overdue: number }>('/api/work/inbox'), refetchInterval: 60_000, retry: false })
+  if (!data?.act) return null
+  return <span className={`nav-badge${data.overdue ? '' : ' soft'}`} aria-label={`${data.act} بانتظار إجرائك`}>{data.act}</span>
+}
+
+export function Sidebar({ links, open, onNavigate, rail, setRail }: { links: NavItem[]; open: boolean; onNavigate: () => void; rail: boolean; setRail: (v: boolean) => void }) {
+  const { pathname } = useLocation()
+  const [closed, setClosed] = useState<string[]>(() => store.get('fuelup:nav-closed', []))
+  const toggle = (g: string) => { const n = closed.includes(g) ? closed.filter(x => x !== g) : [...closed, g]; setClosed(n); store.set('fuelup:nav-closed', n) }
+  const isActive = (to: string) => to === '/' ? pathname === '/' : PREFIX.includes(to) ? pathname === to || pathname.startsWith(to + '/') : pathname === to
+  const groups = NAV_GROUPS.map(g => ({ g, items: links.filter(l => l.group === g) })).filter(x => x.items.length > 0)
+  return (
+    <aside id="side-menu" className={`side${open ? ' open' : ''}`} aria-label="القائمة الرئيسية">
+      <div className="side-in">
+      <Link to="/" className="side-brand" onClick={onNavigate}><img src="/logo_mark.png" alt="" /><div><b>فيول آب</b><small>FULL APP</small></div></Link>
+      <nav onClick={e => { if ((e.target as HTMLElement).closest('a')) onNavigate() }}>
+        {groups.map(({ g, items }) => {
+          // a group holding the current page never hides it
+          const shut = closed.includes(g) && !items.some(i => isActive(i.to))
+          const id = `nav-g-${NAV_GROUPS.indexOf(g as typeof NAV_GROUPS[number])}`
+          return (
+            <div className="nav-g" key={g}>
+              <button type="button" className="nav-gh" aria-expanded={!shut} aria-controls={id} onClick={() => toggle(g)}>{g}<ChevronDown size={14} aria-hidden /></button>
+              <div className="nav-gl" id={id} hidden={shut}>
+                {items.map(l => (
+                  <NavLink key={l.to} to={l.to} end={!PREFIX.includes(l.to)} title={rail ? l.label : undefined}>
+                    <l.icon size={18} aria-hidden /><span className="nav-l">{l.label}</span>
+                    {l.badge === 'disruptions' && <DisruptionBadge />}{l.badge === 'inbox' && <InboxBadge />}
+                  </NavLink>))}
+              </div>
+            </div>)
+        })}
+      </nav>
+      <div className="side-foot">
+        <button type="button" className="rail-t" onClick={() => setRail(!rail)} aria-label={rail ? 'توسيع القائمة' : 'طي القائمة إلى أيقونات'} title={rail ? 'توسيع القائمة' : 'طي القائمة'}>
+          {rail ? <PanelRightOpen size={18} aria-hidden /> : <PanelRightClose size={18} aria-hidden />}<span className="nav-l">{rail ? 'توسيع القائمة' : 'طي القائمة'}</span>
+        </button>
+      </div>
+      </div>
+    </aside>
+  )
+}
+
+interface Note { id: string; text: string; ref?: string; at: string; readAt?: string }
+/** Closes a popover on outside click and Escape. */
+function usePopover() {
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const click = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false) }
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
+    addEventListener('mousedown', click); addEventListener('keydown', key)
+    return () => { removeEventListener('mousedown', click); removeEventListener('keydown', key) }
+  }, [open])
+  return { open, setOpen, ref }
+}
+
+/** Notifications of the signed-in user (document expiry alerts, fill reports to review…). A ref starting with "/" opens that record. */
+export function Bell() {
+  const { open, setOpen, ref } = usePopover()
+  const nav = useNavigate()
+  const qc = useQueryClient()
+  const { data } = useQuery({ queryKey: ['notifications'], queryFn: () => api<Note[]>('/api/notifications'), refetchInterval: 120_000 })
+  const unread = data?.filter(n => !n.readAt).length ?? 0
+  async function markRead() { await post('/api/notifications/read-all'); qc.invalidateQueries({ queryKey: ['notifications'] }) }
+  return (
+    <div className="bell-wrap" ref={ref}>
+      <button type="button" className="btn top-ic bell" aria-label={`الإشعارات (${unread} غير مقروء)`} aria-expanded={open} onClick={() => setOpen(!open)}>
+        <BellIcon size={19} aria-hidden />{unread > 0 && <span className="badge num">{unread > 99 ? '99+' : unread}</span>}
+      </button>
+      {open && (
+        <div className="pop bell-list" role="dialog" aria-label="الإشعارات">
+          <div className="pop-h"><b>الإشعارات</b>{unread > 0 && <button type="button" className="btn sm quiet" onClick={markRead}>تعليم الكل كمقروء</button>}</div>
+          {(data ?? []).length === 0 && <div className="ds-empty" style={{ padding: 24 }}><span className="ds-empty-ic"><BellIcon size={20} aria-hidden /></span>لا توجد إشعارات.</div>}
+          {data?.slice(0, 30).map(n => {
+            const link = n.ref?.startsWith('/') ? n.ref : null
+            return (
+              <button key={n.id} className={`bell-item ${n.readAt ? '' : 'unread'}`} disabled={!link} onClick={() => { if (link) { setOpen(false); nav(link) } }}>
+                <span>{n.text}</span><span className="sub num">{ksa(n.at)}</span>
+              </button>)
+          })}
+        </div>)}
+    </div>
+  )
+}
+
+const THEMES: { t: ThemeChoice; label: string; icon: LucideIcon }[] = [{ t: 'light', label: 'فاتح', icon: Sun }, { t: 'dark', label: 'داكن', icon: Moon }, { t: 'system', label: 'حسب الجهاز', icon: Monitor }]
+export function ThemeToggle() {
+  const [t, setT, shown] = useTheme()
+  const next = shown === 'dark' ? 'light' : 'dark'
+  const cur = THEMES.find(x => x.t === t)!
+  return <button type="button" className="btn top-ic theme-t" onClick={() => setT(next)} aria-label={`المظهر: ${cur.label} — التبديل إلى ${next === 'dark' ? 'الداكن' : 'الفاتح'}`} title="تبديل المظهر">
+    {shown === 'dark' ? <Sun size={19} aria-hidden /> : <Moon size={19} aria-hidden />}
+  </button>
+}
+
+export function UserMenu({ me }: { me?: Me }) {
+  const { open, setOpen, ref } = usePopover()
+  const nav = useNavigate()
+  const qc = useQueryClient()
+  const [t, setT] = useTheme()
+  return (
+    <div className="um-wrap" ref={ref}>
+      <button type="button" className="um-btn" aria-expanded={open} aria-haspopup="menu" aria-label={`حساب ${me?.displayName ?? ''}`} onClick={() => setOpen(!open)}>
+        <Avatar name={me?.displayName} size={34} />
+        <span className="um-n"><b>{me?.displayName ?? '…'}</b><small>{roleLabel(me?.role)}</small></span>
+        <ChevronDown size={15} aria-hidden className="sub" />
+      </button>
+      {open && (
+        <div className="pop um-list" role="menu">
+          <div className="um-head"><Avatar name={me?.displayName} size={38} /><div><b>{me?.displayName}</b><div className="sub">{roleLabel(me?.role)} · <span className="num">{me?.username}</span></div></div></div>
+          <Link role="menuitem" to="/security" onClick={() => setOpen(false)}><ShieldCheck size={17} aria-hidden /> الأمان وجلسات الدخول</Link>
+          <div className="seg" role="radiogroup" aria-label="المظهر" style={{ margin: '6px 10px', display: 'flex' }}>
+            {THEMES.map(x => <button key={x.t} type="button" role="radio" aria-checked={t === x.t} className={t === x.t ? 'on' : ''} onClick={() => setT(x.t)} style={{ flex: 1 }}>{x.label}</button>)}
+          </div>
+          <button type="button" role="menuitem" className="um-i um-out" onClick={async () => { await logout(); qc.clear(); nav('/login') }}><LogOut size={17} aria-hidden /> خروج</button>
+        </div>)}
+    </div>
+  )
+}
+
+export function Topbar({ context, menu, onMenu, me }: { context: { group?: string; label?: string }; menu: boolean; onMenu: () => void; me?: Me }) {
+  return (
+    <header className="topbar">
+      <button type="button" className="btn top-ic menu-btn" aria-controls="side-menu" aria-expanded={menu} aria-label="القائمة" onClick={onMenu}><Menu size={20} aria-hidden /></button>
+      <div className="top-ctx">{context.group && <small>{context.group}</small>}<b>{context.label ?? 'فيول آب'}</b></div>
+      <div className="end">
+        <button type="button" className="btn search-btn" onClick={() => dispatchEvent(new CustomEvent('fuelup:palette'))} aria-label="بحث موحّد (Ctrl+K)">
+          <Search size={17} aria-hidden /> <span className="search-l">ابحث عن طلب، رحلة، شاحنة، سائق…</span> <kbd>Ctrl K</kbd>
+        </button>
+        <Bell />
+        <ThemeToggle />
+        <UserMenu me={me} />
+      </div>
+    </header>
+  )
+}
