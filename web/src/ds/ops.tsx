@@ -44,7 +44,11 @@ export function TimeAxis({ points, zone, verdict, tone = 'ok', now = Date.now() 
   // labels alternate above / below when two points sit close together
   const sorted = [...ps].sort((a, b) => a.at - b.at)
   const side: Record<string, 'up' | 'down'> = {}
-  sorted.forEach((p, i) => { side[p.key] = i > 0 && pos(p.at) - pos(sorted[i - 1].at) < 18 && side[sorted[i - 1].key] === 'down' ? 'up' : 'down' })
+  let lastDown = -1e9, lastUp = -1e9
+  for (const p of sorted) {
+    const x = pos(p.at)
+    if (x - lastDown >= 24 || x - lastUp < 24 && lastUp > lastDown) { side[p.key] = 'down'; lastDown = x } else { side[p.key] = 'up'; lastUp = x }
+  }
   return (
     <div className={`ds-axis t-${tone}`}>
       <div className="ds-axis-t">
@@ -58,6 +62,7 @@ export function TimeAxis({ points, zone, verdict, tone = 'ok', now = Date.now() 
           </span>
         })}
       </div>
+      <ul className="ds-axis-lg" aria-hidden>{sorted.map(p => <li key={p.key} className={`t-${p.tone ?? 'muted'}${p.solid ? ' solid' : ''}`}><i /><b>{p.label}</b>{p.sub && <small className="num">{p.sub}</small>}</li>)}</ul>
       {verdict && <div className="ds-axis-v">{verdict}</div>}
     </div>
   )
