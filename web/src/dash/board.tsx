@@ -155,7 +155,7 @@ export function Trend({ points, by, link }: { points: SeriesPoint[]; by: 'day' |
             labelFormatter={(k: string) => by === 'day' ? k : monthName(k)}
             formatter={(v: number, name: string) => [`${fmt(v)} لتر`, name === 'loaded' ? 'المحمّل' : 'المسلّم']} />
           <Area dataKey="loaded" name="loaded" type="monotone" stroke="var(--dv-a)" strokeWidth={2} fill="url(#dv-area)" activeDot={{ r: 4, strokeWidth: 2, stroke: 'var(--dv-card-solid)' }} isAnimationActive={false} />
-          <Area dataKey="delivered" name="delivered" type="monotone" stroke="var(--dv-b)" strokeWidth={2} fill="none" activeDot={{ r: 4, strokeWidth: 2, stroke: 'var(--dv-card-solid)' }} isAnimationActive={false} />
+          <Area dataKey="delivered" name="delivered" type="monotone" stroke="var(--dv-b)" strokeWidth={2} strokeDasharray="5 3" fill="none" activeDot={{ r: 4, strokeWidth: 2, stroke: 'var(--dv-card-solid)' }} isAnimationActive={false} />
         </AreaChart>
       </ResponsiveContainer>
       {!any && <div className="dv-trend-empty">لا عمليات تحميل في هذه الفترة</div>}

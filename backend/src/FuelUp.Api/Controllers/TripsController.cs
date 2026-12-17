@@ -301,7 +301,7 @@ public class DashboardController(FuelUpDb db, ActorAccessor actor, TripService s
             month = $"{m.Year}-{m.Month:00}",
             liters = all.Where(t => t.Loading != null && (stationId == null || t.StationId == stationId) && Ksa.Day(t.Loading.At).Year == m.Year && Ksa.Day(t.Loading.At).Month == m.Month).Sum(t => t.Loading!.Qty),
         }).Reverse();
-        var series = DashboardBoard.Series(recon, f, e);
+        var series = DashboardBoard.Series(recon, f, e > today ? today : e);   // no flat line for days still to come
         var finished = recon.Where(x => x.c.Delivered is not null).ToList();
         var net = recon.Sum(x => x.c.Difference ?? 0);
         return Ok(new
