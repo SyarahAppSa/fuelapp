@@ -69,11 +69,11 @@ ok(rowText.includes(order.no) && rowText.includes(tA.tripNo) && rowText.includes
   'row: order no., trip no., driver, loading document no., loaded qty, «بانتظار صورة قبل التفريغ» with the photos still required');
 
 await page.click(`tr[data-id="${rA.id}"]`);   // opens the quick preview drawer
-await page.click('.drawer a:has-text("فتح سجل التوثيق")');
+await page.click('.ds-drawer a:has-text("فتح سجل التوثيق")');
 await page.waitForSelector('.ld-photos figure.ld-photo');
 await page.waitForFunction(() => document.querySelectorAll('.ld-photos figure.ld-photo .frp-img img').length === 3);
 const boxes = await Promise.all(['tank-pre-fill', 'tank-post-fill'].map(k => page.locator(`figure[data-kind="${k}"] .frp-img`).boundingBox()));
-ok(Math.abs(boxes[0].y - boxes[1].y) < 2 && Math.abs(boxes[0].x - boxes[1].x) > 200, 'before and after filling side by side (and the loading document next to them)');
+ok(Math.abs(boxes[0].y - boxes[1].y) < 2 && Math.abs(boxes[0].x - boxes[1].x) >= boxes[0].width, 'before and after filling side by side (and the loading document next to them)');
 const post = await page.locator('figure[data-kind="tank-post-fill"]').innerText();
 ok(/وصلت بعد 40 دقيقة/.test(post) && post.includes('26.64100, 50.16100') && post.includes('وقت الالتقاط (السعودية)'), 'post-fill card: KSA capture time, coordinates and «وصلت بعد 40 دقيقة»');
 await page.screenshot({ path: join(out, 'ld-record.png'), fullPage: true });
