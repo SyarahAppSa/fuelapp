@@ -117,7 +117,7 @@ th.n, td.n { text-align: end } td.num { text-align: end }
 td .sub { font-size: var(--fs-xs) }
 tr.click { cursor: pointer } tr.click:hover td { background: var(--surface-2) } tr.flag td { background: var(--crit-soft) }
 tr.picked td { background: var(--brand-soft) !important }
-.ds-table td.wrap { white-space: normal; min-width: 180px }
+.ds-table td.wrap { white-space: normal; min-width: 150px }
 .ds-table-state { padding: 28px 16px; text-align: center; color: var(--ink-3) }
 .ds-table .ds-row-flag td:first-child { box-shadow: inset -3px 0 0 var(--crit) }
 @media (max-width: 640px) {

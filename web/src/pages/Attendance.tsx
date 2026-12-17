@@ -130,7 +130,7 @@ export default function Attendance() {
             <StatTile compact icon={LogIn} tone="info" label="حاضرون الآن" value={t.summary.reduce((a, s) => a + s.open - s.forgotten, 0)} scope="now" />
             <StatTile compact icon={TriangleExclamationPoint} tone={t.summary.some(s => s.forgotten) ? 'crit' : ''} label="انصراف منسي" value={t.summary.reduce((a, s) => a + s.forgotten, 0)} scope="period" />
           </StatStrip>}
-          <div className="ds-grid-2">
+          <div className="ds-grid-2 adm-wide">
             <Card flush title="إجمالي الموظفين في الفترة" icon={UsersRound}>
               <DataTable columns={sumCols} rows={t?.summary} rowKey={s => s.userId} loading={team.isLoading} error={team.error} empty="لا يوجد حضور في الفترة." />
             </Card>

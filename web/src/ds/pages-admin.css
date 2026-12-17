@@ -10,7 +10,12 @@
 .adm-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 360px); gap: var(--sp-4); align-items: start }
 .adm-split.solo { grid-template-columns: minmax(0, 1fr) }
 .adm-side { position: sticky; top: calc(var(--top-h) + 12px) }
-@media (max-width: 1100px) { .adm-split { grid-template-columns: minmax(0, 1fr) } .adm-side { position: static; order: -1 } }
+/* a list beside a form or a second table: below 1500px the two stack, so the list keeps the full width and no column is cut off */
+@media (max-width: 1500px) {
+  .adm-split, .ds-grid-2.adm-wide, .ds-grid-main.adm-wide { grid-template-columns: minmax(0, 1fr) }
+  .adm-side { position: static; order: -1 }
+  .adm-side .adm-grid.one { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)) }
+}
 .adm-narrow { max-width: 860px }
 .adm-toolbar { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 10px 14px }
 .adm-toolbar > .fl { min-width: 220px }

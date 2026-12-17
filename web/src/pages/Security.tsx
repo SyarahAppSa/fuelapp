@@ -91,7 +91,7 @@ export default function Security() {
         <StatTile icon={LaptopMinimal} label="الأجهزة المتصلة" value={sessions.data?.length ?? '—'} sub={`كلمة المرور منذ ${s ? ksa(s.passwordChangedAt).split(',')[0] : '—'}`} />
       </StatStrip>
 
-      <div className="ds-grid-main adm-gap">
+      <div className="ds-grid-main adm-gap adm-wide">
         <Card flush title="أجهزتي المتصلة" icon={LaptopMinimal}
           actions={(sessions.data?.length ?? 0) > 1 && <Button size="sm" variant="ghost" icon={LogOut} onClick={() => setAsk({ title: 'إنهاء كل الجلسات الأخرى؟', text: 'تُسجَّل الأجهزة الأخرى خروجًا فورًا ويبقى هذا الجهاز متصلًا.', path: '/api/me/sessions/revoke-others', okText: 'أُنهيت كل الجلسات الأخرى.', label: 'إنهاء الجلسات' })}>إنهاء كل الجلسات الأخرى</Button>}>
           <DataTable columns={sessionCols} rows={sessions.data} rowKey={x => x.id} loading={sessions.isLoading} error={sessions.error} empty="لا توجد جلسات." />
