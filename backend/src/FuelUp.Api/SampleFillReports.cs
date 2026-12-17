@@ -107,7 +107,7 @@ public static class SampleFillReports
         log.LogWarning("Sample fill reports loaded: {Count}", made);
     }
 
-    private static async Task AddReport(FuelUpDb db, FileStore store, Random rnd, Guid tripId, Guid driverUser, Guid reviewer, FillReportStatus status, bool partial, int stages, bool shortMeter = false)
+    internal static async Task AddReport(FuelUpDb db, FileStore store, Random rnd, Guid tripId, Guid driverUser, Guid reviewer, FillReportStatus status, bool partial, int stages, bool shortMeter = false)
     {
         var t = await db.Trips.Include(x => x.Loading).Include(x => x.Deliveries).FirstAsync(x => x.Id == tripId);
         var s = t.Snapshot!;
@@ -185,7 +185,7 @@ public static class SampleFillReports
         await db.SaveChangesAsync();
     }
 
-    private static byte[] Resource(string name)
+    internal static byte[] Resource(string name)
     {
         using var s = typeof(SampleFillReports).Assembly.GetManifestResourceStream($"FuelUp.Api.SampleMedia.{name}") ?? throw new InvalidOperationException(name);
         using var ms = new MemoryStream(); s.CopyTo(ms); return ms.ToArray();
@@ -197,7 +197,8 @@ public static class MeterPicture
 {
     private const int W = 960, H = 720;
 
-    public static byte[] Png(decimal value, bool unclear = false)
+    /// <param name="paper">Draws a paper document (loading or receipt voucher) showing the quantity, instead of a meter.</param>
+    public static byte[] Png(decimal value, bool unclear = false, bool paper = false)
     {
         var px = new byte[W * H * 3];
         void Rect(int x0, int y0, int x1, int y1, (byte R, byte G, byte B) c)
@@ -206,9 +207,20 @@ public static class MeterPicture
                 for (var x = Math.Max(0, x0); x < Math.Min(W, x1); x++) { var i = (y * W + x) * 3; px[i] = c.R; px[i + 1] = c.G; px[i + 2] = c.B; }
         }
         for (var y = 0; y < H; y++) Rect(0, y, W, y + 1, ((byte)(70 + y / 12), (byte)(78 + y / 14), (byte)(90 + y / 16)));   // background
-        Rect(120, 110, 840, 610, (60, 64, 72)); Rect(132, 122, 828, 598, (196, 199, 205));                                   // meter body
-        Rect(170, 220, 790, 420, (32, 36, 30)); Rect(180, 230, 780, 410, (150, 182, 120));                                  // display
-        Rect(200, 470, 380, 520, (40, 44, 52)); Rect(580, 470, 760, 520, (180, 30, 36));                                    // buttons
+        if (paper)
+        {
+            Rect(110, 40, 850, 690, (250, 250, 246)); Rect(150, 80, 520, 110, (40, 60, 120));                                 // sheet and letterhead
+            for (var y = 140; y < 220; y += 22) Rect(150, y, 810, y + 6, (190, 190, 190));                                   // printed lines
+            Rect(170, 230, 790, 420, (250, 250, 246));
+            for (var y = 450; y < 600; y += 22) Rect(150, y, 810, y + 6, (190, 190, 190));
+            Rect(600, 610, 800, 660, (40, 90, 160));                                                                         // stamp
+        }
+        else
+        {
+            Rect(120, 110, 840, 610, (60, 64, 72)); Rect(132, 122, 828, 598, (196, 199, 205));                               // meter body
+            Rect(170, 220, 790, 420, (32, 36, 30)); Rect(180, 230, 780, 410, (150, 182, 120));                              // display
+            Rect(200, 470, 380, 520, (40, 44, 52)); Rect(580, 470, 760, 520, (180, 30, 36));                                // buttons
+        }
         var digits = ((long)Math.Round(value)).ToString().PadLeft(8, '0');
         var on = unclear ? ((byte)110, (byte)130, (byte)95) : ((byte)20, (byte)28, (byte)18);
         string[] seg = ["1110111", "0010010", "1011101", "1011011", "0111010", "1101011", "1101111", "1010010", "1111111", "1111011"]; // a,b,c,d,e,f,g (top, upper-left, upper-right, middle, lower-left, lower-right, bottom)

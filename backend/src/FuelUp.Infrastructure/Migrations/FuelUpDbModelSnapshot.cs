@@ -269,14 +269,42 @@ namespace FuelUp.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)")
+                        .HasColumnName("currency");
+
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean")
                         .HasColumnName("is_active");
+
+                    b.Property<string>("Locale")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("locale");
 
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("name");
+
+                    b.Property<string>("TimeZone")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("time_zone");
+
+                    b.Property<decimal>("VatRate")
+                        .HasColumnType("numeric(6,4)")
+                        .HasColumnName("vat_rate");
+
+                    b.Property<string>("VolumeUnit")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("volume_unit");
 
                     b.HasKey("Id")
                         .HasName("pk_companies");
@@ -589,6 +617,10 @@ namespace FuelUp.Infrastructure.Migrations
                     b.Property<string>("StatusReason")
                         .HasColumnType("text")
                         .HasColumnName("status_reason");
+
+                    b.Property<Guid?>("TankId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tank_id");
 
                     b.Property<decimal?>("TransportRatePerLiter")
                         .HasColumnType("numeric(14,2)")
@@ -1269,6 +1301,178 @@ namespace FuelUp.Infrastructure.Migrations
                         {
                             t.HasCheckConstraint("ck_holder_balances_qty", "qty >= 0");
                         });
+                });
+
+            modelBuilder.Entity("FuelUp.Domain.Invoice", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("currency");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_id");
+
+                    b.Property<string>("CustomerName")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("customer_name");
+
+                    b.Property<DateTimeOffset?>("IssuedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("issued_at");
+
+                    b.Property<Guid?>("IssuedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("issued_by");
+
+                    b.Property<string>("No")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("no");
+
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("order_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("status");
+
+                    b.Property<decimal>("Subtotal")
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("subtotal");
+
+                    b.Property<decimal>("Total")
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("total");
+
+                    b.Property<decimal>("Vat")
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("vat");
+
+                    b.Property<decimal>("VatRate")
+                        .HasColumnType("numeric(6,4)")
+                        .HasColumnName("vat_rate");
+
+                    b.HasKey("Id")
+                        .HasName("pk_invoices");
+
+                    b.HasIndex("OrderId")
+                        .HasDatabaseName("ix_invoices_order_id");
+
+                    b.HasIndex("CompanyId", "No")
+                        .IsUnique()
+                        .HasDatabaseName("ix_invoices_company_id_no");
+
+                    b.ToTable("invoices", (string)null);
+                });
+
+            modelBuilder.Entity("FuelUp.Domain.InvoiceCounter", b =>
+                {
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_id");
+
+                    b.Property<string>("Period")
+                        .HasMaxLength(4)
+                        .HasColumnType("character varying(4)")
+                        .HasColumnName("period");
+
+                    b.Property<int>("Last")
+                        .HasColumnType("integer")
+                        .HasColumnName("last");
+
+                    b.HasKey("CompanyId", "Period")
+                        .HasName("pk_invoice_counters");
+
+                    b.ToTable("invoice_counters", (string)null);
+                });
+
+            modelBuilder.Entity("FuelUp.Domain.InvoiceLine", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("Amount")
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("amount");
+
+                    b.Property<Guid?>("ChargeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("charge_id");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_id");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("description");
+
+                    b.Property<Guid>("InvoiceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("invoice_id");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("kind");
+
+                    b.Property<int>("LineNo")
+                        .HasColumnType("integer")
+                        .HasColumnName("line_no");
+
+                    b.Property<decimal>("Qty")
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("qty");
+
+                    b.Property<Guid>("TripId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("trip_id");
+
+                    b.Property<decimal>("UnitPrice")
+                        .HasColumnType("numeric(14,4)")
+                        .HasColumnName("unit_price");
+
+                    b.HasKey("Id")
+                        .HasName("pk_invoice_lines");
+
+                    b.HasIndex("ChargeId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_invoice_lines_charge")
+                        .HasFilter("charge_id IS NOT NULL");
+
+                    b.HasIndex("TripId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_invoice_lines_trip")
+                        .HasFilter("kind = 'Trip'");
+
+                    b.HasIndex("InvoiceId", "LineNo")
+                        .IsUnique()
+                        .HasDatabaseName("ix_invoice_lines_invoice_id_line_no");
+
+                    b.ToTable("invoice_lines", (string)null);
                 });
 
             modelBuilder.Entity("FuelUp.Domain.Meter", b =>
@@ -2137,6 +2341,84 @@ namespace FuelUp.Infrastructure.Migrations
                     b.ToTable("settings", (string)null);
                 });
 
+            modelBuilder.Entity("FuelUp.Domain.SiteTank", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("Balance")
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("balance");
+
+                    b.Property<decimal>("Capacity")
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("capacity");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_id");
+
+                    b.Property<decimal>("DailyUsage")
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("daily_usage");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<long>("LastSeq")
+                        .HasColumnType("bigint")
+                        .HasColumnName("last_seq");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("name");
+
+                    b.Property<string>("Product")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("product");
+
+                    b.Property<decimal>("SafetyLevel")
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("safety_level");
+
+                    b.Property<DateTimeOffset?>("SensorAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sensor_at");
+
+                    b.Property<string>("SensorId")
+                        .HasColumnType("text")
+                        .HasColumnName("sensor_id");
+
+                    b.Property<decimal?>("SensorReading")
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("sensor_reading");
+
+                    b.HasKey("Id")
+                        .HasName("pk_site_tanks");
+
+                    b.HasIndex("CompanyId", "CustomerId", "Name")
+                        .IsUnique()
+                        .HasDatabaseName("ix_site_tanks_company_id_customer_id_name");
+
+                    b.ToTable("site_tanks", (string)null);
+                });
+
             modelBuilder.Entity("FuelUp.Domain.Station", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2262,6 +2544,98 @@ namespace FuelUp.Infrastructure.Migrations
                     b.ToTable("stock_counts", (string)null);
                 });
 
+            modelBuilder.Entity("FuelUp.Domain.TankMovement", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal?>("Actual")
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("actual");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("at");
+
+                    b.Property<decimal>("BalanceAfter")
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("balance_after");
+
+                    b.Property<decimal?>("BookBefore")
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("book_before");
+
+                    b.Property<Guid>("ByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("by_user_id");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_id");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Note")
+                        .HasColumnType("text")
+                        .HasColumnName("note");
+
+                    b.Property<Guid?>("OrderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("order_id");
+
+                    b.Property<Guid?>("OtherTankId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("other_tank_id");
+
+                    b.Property<decimal>("Qty")
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("qty");
+
+                    b.Property<DateTimeOffset>("RecordedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recorded_at");
+
+                    b.Property<string>("Ref")
+                        .HasColumnType("text")
+                        .HasColumnName("ref");
+
+                    b.Property<long>("Seq")
+                        .HasColumnType("bigint")
+                        .HasColumnName("seq");
+
+                    b.Property<Guid>("TankId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tank_id");
+
+                    b.Property<Guid?>("TripId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("trip_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_tank_movements");
+
+                    b.HasIndex("OrderId")
+                        .HasDatabaseName("ix_tank_movements_order_id");
+
+                    b.HasIndex("TripId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_tank_movements_trip_receipt")
+                        .HasFilter("kind = 'Receipt' AND trip_id IS NOT NULL");
+
+                    b.HasIndex("TankId", "At")
+                        .HasDatabaseName("ix_tank_movements_tank_id_at");
+
+                    b.HasIndex("TankId", "Seq")
+                        .IsUnique()
+                        .HasDatabaseName("ix_tank_movements_tank_id_seq");
+
+                    b.ToTable("tank_movements", (string)null);
+                });
+
             modelBuilder.Entity("FuelUp.Domain.Trip", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2372,6 +2746,10 @@ namespace FuelUp.Infrastructure.Migrations
                         .HasColumnType("text")
                         .HasColumnName("status");
 
+                    b.Property<Guid?>("TankId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tank_id");
+
                     b.Property<Guid?>("VehicleId")
                         .HasColumnType("uuid")
                         .HasColumnName("vehicle_id");
@@ -2385,6 +2763,9 @@ namespace FuelUp.Infrastructure.Migrations
                     b.HasIndex("OrderId")
                         .HasDatabaseName("ix_trips_order_id");
 
+                    b.HasIndex("TankId")
+                        .HasDatabaseName("ix_trips_tank_id");
+
                     b.HasIndex("CompanyId", "No")
                         .IsUnique()
                         .HasDatabaseName("ix_trips_company_id_no");
@@ -2393,6 +2774,75 @@ namespace FuelUp.Infrastructure.Migrations
                         .HasDatabaseName("ix_trips_company_id_status_created_at");
 
                     b.ToTable("trips", (string)null);
+                });
+
+            modelBuilder.Entity("FuelUp.Domain.TripCharge", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("Amount")
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("amount");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTimeOffset?>("DecidedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("decided_at");
+
+                    b.Property<Guid?>("DecidedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("decided_by");
+
+                    b.Property<string>("DecisionNote")
+                        .HasColumnType("text")
+                        .HasColumnName("decision_note");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Note")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("note");
+
+                    b.Property<Guid?>("OrderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("order_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("TripId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("trip_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_trip_charges");
+
+                    b.HasIndex("OrderId")
+                        .HasDatabaseName("ix_trip_charges_order_id");
+
+                    b.HasIndex("TripId")
+                        .HasDatabaseName("ix_trip_charges_trip_id");
+
+                    b.ToTable("trip_charges", (string)null);
                 });
 
             modelBuilder.Entity("FuelUp.Domain.TripCorrection", b =>
@@ -3294,6 +3744,16 @@ namespace FuelUp.Infrastructure.Migrations
                     b.ToTable("work_orders", (string)null);
                 });
 
+            modelBuilder.Entity("FuelUp.Domain.InvoiceLine", b =>
+                {
+                    b.HasOne("FuelUp.Domain.Invoice", null)
+                        .WithMany("Lines")
+                        .HasForeignKey("InvoiceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_invoice_lines_invoices_invoice_id");
+                });
+
             modelBuilder.Entity("FuelUp.Domain.TripCorrection", b =>
                 {
                     b.HasOne("FuelUp.Domain.Trip", null)
@@ -3342,6 +3802,11 @@ namespace FuelUp.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_user_permissions_users_user_id");
+                });
+
+            modelBuilder.Entity("FuelUp.Domain.Invoice", b =>
+                {
+                    b.Navigation("Lines");
                 });
 
             modelBuilder.Entity("FuelUp.Domain.Trip", b =>

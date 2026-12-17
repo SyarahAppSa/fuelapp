@@ -63,6 +63,12 @@ public class FuelUpDb(DbContextOptions<FuelUpDb> options, TenantContext? tenant 
     public DbSet<FleetDocumentVersion> DocumentVersions => Set<FleetDocumentVersion>();
     public DbSet<DocumentAlert> DocumentAlerts => Set<DocumentAlert>();
     public DbSet<DriverLeave> DriverLeaves => Set<DriverLeave>();
+    public DbSet<SiteTank> SiteTanks => Set<SiteTank>();
+    public DbSet<TankMovement> TankMovements => Set<TankMovement>();
+    public DbSet<TripCharge> TripCharges => Set<TripCharge>();
+    public DbSet<Invoice> Invoices => Set<Invoice>();
+    public DbSet<InvoiceLine> InvoiceLines => Set<InvoiceLine>();
+    public DbSet<InvoiceCounter> InvoiceCounters => Set<InvoiceCounter>();
 
     public bool IsPostgres => Database.ProviderName == "Npgsql.EntityFrameworkCore.PostgreSQL";
 
@@ -191,8 +197,51 @@ public class FuelUpDb(DbContextOptions<FuelUpDb> options, TenantContext? tenant 
         b.Entity<DocumentAlert>(e => { e.ToTable("document_alerts"); e.HasIndex(x => new { x.DocumentId, x.Expiry, x.OffsetDays }).IsUnique(); });
         b.Entity<TripCounter>(e => { e.ToTable("trip_counters"); e.HasKey(x => new { x.CompanyId, x.Period }); e.Property(x => x.Period).HasMaxLength(4); });
 
+        // ── دورة التشغيل: site tanks and their ledger, trip charges, invoices ──
+        b.Entity<Company>(e =>
+        {
+            // the migration fills existing companies with Asia/Riyadh, SAR, ar-SA, L and 0.15
+            e.Property(x => x.TimeZone).HasMaxLength(64);
+            e.Property(x => x.Currency).HasMaxLength(3);
+            e.Property(x => x.Locale).HasMaxLength(20);
+            e.Property(x => x.VolumeUnit).HasMaxLength(8);
+        });
+        b.Entity<Trip>().HasIndex(x => x.TankId);
+        b.Entity<SiteTank>(e => { e.ToTable("site_tanks"); e.HasIndex(x => new { x.CompanyId, x.CustomerId, x.Name }).IsUnique(); });
+        b.Entity<TankMovement>(e =>
+        {
+            e.ToTable("tank_movements");
+            e.HasIndex(x => new { x.TankId, x.Seq }).IsUnique();
+            e.HasIndex(x => new { x.TankId, x.At });
+            // an approved trip adds to its tank exactly once, whatever path approved it and however often it is retried
+            e.HasIndex(x => x.TripId).IsUnique().HasFilter("kind = 'Receipt' AND trip_id IS NOT NULL").HasDatabaseName("ux_tank_movements_trip_receipt");
+            e.HasIndex(x => x.OrderId);
+            e.Property(x => x.Kind).HasConversion<string>();
+        });
+        b.Entity<TripCharge>(e => { e.ToTable("trip_charges"); e.HasIndex(x => x.TripId); e.HasIndex(x => x.OrderId); e.Property(x => x.Status).HasConversion<string>(); });
+        b.Entity<Invoice>(e =>
+        {
+            e.ToTable("invoices");
+            e.HasIndex(x => new { x.CompanyId, x.No }).IsUnique();
+            e.HasIndex(x => x.OrderId);
+            e.Property(x => x.Status).HasConversion<string>();
+            e.HasMany(x => x.Lines).WithOne().HasForeignKey(l => l.InvoiceId);
+        });
+        b.Entity<InvoiceLine>(e =>
+        {
+            e.ToTable("invoice_lines");
+            e.HasIndex(x => new { x.InvoiceId, x.LineNo }).IsUnique();
+            // a trip and a charge are invoiced once
+            e.HasIndex(x => x.TripId).IsUnique().HasFilter("kind = 'Trip'").HasDatabaseName("ux_invoice_lines_trip");
+            e.HasIndex(x => x.ChargeId).IsUnique().HasFilter("charge_id IS NOT NULL").HasDatabaseName("ux_invoice_lines_charge");
+        });
+        b.Entity<InvoiceCounter>(e => { e.ToTable("invoice_counters"); e.HasKey(x => new { x.CompanyId, x.Period }); e.Property(x => x.Period).HasMaxLength(4); });
+
         foreach (var p in b.Model.GetEntityTypes().SelectMany(t => t.GetProperties()).Where(p => p.ClrType == typeof(decimal) || p.ClrType == typeof(decimal?)))
             p.SetColumnType("numeric(14,2)");
+        b.Entity<Company>().Property(x => x.VatRate).HasColumnType("numeric(6,4)");
+        b.Entity<Invoice>().Property(x => x.VatRate).HasColumnType("numeric(6,4)");
+        b.Entity<InvoiceLine>().Property(x => x.UnitPrice).HasColumnType("numeric(14,4)");
 
         // PostgreSQL «timestamptz» accepts only UTC offsets from Npgsql: a time sent by the dashboard as Saudi local time (+03:00, e.g. an ETA or a delivery
         // window) used to fail with a 500. Every DateTimeOffset is stored as the same instant in UTC.

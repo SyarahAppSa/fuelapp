@@ -2,10 +2,11 @@ import { useState, type FormEvent } from 'react'
 import { can, fmt, post } from '../api'
 import { useMe } from '../App'
 import { DocsPanel } from './Documents'
+import CompanySettingsForm from './CompanySettings'
 import { Field, Panel, driverTypes, formData, stationTypes, useAction, useCustomers, useDrivers, useMeters, useStations, useVehicles } from '../ui'
 
-type Tab = 'stations' | 'vehicles' | 'drivers' | 'customers' | 'meters'
-const tabs: [Tab, string][] = [['stations', 'مواقع التعبئة'], ['vehicles', 'المركبات'], ['drivers', 'السائقون'], ['customers', 'العملاء والوجهات'], ['meters', 'العدادات']]
+type Tab = 'stations' | 'vehicles' | 'drivers' | 'customers' | 'meters' | 'company'
+const tabs: [Tab, string][] = [['stations', 'مواقع التعبئة'], ['vehicles', 'المركبات'], ['drivers', 'السائقون'], ['customers', 'العملاء والوجهات'], ['meters', 'العدادات'], ['company', 'إعدادات الشركة']]
 
 export default function MasterData() {
   const { data: me } = useMe()
@@ -79,6 +80,8 @@ export default function MasterData() {
         <Panel title="العملاء والوجهات"><div className="tblw"><table><thead><tr><th>العميل</th><th>المشروع</th><th>موقع التسليم</th></tr></thead>
           <tbody>{customers.data?.map(c => <tr key={c.id}><td>{c.name}</td><td>{c.project ?? '—'}</td><td>{c.site}</td></tr>)}</tbody></table></div></Panel>
       </>}
+
+      {tab === 'company' && <CompanySettingsForm />}
 
       {tab === 'meters' && <>
         {edit && <form className="filter" onSubmit={e => add(e, 'meters')}><div className="fg">

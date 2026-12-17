@@ -169,6 +169,9 @@ public record HandoverInput(Guid ToDriverId, Guid? VehicleId, [Range(typeof(deci
 
 public class TripService(FuelUpDb db, MeterLedger meters, AssignmentService assign, AuditWriter audit)
 {
+    /// <summary>The customer site's tank ledger: approving a delivered trip adds its receipt to the tank (both approval paths).</summary>
+    private readonly TankLedger tanks = new(db, audit);
+
     public Task<Tolerance> ToleranceAsync(CancellationToken ct = default) => ToleranceOf(db, ct);
 
     public static async Task<Tolerance> ToleranceOf(FuelUpDb db, CancellationToken ct = default)
@@ -373,24 +376,36 @@ public class TripService(FuelUpDb db, MeterLedger meters, AssignmentService assi
     public async Task<Trip> ApproveAsync(Actor a, Guid id, string? note, CancellationToken ct = default, bool withReport = true)
     {
         a.Require(Section.Approve, PermissionLevel.Edit);
+        await using var tx = await BeginAsync(ct);
+        await LockAsync(id, ct);
         var t = await GetAsync(id, ct);
         if (t.Status != TripStatus.AwaitingApproval) throw new DomainException("تُعتمد فقط العمليات «بانتظار الاعتماد». العمليات تحت المراجعة تحتاج قرارًا مكتوبًا.");
         if (withReport) await ApproveReportAsync(a, t, note, ct);
         TripWorkflow.Move(t, TripStatus.Approved);
         t.ApprovedBy = a.UserId; t.ApprovedAt = t.ClosedAt = DateTimeOffset.UtcNow; t.ApprovalNote = note;
-        audit.Write(a, "trip", t.Id, "اعتماد العملية", note); await db.SaveChangesAsync(ct); return t;
+        audit.Write(a, "trip", t.Id, "اعتماد العملية", note);
+        await tanks.ReceiveTripAsync(a, t, ct);
+        await db.SaveChangesAsync(ct);
+        if (tx != null) await tx.CommitAsync(ct);
+        return t;
     }
 
     public async Task<Trip> ResolveAsync(Actor a, Guid id, string decision, CancellationToken ct = default, bool withReport = true)
     {
         a.Require(Section.Approve, PermissionLevel.Edit);
         if (string.IsNullOrWhiteSpace(decision)) throw new DomainException("اكتب قرار المراجعة وسببه.");
+        await using var tx = await BeginAsync(ct);
+        await LockAsync(id, ct);
         var t = await GetAsync(id, ct);
         if (t.Status != TripStatus.UnderReview) throw new DomainException("العملية ليست تحت المراجعة.");
         if (withReport) await ApproveReportAsync(a, t, decision, ct);
         TripWorkflow.Move(t, TripStatus.Approved);
         t.Resolution = decision; t.ApprovedBy = a.UserId; t.ApprovedAt = t.ClosedAt = DateTimeOffset.UtcNow;
-        audit.Write(a, "trip", t.Id, "اعتماد العملية بقرار مراجعة", decision); await db.SaveChangesAsync(ct); return t;
+        audit.Write(a, "trip", t.Id, "اعتماد العملية بقرار مراجعة", decision);
+        await tanks.ReceiveTripAsync(a, t, ct);
+        await db.SaveChangesAsync(ct);
+        if (tx != null) await tx.CommitAsync(ct);
+        return t;
     }
 
     /// <summary>

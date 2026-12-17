@@ -231,3 +231,40 @@ a.stat, a.alert { text-decoration: none } .alerts a.stat { padding: 12px 16px } 
   .side-backdrop { position: fixed; inset: 0; z-index: 55; background: rgba(15, 20, 40, .45) }
 }
 @media (prefers-reduced-motion: reduce) { .side { transition: none } }
+
+/* «مطابقة الشحنة»: stage chain per trip; the stage where a difference first appears is outlined */
+.recon-totals { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; margin-top: 14px }
+.recon-total { background: var(--surface); border-radius: var(--r); box-shadow: var(--shadow); padding: 10px 12px }
+.recon-total .v { font-size: 20px; font-weight: 800; text-align: right }
+.recon-d { color: var(--warn); font-weight: 700; font-size: 12.5px }
+.recon-chain { list-style: none; margin: 0; padding: 12px; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; counter-reset: st }
+.recon-stage { position: relative; border: 1px solid var(--line); border-radius: 12px; padding: 10px 11px; background: var(--surface-2); min-width: 0; overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 3px }
+.recon-stage:not(:last-child)::after { content: "←"; position: absolute; inset-inline-end: -11px; top: 14px; color: var(--ink-3); font-size: 13px }
+.recon-stage.first { border: 2px solid var(--warn); background: var(--warn-soft) }
+.recon-stage.first.bad, .recon-stage.bad { border: 2px solid var(--crit); background: var(--crit-soft) }
+.recon-label { font-weight: 700; font-size: 13px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center }
+.recon-flag { background: var(--crit); color: #fff; border-radius: 99px; padding: 1px 8px; font-size: 11px }
+.recon-stage.first:not(.bad) .recon-flag { background: var(--warn) }
+.recon-qty { font-size: 19px; font-weight: 800; text-align: right }
+.recon-diff { font-size: 12.5px; font-weight: 700; text-align: right } .recon-diff.zero { color: var(--ok) } .recon-diff.warn { color: var(--warn) } .recon-diff.bad { color: var(--crit) }
+.recon-status { font-size: 12.5px; color: var(--info); font-weight: 700 }
+.recon-ok { font-size: 12.5px; color: var(--ok); font-weight: 700 }
+.recon-note { white-space: normal }
+.recon-ev { list-style: none; padding: 0; margin: 4px 0 0; display: flex; flex-direction: column; gap: 4px }
+.recon-ev .btn.ev { padding: 3px 8px; font-size: 12px; text-align: start; white-space: normal; width: 100% }
+.recon-ev .ev-doc { font-size: 12px }
+.recon-stage select { width: 100%; margin-top: 4px }
+.recon-charges { border-top: 1px solid var(--line); padding: 10px 16px 12px }
+.recon-charge-list { list-style: none; padding: 0; margin: 6px 0 0; display: grid; gap: 6px; font-size: 13px }
+.recon-cost { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; padding: 14px 16px }
+.recon-cost b { font-size: 18px } .recon-cost .hl { background: var(--brand-soft); border-radius: 12px; padding: 8px 10px }
+.recon-invoice { padding: 12px 16px; border-bottom: 1px solid var(--line) }
+.recon-invoice tfoot td { font-weight: 700; border-top: 1px solid var(--line) }
+@media (max-width: 1100px) { .recon-chain { grid-template-columns: repeat(3, minmax(0, 1fr)) } .recon-totals { grid-template-columns: repeat(3, minmax(0, 1fr)) } .recon-cost { grid-template-columns: repeat(3, minmax(0, 1fr)) } }
+@media (max-width: 640px) {
+  .recon-chain { grid-template-columns: minmax(0, 1fr) } .recon-stage:not(:last-child)::after { content: "↓"; inset-inline-end: auto; inset-inline-start: 50%; top: auto; bottom: -15px }
+  .recon-totals { grid-template-columns: repeat(2, minmax(0, 1fr)) } .recon-cost { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+}
+
+.recon-invoice td.num { white-space: nowrap }
+@media (max-width: 640px) { .recon-invoice .hide-sm { display: none } }

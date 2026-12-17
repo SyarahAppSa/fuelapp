@@ -21,6 +21,7 @@ import PartLabels from './pages/PartLabels'
 import MyCustody from './pages/MyCustody'
 import Orders from './pages/Orders'
 import OrderHub from './pages/OrderHub'
+import Reconciliation from './pages/Reconciliation'
 import Dispatch from './pages/Dispatch'
 import Documents, { DocumentView } from './pages/Documents'
 
@@ -201,6 +202,7 @@ function Layout() {
           <Route path="/loading-docs/:id" element={<LoadingDocs />} />
           <Route path="/orders" element={<Orders />} />
           <Route path="/orders/:id" element={<OrderHub />} />
+          <Route path="/orders/:id/reconciliation" element={<Reconciliation />} />
           <Route path="/dispatch" element={<Dispatch />} />
           <Route path="/documents" element={<Documents />} />
           <Route path="/documents/:id" element={<DocumentView />} />

@@ -59,6 +59,7 @@ export default function OrderHub() {
           <span className={`chip ${o.priority === 'Urgent' ? 'st-UnderReview' : 'st-WaitingLoad'}`}>{o.priorityLabel}</span>{t.late && <span className="chip st-UnderReview">متأخر</span>}</div>
         <div className="row">
           {edit && <Link className="btn pri" to={`/dispatch?order=${o.id}`}>إسناد شاحنة</Link>}
+          <Link className="btn" to={`/orders/${o.id}/reconciliation`}>مطابقة الشحنة</Link>
           {edit && <button className="btn" onClick={() => setMode(mode === 'edit' ? '' : 'edit')}>تعديل</button>}
           {edit && <button className="btn" onClick={() => setMode(mode === 'link' ? '' : 'link')}>ربط رحلة سابقة</button>}
           {edit && <button className="btn" onClick={() => setMode(mode === 'close' ? '' : 'close')}>إغلاق الطلب</button>}
