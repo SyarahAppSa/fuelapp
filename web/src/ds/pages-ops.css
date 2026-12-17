@@ -89,7 +89,12 @@
 .fo-filter > .fl { flex: 1 1 140px; min-width: 0 } .fo-period { display: flex; gap: 10px; flex: 2 1 300px; min-width: 0 } .fo-period .fl { flex: 1 1 0; min-width: 0 }
 .fo-go { display: flex; gap: 8px } .fo-note { flex-basis: 100% }
 .fo-sum { display: flex; flex-direction: column; gap: var(--sp-3); margin-bottom: var(--sp-4) }
-.fo-table td.diff, .fo-table tr.flag td.diff { color: var(--crit); font-weight: 700 }
+.fo-table .ds-cell { --cell-max: 138px }
+.fo-table td { padding-inline: 9px }
+.fo-table th { white-space: normal; line-height: 1.3; padding-inline: 9px; max-width: 130px; min-width: 64px }
+.fo-note-c { display: inline-flex; align-items: center; gap: 4px; max-width: 72px; color: var(--ink-2) }
+.fo-note-c > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0 }
+.fo-note-c > svg { flex: none; color: var(--ink-3) }
 @media (max-width: 640px) { .fo-filter > .fl { flex-basis: calc(50% - 6px) } .fo-period { flex-basis: 100% } }
 
 /* ── loading docs ────────────────────────────────────────────────────────── */
@@ -325,7 +330,7 @@ td.oh-qc.diff .q-diff { background: var(--crit-soft); border-radius: var(--r-sm)
 .fr-decision .fr-box .btn { width: 100% }
 .ds-inline-facts b.diff { color: var(--crit) }
 .fr-list .ds-cell { --cell-max: 200px }
-.fr-stage-b { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start }
-.fr-stage-b .fr-ph { flex: 0 1 auto }
-.fr-stage-b .ds-inline-facts { flex: 1 1 220px; align-content: center; align-items: center }
-@media (max-width: 640px) { .fr-stage-b .fr-ph { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; flex-basis: 100% } }
+.fr-stage-b { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px }
+.fr-stage-b .fr-ph { flex: none; max-width: 100% }
+.fr-stage-b .ds-inline-facts { flex: 0 1 auto; align-self: flex-start; flex-direction: column; gap: 10px; padding: 10px 14px; min-width: 170px; max-width: 320px }
+@media (max-width: 640px) { .fr-stage-b .fr-ph { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; width: 100% } .fr-stage-b .ds-inline-facts { flex-direction: row; flex-wrap: wrap; max-width: none; width: 100% } }

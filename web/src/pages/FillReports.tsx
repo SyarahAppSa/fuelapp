@@ -113,7 +113,7 @@ function ReportView({ id, canEdit, canApproveTrip, onBack }: { id: string; canEd
       <div><span>الكمية المسلّمة (بعد − قبل)</span><b className={`num ${over ? 'bad diff' : ''}`}>{fmt(qd.delivered)} لتر</b></div>
       <div><span>النتيجة</span><b>{outcomeLabel[pu.outcome]}</b>{pu.outcomeReason && <small>{pu.outcomeReason}</small>}</div>
       <div><span>حالة الصهريج</span><b>{pu.tankState ?? '—'}</b></div></div>
-    return <div className="ds-inline-facts"><div><span>المطلوب</span><b>صورة الصهريج قبل بدء التعبئة</b><small>من {r.loadingSite}</small></div></div>
+    return <div className="ds-inline-facts"><div><span>التعبئة من</span><b>{r.loadingSite}</b><small>صورة الصهريج قبل بدء التعبئة</small></div></div>
   }
 
   const aside = <>
@@ -170,7 +170,7 @@ function ReportView({ id, canEdit, canApproveTrip, onBack }: { id: string; canEd
           return {
             key: k, title: `${i + 1}. ${name}`, done: st.done, at: st.done ? <span title={fullDate(st.at)}>{shortDate(st.at)}</span> : 'لم يُوثّق', attrs: { 'data-stage': stageKey[k] },
             children: <div className="fr-stage-b">
-              <PhotoGallery className="fr-ph" min={172} fixed={Math.max(1, photosOf(stageKey[k]).length)}>{photosOf(stageKey[k]).map(p => {
+              <PhotoGallery className="fr-ph" min={164} fixed={Math.max(1, photosOf(stageKey[k]).length)}>{photosOf(stageKey[k]).map(p => {
                 const at = p.capturedAt ?? p.uploadedAt
                 return <PhotoTile key={p.kind} className="frp" label={p.label} missing={!p.id} src={p.id ? urls[p.id] : undefined} onOpen={() => lb.open(shots.indexOf(p))}
                   badge={p.retakes > 0 ? <Badge tone="info">أُعيدت {p.retakes}</Badge> : undefined}

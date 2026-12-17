@@ -1,12 +1,15 @@
 import { useState, type FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
-import { ClipboardCheck, Droplet, Droplets, FileSpreadsheet, FileText, Filter, Hourglass, ListChecks, RotateCcw, Scale, TriangleExclamationPoint, Gauge } from 'lucide-react'
+import { StickyNote, ClipboardCheck, Droplet, Droplets, FileSpreadsheet, FileText, Filter, Hourglass, ListChecks, RotateCcw, Scale, TriangleExclamationPoint, Gauge } from 'lucide-react'
 import { api, can, download, fmt, signed } from '../api'
 import { useMe } from '../App'
 import { DEF, TERMS, ksaMonthStart, ksaToday } from '../glossary'
 import { Legend, useCustomers, useDrivers, useStations, useVehicles } from '../ui'
-import { Button, Card, DataTable, PageHeader, Skeleton, StatStrip, StatTile, type Column } from '../ds'
+import { Button, Card, CellText, DataTable, PageHeader, QtyFlow, Skeleton, StatStrip, StatTile, type Column } from '../ds'
+
+/** "2026-12-17 16:11" → "17/12 · 16:11" (the full value stays in the tooltip) */
+const shortAt = (at: string) => { const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}:\d{2})/.exec(at ?? ''); return m ? `${m[3]}/${m[2]} · ${m[4]}` : at }
 
 interface Row {
   id: string; no: string; at: string; status: string; driver: string; plate: string; place: string; loadRef: string; customer: string; project?: string; meter?: string
@@ -23,7 +26,7 @@ const STATUSES: [string, string][] = [['', 'كل الحالات (عدا المل
 /**
  * «تقرير عمليات التعبئة»: the filters live in the address, so a dashboard number opens exactly its records (same period, same filter),
  * and the Excel button downloads the same query (all rows, no paging). Dates are KSA calendar days.
- * The column order is fixed (tests and the Excel file read it): operation … loaded, delivered, receipt, the two differences, approval, notes.
+ * Compact columns (related values share a cell); quantities carry data-q (loaded|delivered|diff|receipt|meterVsReceipt). The Excel file keeps one column per value.
  */
 export default function FillReport() {
   const { data: me } = useMe()
@@ -47,24 +50,19 @@ export default function FillReport() {
   const extra = KEYS.slice(2).filter(k => filters[k]).length
 
   const cols: Column<Row>[] = [
-    { key: 'no', header: 'رقم العملية', sm: 'lead', render: r => <span className="num"><b>{r.no}</b>{r.orderNo && <div className="sub">{r.orderNo}</div>}</span> },
-    { key: 'at', header: 'التاريخ والوقت', render: r => <span className="num">{r.at}</span> },
-    { key: 'st', header: 'الحالة', render: r => r.status },
-    { key: 'drv', header: 'السائق', render: r => r.driver },
-    { key: 'plate', header: 'اللوحة', render: r => <span className="num">{r.plate}</span> },
-    { key: 'place', header: 'مكان التعبئة', render: r => r.place },
-    { key: 'ref', header: 'رقم طلب التحميل', sm: 'hide', render: r => <span className="num">{r.loadRef}</span> },
-    { key: 'cust', header: 'العميل / المشروع', wrap: true, render: r => <>{r.customer}<div className="sub">{r.project}</div></> },
-    { key: 'meter', header: 'العداد', sm: 'hide', render: r => <span className="num">{r.meter ?? '—'}</span> },
-    { key: 'mb', header: 'قبل', num: true, sm: 'hide', render: r => fmt(r.meterBefore) },
-    { key: 'ma', header: 'بعد', num: true, sm: 'hide', render: r => fmt(r.meterAfter) },
-    { key: 'loaded', header: TERMS.loaded, num: true, render: r => fmt(r.loaded) },
-    { key: 'comp', header: TERMS.delivered, num: true, render: r => fmt(r.computed) },
-    { key: 'rcpt', header: TERMS.receipt, num: true, render: r => fmt(r.receipt) },
-    { key: 'ld', header: TERMS.loadedVsDelivered, title: DEF.loadedVsDelivered, num: true, render: r => signed(r.loadDifference), className: r => r.differenceFlag ? 'diff' : undefined },
-    { key: 'mr', header: TERMS.meterVsReceipt, title: DEF.meterVsReceipt, num: true, render: r => signed(r.difference) },
-    { key: 'ap', header: 'الاعتماد', render: r => <>{r.approvedBy ?? '—'}<div className="sub num">{r.approvedAt}</div></> },
-    { key: 'notes', header: 'الملاحظات', wrap: true, sm: 'hide', render: r => r.notes },
+    { key: 'no', header: 'العملية', sm: 'lead', render: r => <CellText strong mainNum subNum main={r.no} sub={r.orderNo} /> },
+    { key: 'at', header: 'التاريخ / الحالة', render: r => <CellText mainNum main={<span title={r.at}>{shortAt(r.at)}</span>} sub={r.status} /> },
+    { key: 'drv', header: 'السائق / اللوحة', render: r => <CellText main={r.driver} sub={r.plate} subNum /> },
+    { key: 'place', header: 'التعبئة / طلب التحميل', sm: 'hide', render: r => <CellText main={r.place} sub={r.loadRef} subNum /> },
+    { key: 'cust', header: 'العميل / المشروع', render: r => <CellText main={r.customer} sub={r.project} /> },
+    { key: 'meter', header: 'العداد (قبل ← بعد)', sm: 'hide', render: r => <CellText mainNum subNum main={r.meter ?? '—'} sub={r.meterBefore != null || r.meterAfter != null ? `${fmt(r.meterBefore)} ← ${fmt(r.meterAfter)}` : undefined} /> },
+    // one quantity cell: loaded → delivered (+ loaded-vs-delivered difference), receipt below; each value carries data-q
+    { key: 'qty', header: `${TERMS.loaded} ← ${TERMS.delivered}`, title: DEF.loadedVsDelivered, sm: 'full',
+      render: r => <CellText main={<QtyFlow loaded={r.loaded} delivered={r.computed} diff={r.loadDifference} flagged={r.differenceFlag} fmt={fmt} />} sub={<>{TERMS.receipt} <span className="num" data-q="receipt">{fmt(r.receipt)}</span></>} />,
+      className: r => r.differenceFlag ? 'diff' : undefined },
+    { key: 'mr', header: TERMS.meterVsReceipt, title: DEF.meterVsReceipt, num: true, render: r => <span data-q="meterVsReceipt">{signed(r.difference)}</span> },
+    { key: 'ap', header: 'الاعتماد', render: r => <CellText main={r.approvedBy ?? '—'} sub={r.approvedAt ? <span title={r.approvedAt}>{shortAt(r.approvedAt)}</span> : undefined} subNum /> },
+    { key: 'notes', header: 'ملاحظات', sm: 'hide', render: r => r.notes ? <span className="fo-note-c" title={r.notes}><StickyNote size={14} aria-hidden /><span>{r.notes}</span></span> : <span className="sub">—</span> },
   ]
 
   return (

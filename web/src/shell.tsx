@@ -1,7 +1,7 @@
 // App shell: the grouped side menu (dark navy, icons, badges, icon rail on desktop, drawer ≤900px) and the sticky top bar
 // (page context, unified search, notifications, theme, user menu). Who sees which link is decided in App.tsx (`navLinks`).
 import { useEffect, useRef, useState } from 'react'
-import { Link, NavLink, useNavigate } from 'react-router-dom'
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Bell as BellIcon, ChevronDown, LogOut, Menu, Moon, PanelRightClose, PanelRightOpen, Search, ShieldCheck, Sun, Monitor, type LucideIcon } from 'lucide-react'
 import { api, ksa, logout, post, type Me } from './api'
@@ -31,11 +31,28 @@ function InboxBadge() {
 
 export function Sidebar({ links, open, onNavigate, rail, setRail }: { links: NavItem[]; open: boolean; onNavigate: () => void; rail: boolean; setRail: (v: boolean) => void }) {
   const groups = NAV_GROUPS.map(g => ({ g, items: links.filter(l => l.group === g) })).filter(x => x.items.length > 0)
+  const navRef = useRef<HTMLElement>(null)
+  const { pathname } = useLocation()
+  // the nav scrolls between the pinned brand and footer: mark hidden content above/below, keep the active entry in view
+  useEffect(() => {
+    const n = navRef.current; if (!n) return
+    const edges = () => {
+      n.classList.toggle('more-t', n.scrollTop > 2)
+      n.classList.toggle('more-b', n.scrollTop + n.clientHeight < n.scrollHeight - 2)
+    }
+    edges(); n.addEventListener('scroll', edges, { passive: true }); window.addEventListener('resize', edges)
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(edges) : null; ro?.observe(n)
+    return () => { n.removeEventListener('scroll', edges); window.removeEventListener('resize', edges); ro?.disconnect() }
+  }, [rail, links.length])
+  useEffect(() => {
+    const a = navRef.current?.querySelector<HTMLElement>('a.active')
+    if (a) a.scrollIntoView({ block: 'nearest' })
+  }, [pathname])
   return (
     <aside id="side-menu" className={`side${open ? ' open' : ''}`} aria-label="القائمة الرئيسية">
       <div className="side-in">
       <Link to="/" className="side-brand" onClick={onNavigate}><img src="/logo_mark.png" alt="" /><div><b>فيول آب</b><small>FULL APP</small></div></Link>
-      <nav onClick={e => { if ((e.target as HTMLElement).closest('a')) onNavigate() }}>
+      <nav ref={navRef} onClick={e => { if ((e.target as HTMLElement).closest('a')) onNavigate() }}>
         {groups.map(({ g, items }) => {
           const id = `nav-g-${NAV_GROUPS.indexOf(g as typeof NAV_GROUPS[number])}`
           return (
