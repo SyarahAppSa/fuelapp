@@ -268,3 +268,37 @@ a.stat, a.alert { text-decoration: none } .alerts a.stat { padding: 12px 16px } 
 
 .recon-invoice td.num { white-space: nowrap }
 @media (max-width: 640px) { .recon-invoice .hide-sm { display: none } }
+
+/* «تشغيل الموقع» and «مركز معالجة التعثر» (ops cycle part 2) */
+.so-alerts { display: grid; gap: 10px; margin-top: 14px }
+.so-alert { padding: 12px 16px; display: flex; flex-direction: column; gap: 6px }
+.so-alert.critical { box-shadow: var(--shadow), inset 0 0 0 2px var(--crit) } .so-alert.warning { box-shadow: var(--shadow), inset 0 0 0 1.5px var(--warn) }
+.so-alert.info { box-shadow: var(--shadow), inset 0 0 0 1px var(--info) } .so-alert.ok { color: var(--ok); font-weight: 700 }
+.so-lv-critical { background: var(--crit); color: #fff } .so-lv-warning { background: var(--warn-soft); color: var(--warn) } .so-lv-info { background: var(--info-soft); color: var(--info) }
+.so-reason { line-height: 1.7; color: var(--ink-2); overflow-wrap: anywhere }
+.so-actions { flex-wrap: wrap; gap: 8px }
+.so-tanks { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; margin-top: 14px }
+.so-tank { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0 } .so-tank h3 { margin: 0 }
+.so-tank.low { box-shadow: var(--shadow), inset 0 0 0 2px var(--crit) } .so-tank.off { opacity: .6 }
+.so-gauge { position: relative; height: 14px; border-radius: 99px; background: var(--surface-2); overflow: hidden }
+.so-fill { position: absolute; inset-block: 0; inset-inline-start: 0; background: var(--brand); border-radius: 99px }
+.so-tank.low .so-fill { background: var(--crit) }
+.so-safety { position: absolute; inset-block: -2px; width: 2px; background: var(--crit) }
+.so-kv { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px }
+.so-kv > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere } .so-kv b { font-size: 17px }
+.so-kv .so-bad b { color: var(--crit) } .so-kv .warn { color: var(--warn) }
+.so-two { display: grid; grid-template-columns: 1fr 2fr; gap: 14px } @media (max-width: 900px) { .so-two { grid-template-columns: 1fr } }
+.so-list { list-style: none; margin: 0; padding: 8px 16px 14px; display: grid; gap: 10px }
+.so-link { font-size: 12.5px; font-weight: 700; color: var(--warn) }
+.disr-card.critical { box-shadow: var(--shadow), inset 0 0 0 2px var(--crit) } .disr-card.high { box-shadow: var(--shadow), inset 0 0 0 1.5px var(--warn) }
+.disr-card.focus { outline: 3px solid var(--brand); outline-offset: 2px } .disr-card.accepted { opacity: .75 }
+.disr-body { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; padding: 12px 16px } @media (max-width: 900px) { .disr-body { grid-template-columns: 1fr } }
+.disr-body h4, .disr-alts h4 { margin: 10px 0 6px; font-size: 14px } .disr-body h4:first-child { margin-top: 0 }
+.disr-reasons { margin: 0; padding-inline-start: 18px; line-height: 1.7 } .disr-reasons li[data-type="late"] b { color: var(--warn) } .disr-reasons li:not([data-type="late"]) b { color: var(--crit) }
+.disr-tank { background: var(--surface-2); border-radius: 12px; padding: 12px 14px; min-width: 0; overflow-wrap: anywhere } .disr-tank.bad { background: var(--crit-soft) }
+.disr-impact { font-weight: 700; line-height: 1.7; margin: 8px 0 } .disr-tank.bad .disr-impact { color: var(--crit) }
+.disr-alts { padding: 0 16px 8px } tr.sel td { background: var(--ok-soft) } td.ok-t { color: var(--ok); font-weight: 700 } td.bad-t { color: var(--crit); font-weight: 700 }
+.disr-excluded { margin: 8px 0; color: var(--ink-2) } .disr-excluded summary { cursor: pointer; font-weight: 700 } .disr-excluded li { margin: 4px 0; line-height: 1.6 }
+.disr-decide { border-top: 1px solid var(--line); padding: 12px 16px; display: flex; flex-direction: column; gap: 8px } .disr-decide .row { flex-wrap: wrap; gap: 14px }
+.disr-decide .row label { display: inline-flex; gap: 6px; align-items: center; font-weight: 700 } .disr-decide input[type=radio] { width: auto }
+.nav-badge { background: var(--crit); color: #fff; border-radius: 99px; padding: 0 7px; font-size: 11.5px; margin-inline-start: 6px; font-family: var(--f-num) }

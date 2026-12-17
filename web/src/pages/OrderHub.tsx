@@ -60,6 +60,7 @@ export default function OrderHub() {
         <div className="row">
           {edit && <Link className="btn pri" to={`/dispatch?order=${o.id}`}>إسناد شاحنة</Link>}
           <Link className="btn" to={`/orders/${o.id}/reconciliation`}>مطابقة الشحنة</Link>
+          {can(me, 'Sites') && <Link className="btn" to={`/sites/${o.customerId}`}>تشغيل الموقع</Link>}
           {edit && <button className="btn" onClick={() => setMode(mode === 'edit' ? '' : 'edit')}>تعديل</button>}
           {edit && <button className="btn" onClick={() => setMode(mode === 'link' ? '' : 'link')}>ربط رحلة سابقة</button>}
           {edit && <button className="btn" onClick={() => setMode(mode === 'close' ? '' : 'close')}>إغلاق الطلب</button>}

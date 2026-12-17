@@ -70,7 +70,9 @@ public static class SampleTanks
 /// Creates the site «موقع مشروع الجبيل — العرض» with two tanks (the generators' tank low), a 20,000 L «نقل وتوريد» order on two trips:
 /// trip 1 documented by the fill report with its photos, receipt 9,990 L, approved → added to the main tank → invoice draft with an approved
 /// 150 waiting charge; trip 2 assigned to the low tank but delayed (its expected arrival passed hours ago and it is still waiting to load),
-/// so the low tank is projected to fall below its safety level before trip 2 can arrive. Idempotent: skipped when the site exists.
+/// so the low tank is projected to fall below its safety level before trip 2 can arrive. Each tank gets a 14-day usage profile (opening count,
+/// daily issues, earlier receipts, a periodic count). Three demo trucks («ع ر ض 1103/1104/1105», the last out of service) and GPS points make
+/// the disruption center show eligible alternatives and an excluded one. Idempotent: skipped when the site exists (the trucks are added once).
 /// </summary>
 public static class OpsScenario
 {
@@ -96,7 +98,9 @@ public static class OpsScenario
             if (existing is not null)
             {
                 var no = await db.Orders.Where(o => o.CustomerId == existing.Id).OrderBy(o => o.CreatedAt).Select(o => o.No).FirstOrDefaultAsync();
-                log.LogWarning("Ops scenario already present in company {Company}: site «{Site}», order {Order}. Nothing changed.", company.Name, SiteName, no);
+                var added = await EnsureFleetAsync(db, cfg, existing, DateTimeOffset.UtcNow, gps: false);
+                log.LogWarning("Ops scenario already present in company {Company}: site «{Site}», order {Order}. {Changed}", company.Name, SiteName, no,
+                    added ? "Added the disruption-center trucks (part 2)." : "Nothing changed.");
                 return;
             }
             await CreateAsync(db, company, cfg, log);
@@ -140,12 +144,19 @@ public static class OpsScenario
         await db.SaveChangesAsync();
 
         // ── the site's two tanks: the main tank, and the generators' tank already low ────────────────────────────────
-        var main = new SiteTank { CustomerId = site.Id, Name = "الخزان الرئيسي", Product = "ديزل", Capacity = 30000, SafetyLevel = 4000, DailyUsage = 5000, SensorId = "LVL-JB-01", CreatedBy = admin.Id, CreatedAt = now.AddDays(-3) };
-        var gen = new SiteTank { CustomerId = site.Id, Name = "خزان المولدات", Product = "ديزل", Capacity = 12000, SafetyLevel = 2500, DailyUsage = 4800, SensorId = "LVL-JB-02", CreatedBy = admin.Id, CreatedAt = now.AddDays(-3) };
+        var main = new SiteTank { CustomerId = site.Id, Name = "الخزان الرئيسي", Product = "ديزل", Capacity = 30000, SafetyLevel = 4000, DailyUsage = 5000, SensorId = "LVL-JB-01", CreatedBy = admin.Id, CreatedAt = now.AddDays(-15) };
+        var gen = new SiteTank { CustomerId = site.Id, Name = "خزان المولدات", Product = "ديزل", Capacity = 12000, SafetyLevel = 2500, DailyUsage = 4800, SensorId = "LVL-JB-02", CreatedBy = admin.Id, CreatedAt = now.AddDays(-15) };
         db.SiteTanks.AddRange(main, gen);
         await db.SaveChangesAsync();
-        await ledger.PostAsync(boss, main.Id, TankMovementKind.Count, 12000, now.AddDays(-2).AddHours(-6), reference: "جرد افتتاحي", note: "قياس بالعصا عند استلام الموقع");
-        await ledger.PostAsync(boss, gen.Id, TankMovementKind.Count, 9000, now.AddDays(-2).AddHours(-6), reference: "جرد افتتاحي", note: "قياس بالعصا عند استلام الموقع");
+        // «ملف الاستهلاك اليومي»: two weeks of daily issues (and the deliveries received before the site was run on the platform), so the actual
+        // 14-day average is meaningful: the generators burn ~5,040 L/day (planned 4,800), the main tank ~5,100 L/day (planned 5,000).
+        await UsageHistory(ledger, boss, main.Id, now, opening: 23000, refillBelow: 12000, refillTo: 26000, total: 5100m * 14 - 5100 - 2600, target: 12050,
+            profile: [1.02, 0.98, 1.05, 0.80, 1.04, 1.07, 1.03, 0.99, 1.01, 1.06, 0.97, 0.98], "الكسارات والمعدات الثقيلة");
+        await UsageHistory(ledger, boss, gen.Id, now, opening: 10000, refillBelow: 6500, refillTo: 11500, total: 5040m * 14 - 4700 - 900, target: 9040,
+            profile: [1.03, 0.99, 1.06, 0.78, 1.02, 1.08, 1.04, 0.98, 1.00, 1.07, 0.96, 0.99], "مولدات الموقع");
+        await db.SaveChangesAsync();
+        await ledger.PostAsync(boss, main.Id, TankMovementKind.Count, 12000, now.AddDays(-2).AddHours(-6), reference: "جرد دوري", note: "قياس بالعصا قبل بدء التشغيل على المنصة");
+        await ledger.PostAsync(boss, gen.Id, TankMovementKind.Count, 9000, now.AddDays(-2).AddHours(-6), reference: "جرد دوري", note: "قياس بالعصا قبل بدء التشغيل على المنصة");
         await ledger.PostAsync(boss, main.Id, TankMovementKind.Issue, 5100, now.AddDays(-1).AddHours(-4), reference: "صرف يومي", note: "الكسارات والمعدات الثقيلة");
         await ledger.PostAsync(boss, gen.Id, TankMovementKind.Issue, 4700, now.AddDays(-1).AddHours(-4), reference: "صرف يومي", note: "مولدات الموقع");
         await ledger.PostAsync(boss, main.Id, TankMovementKind.Issue, 2600, now.AddHours(-11), reference: "صرف صباحي", note: "الكسارات والمعدات الثقيلة");
@@ -198,13 +209,87 @@ public static class OpsScenario
         t2.TankId = gen.Id; t2.CreatedAt = now.AddHours(-9);
         await db.SaveChangesAsync();
 
+        // «مركز معالجة التعثر»: trip 2's truck is still in Al-Ahsa (GPS), ready trucks near the filling station, one truck out of service
+        await EnsureFleetAsync(db, cfg, site, now, gps: true, v1.Id, v2.Id);
+
         if (gen.SensorId != null) { gen.SensorReading = gen.Balance - 40; gen.SensorAt = now.AddMinutes(-20); }
         main.SensorReading = main.Balance - 60; main.SensorAt = now.AddMinutes(-15);
         await db.SaveChangesAsync();
-        var hoursToSafety = gen.DailyUsage > 0 ? (gen.Balance - gen.SafetyLevel) / gen.DailyUsage * 24 : 0;
+        var hoursToSafety = gen.DailyUsage > 0 ? (gen.Balance - gen.SafetyLevel) / gen.DailyUsage * 24 : 0;   // at the planned rate; the projection uses the higher actual rate
         log.LogWarning("Ops scenario loaded into {Company}: site «{Site}», order {Order} (20,000 L نقل وتوريد); trip {T1} delivered via fill report {Report}, receipt 9,990 → «{Main}» movement #{Seq} (balance {Bal}); "
             + "invoice draft {Inv} total {Total} {Cur} incl. 150 waiting charge; trip {T2} delayed (ETA {Eta:HH:mm} UTC passed, waiting to load) for «{Gen}» balance {GenBal} / safety {Safety} → below safety in ~{Hours:0.0} h",
             company.Name, SiteName, order.No, t1.No, rep.No, main.Name, receipt?.Seq, main.Balance, invoice.No, invoice.Total, invoice.Currency, t2.No, t2.Eta, gen.Name, gen.Balance, gen.SafetyLevel, hoursToSafety);
+    }
+
+    /// <summary>
+    /// Daily issues over the 14 days before the opening count (the profile scales <paramref name="total"/>), with the deliveries received before
+    /// the platform (receipts without a trip, ref «RC-HIST») whenever the tank ran under <paramref name="refillBelow"/>, ending at <paramref name="target"/>.
+    /// </summary>
+    private static async Task UsageHistory(TankLedger ledger, Actor boss, Guid tankId, DateTimeOffset now, decimal opening, decimal refillBelow, decimal refillTo,
+        decimal total, decimal target, double[] profile, string use)
+    {
+        var start = now.AddDays(-14).AddHours(-1);
+        var balance = (await ledger.PostAsync(boss, tankId, TankMovementKind.Count, opening, start, reference: "جرد افتتاحي", note: "قياس بالعصا عند استلام الموقع")).BalanceAfter;
+        var sum = profile.Sum();
+        decimal issued = 0; var n = 0;
+        for (var k = 0; k < profile.Length; k++)
+        {
+            var day = now.AddDays(-14 + k);
+            var qty = k == profile.Length - 1 ? total - issued : Math.Round(total * (decimal)(profile[k] / sum) / 10) * 10;
+            if (balance - qty < 300 || balance < refillBelow)
+            {
+                var add = Math.Floor((refillTo - balance) / 100) * 100;
+                balance = (await ledger.PostAsync(boss, tankId, TankMovementKind.Receipt, add, day.AddHours(6), reference: $"RC-HIST-{++n:00}", note: "شحنة استُلمت قبل تشغيل الموقع على المنصة")).BalanceAfter;
+            }
+            balance = (await ledger.PostAsync(boss, tankId, TankMovementKind.Issue, qty, day.AddHours(12), reference: $"صرف يومي {k + 1}", note: use)).BalanceAfter;
+            issued += qty;
+        }
+        if (balance < target)
+            await ledger.PostAsync(boss, tankId, TankMovementKind.Receipt, target - balance, now.AddDays(-2).AddHours(-10), reference: $"RC-HIST-{++n:00}", note: "شحنة استُلمت قبل تشغيل الموقع على المنصة");
+    }
+
+    /// <summary>
+    /// The trucks the disruption center offers for trip 2 (idempotent: skipped when «OPS-3» exists): two ready trucks with their drivers near the
+    /// filling station (Ras Tanura, Dammam yard) and one «خارج الخدمة». With <paramref name="gps"/>, last positions: trip 2's truck still in Al-Ahsa,
+    /// trip 1's truck at the site, the ready trucks at Ras Tanura and Dammam.
+    /// </summary>
+    private static async Task<bool> EnsureFleetAsync(FuelUpDb db, IConfiguration cfg, Customer site, DateTimeOffset now, bool gps, Guid? v1 = null, Guid? v2 = null)
+    {
+        if (await db.Vehicles.AnyAsync(v => v.InternalNo == "OPS-3")) return false;
+        var admin = await db.Users.Where(u => u.Role == Role.Admin).OrderBy(u => u.CreatedAt).FirstAsync();
+        var boss = new Actor(admin.Id, null, Enum.GetValues<Section>().ToDictionary(s => s, _ => PermissionLevel.Edit), admin.CompanyId, Role.Admin);
+        var audit = new AuditWriter(db); var meters = new MeterLedger(db); var assign = new AssignmentService(db, audit);
+        async Task<Vehicle> Add(string plate, string serial, string no, string driver, decimal capacity, decimal baseline)
+        {
+            var m = new Meter { Serial = await FreeSerial(db, serial), Kind = "عداد سري (العرض)" };
+            var v = new Vehicle { Plate = await FreePlate(db, plate), InternalNo = no, Make = "مرسيدس-بنز", Model = "أكتروس (العرض)", Year = 2024, Capacity = capacity, Compartments = [new(1, capacity / 2), new(2, capacity / 2)], MeterId = m.Id };
+            m.VehicleId = v.Id;
+            var d = new Driver { Name = driver, EmpNo = no, Phone = "0500000002", Type = DriverType.Aramco };
+            db.Meters.Add(m); db.Vehicles.Add(v); db.Drivers.Add(d);
+            await db.SaveChangesAsync();
+            await assign.AssignVehicleAsync(boss, v.Id, d.Id, "عرض مركز معالجة التعثر");
+            await meters.SetBaselineAsync(boss, m.Id, baseline);
+            await db.SaveChangesAsync();
+            return v;
+        }
+        var v3 = await Add("ع ر ض 1103", "OPS-DEMO-M3", "OPS-3", "سلمان القحطاني (العرض)", 20000, 60000);
+        var v4 = await Add("ع ر ض 1104", "OPS-DEMO-M4", "OPS-4", "عبدالله الشهري (العرض)", 32000, 90000);
+        var v5 = await Add("ع ر ض 1105", "OPS-DEMO-M5", "OPS-5", "خالد السبيعي (العرض)", 32000, 150000);
+        (v5.Status, v5.StatusReason, v5.StatusSince) = (VehicleStatus.OutOfService, "عطل في ناقل الحركة — بانتظار قطعة", now.AddDays(-1));
+        audit.Write(boss, "vehicle", v5.Id, "تغيير حالة المركبة", v5.StatusReason, VehicleStatus.Active.ToString(), VehicleStatus.OutOfService.ToString());
+        if (gps)
+        {
+            void At(Guid? v, double lat, double lng, int minutesAgo, string address)
+            {
+                if (v is { } id) db.GpsPoints.Add(new GpsPoint { VehicleId = id, At = now.AddMinutes(-minutesAgo), Lat = lat, Lng = lng, Speed = 0, Address = address });
+            }
+            At(v2, 25.3833, 49.5866, 20, "الهفوف — الأحساء");
+            At(v1, site.Lat ?? 27.0112, site.Lng ?? 49.6583, 35, "موقع مشروع الجبيل");
+            At(v3.Id, 26.6440, 50.1580, 10, "أرامكو رأس تنورة");
+            At(v4.Id, 26.4200, 50.0800, 15, "حوش ميسان — الدمام");
+        }
+        await db.SaveChangesAsync();
+        return true;
     }
 
     private static async Task<string> FreePlate(FuelUpDb db, string plate)

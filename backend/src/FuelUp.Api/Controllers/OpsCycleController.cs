@@ -42,7 +42,7 @@ public class CompanySettingsController(FuelUpDb db, ActorAccessor actor, AuditWr
 /// Sites: View reads; Sites: Edit adds and edits tanks and records issues, transfers and counts. Receipts come only from approved trips.
 /// </summary>
 [ApiController, Route("api/sites")]
-public class SitesController(FuelUpDb db, ActorAccessor actor, AuditWriter audit, TankLedger ledger) : ControllerBase
+public class SitesController(FuelUpDb db, ActorAccessor actor, AuditWriter audit, TankLedger ledger, SiteOverviewBuilder overview) : ControllerBase
 {
     private async Task<Actor> Need(PermissionLevel l) { var a = await actor.GetAsync(); a.Require(Section.Sites, l); return a; }
 
@@ -60,6 +60,15 @@ public class SitesController(FuelUpDb db, ActorAccessor actor, AuditWriter audit
         var tanks = (await db.SiteTanks.OrderBy(t => t.Name).ToListAsync()).ToLookup(t => t.CustomerId);
         var customers = await db.Customers.OrderBy(c => c.Name).ToListAsync();
         return Ok(customers.Select(c => new { c.Id, c.Name, c.Project, c.Site, tanks = tanks[c.Id].Select(TankView) }));
+    }
+
+    /// <summary>«تشغيل الموقع»: tanks with projection against the next arrival, alerts with reason and action, shipments, approvals, ledgers, cost per unit.</summary>
+    [HttpGet("{customerId:guid}/overview")]
+    public async Task<IActionResult> Overview(Guid customerId)
+    {
+        var a = await Need(PermissionLevel.View);
+        var c = await db.Customers.FirstOrDefaultAsync(x => x.Id == customerId) ?? throw new NotFoundException("الموقع");
+        return Ok(await overview.BuildAsync(a, c));
     }
 
     [HttpGet("{customerId:guid}/tanks")]

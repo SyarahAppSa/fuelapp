@@ -1,5 +1,5 @@
 // Roles, sections and company isolation: a server-side permission matrix.
-// For every API endpoint (all 187, enumerated from the controllers) it states which accounts may view / edit / export,
+// For every API endpoint (all 194, enumerated from the controllers) it states which accounts may view / edit / export,
 // calls it as each role and compares what the server actually allows with what the role's sections allow.
 // Then company B («الخليج») tries every list / detail / export / attachment endpoint of company A, including by id.
 // Prints both tables and fails on any violation.
@@ -255,6 +255,9 @@ const M = [
   ['edit', 'PUT', '/api/settings/company', (p) => E(p, 'Users'), company, 'unchanged values: nothing changes'],
   ['view', 'GET', '/api/sites', (p) => V(p, 'Sites')], ['view', 'GET', `/api/sites/${site.id}/tanks`, (p) => V(p, 'Sites')],
   ['view', 'GET', `/api/sites/${site.id}/tanks/${tank.id}/movements`, (p) => V(p, 'Sites')],
+  ['view', 'GET', `/api/sites/${site.id}/overview`, (p) => V(p, 'Sites')],
+  ['view', 'GET', '/api/disruptions', (p) => V(p, 'Ops') || V(p, 'Assign')], ['view', 'GET', '/api/disruptions/count', (p) => V(p, 'Ops') || V(p, 'Assign')],
+  ['edit', 'POST', `/api/disruptions/${X}/resolve`, (p) => E(p, 'Assign'), { action: 'accept-delay', note: 'اختبار المصفوفة' }],
   ['edit', 'POST', `/api/sites/${X}/tanks`, (p) => E(p, 'Sites'), { name: 'خزان', product: 'ديزل', capacity: 100, safetyLevel: 0, dailyUsage: 0 }],
   ['edit', 'PUT', `/api/sites/${X}/tanks/${X}`, (p) => E(p, 'Sites'), { name: 'خزان', product: 'ديزل', capacity: 100, safetyLevel: 0, dailyUsage: 0 }],
   ['edit', 'POST', `/api/sites/${X}/tanks/${X}/movements`, (p) => E(p, 'Sites'), { kind: 'Issue', qty: 1 }],
@@ -405,6 +408,7 @@ const iso = [
   ['POST', '/api/trips', { customerId: A.customer, stationId: X, sourceRef: 'x', product: 'ديزل', qtyRequested: 1 }],
   ['POST', '/api/custody/workorders', { vehicleId: A.vehicle, type: 'صيانة', description: 'غزو بين الشركات' }],
   ['POST', '/api/attachments', 'ISO-ATTACH'],
+  ['GET', `/api/sites/${site.id}/overview`], ['POST', `/api/disruptions/${A.trip}/resolve`, { action: 'accept-delay', note: 'غزو بين الشركات' }],
   ['GET', `/api/sites/${site.id}/tanks`], ['GET', `/api/sites/${site.id}/tanks/${tank.id}/movements`], ['GET', `/api/orders/${A.order}/reconciliation`],
   ['POST', `/api/sites/${site.id}/tanks/${tank.id}/movements`, { kind: 'Count', qty: 0, note: 'غزو بين الشركات' }],
   ['PUT', `/api/sites/${site.id}/tanks/${tank.id}`, { name: 'غزو', product: 'ديزل', capacity: 100, safetyLevel: 0, dailyUsage: 0 }],

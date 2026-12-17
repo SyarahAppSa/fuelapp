@@ -230,3 +230,89 @@ public static class ShipmentChain
         return null;
     }
 }
+
+/// <summary>The usage rate a tank projection runs on, and why (planned, actual 14-day average, or the higher of the two).</summary>
+public record UsageRate(decimal PerDay, string Basis, string BasisLabel, decimal Planned, decimal? Actual, decimal ActualDays);
+
+/// <summary>What a late or missing arrival does to a site tank: when it falls below its safety level and runs dry, and where it stands at the arrival.</summary>
+public record TankImpact(DateTimeOffset? BelowSafetyAt, DateTimeOffset? EmptyAt, DateTimeOffset? Arrival, decimal? BalanceAtArrival,
+    bool BelowSafetyBeforeArrival, decimal? ShortBelowSafety, double? HoursBelowSafety, bool EmptyBeforeArrival);
+
+/// <summary>
+/// «توقع رصيد الخزان» (pure, unit-tested): linear consumption at a daily rate from the current book balance.
+///  • actual usage: the sum of «صرف» movements of the last <see cref="HistoryDays"/> days divided by the days covered (the tank's first movement
+///    when it is younger), counted only with at least <see cref="MinActualDays"/> days of history;
+///  • the projection uses the higher of the planned and the actual rate (the conservative one), and says which;
+///  • a level is reached at now + (balance − level) / rate; a balance already at or under the level is reached now.
+/// </summary>
+public static class TankProjection
+{
+    public const int HistoryDays = 14;
+    public const decimal MinActualDays = 3;
+
+    /// <summary>Average daily issue over the last <paramref name="windowDays"/> days (or since <paramref name="since"/>, the tank's first movement).</summary>
+    public static (decimal? PerDay, decimal Days) ActualDaily(IEnumerable<(DateTimeOffset At, decimal Qty)> issues, DateTimeOffset? since, DateTimeOffset now, int windowDays = HistoryDays)
+    {
+        var from = now.AddDays(-windowDays);
+        if (since is { } s && s > from) from = s;
+        var days = (decimal)Math.Max(0, (now - from).TotalDays);
+        if (days <= 0) return (null, 0);
+        var sum = issues.Where(i => i.At >= from && i.At <= now).Sum(i => Math.Abs(i.Qty));
+        return (Math.Round(sum / Math.Max(1, days), 0), Math.Round(days, 1));
+    }
+
+    public static UsageRate Rate(decimal planned, decimal? actual, decimal actualDays)
+    {
+        var useActual = actual is { } x && actualDays >= MinActualDays;
+        if (!useActual) return new(planned, "planned", "الاستهلاك اليومي المخطط", planned, actual, actualDays);
+        if (actual!.Value > planned) return new(actual.Value, "actual", $"متوسط الصرف الفعلي لآخر {Math.Round(actualDays, 0)} يومًا (أعلى من المخطط)", planned, actual, actualDays);
+        return new(planned, "planned", "الاستهلاك اليومي المخطط (أعلى من متوسط الصرف الفعلي)", planned, actual, actualDays);
+    }
+
+    /// <summary>When the balance reaches <paramref name="level"/> at <paramref name="perDay"/> (null when nothing is consumed and it is above the level).</summary>
+    public static DateTimeOffset? WhenReaches(decimal balance, decimal level, decimal perDay, DateTimeOffset now)
+    {
+        if (balance <= level) return now;
+        if (perDay <= 0) return null;
+        return now.AddHours((double)((balance - level) / perDay * 24));
+    }
+
+    public static decimal BalanceAt(decimal balance, decimal perDay, DateTimeOffset now, DateTimeOffset at) =>
+        at <= now ? balance : Math.Max(0, Math.Round(balance - perDay * (decimal)(at - now).TotalHours / 24, 0));
+
+    /// <summary>Days the balance lasts above the safety level at the rate (null when nothing is consumed).</summary>
+    public static decimal? DaysOfCover(decimal balance, decimal safety, decimal perDay) => TankMath.DaysOfCover(balance, safety, perDay);
+
+    /// <summary>The tank until an arrival (null arrival: none expected — the tank keeps falling).</summary>
+    public static TankImpact Impact(decimal balance, decimal safety, decimal perDay, DateTimeOffset now, DateTimeOffset? arrival)
+    {
+        var below = WhenReaches(balance, safety, perDay, now);
+        var empty = WhenReaches(balance, 0, perDay, now);
+        if (arrival is not { } at)
+            return new(below, empty, null, null, below != null, null, null, empty != null);
+        var atArrival = BalanceAt(balance, perDay, now, at);
+        var beforeArrival = below is { } b && b < at;
+        return new(below, empty, at, atArrival, beforeArrival, beforeArrival ? Math.Max(0, safety - atArrival) : null,
+            beforeArrival ? Math.Round((at - below!.Value).TotalHours, 2) : null, empty is { } e && e < at);
+    }
+}
+
+/// <summary>
+/// Road time estimates (pure, unit-tested): great-circle distance × <see cref="RoadFactor"/> at <see cref="AvgKmh"/>, plus
+/// <see cref="LoadHours"/> at the filling station. Used to judge whether a trip can still arrive on time and to compare alternatives.
+/// </summary>
+public static class Travel
+{
+    public const double RoadFactor = 1.3, AvgKmh = 60, LoadHours = 1;
+
+    public static double Km(double lat1, double lng1, double lat2, double lng2)
+    {
+        const double R = 6371;
+        double Rad(double d) => d * Math.PI / 180;
+        var dLat = Rad(lat2 - lat1); var dLng = Rad(lng2 - lng1);
+        var h = Math.Sin(dLat / 2) * Math.Sin(dLat / 2) + Math.Cos(Rad(lat1)) * Math.Cos(Rad(lat2)) * Math.Sin(dLng / 2) * Math.Sin(dLng / 2);
+        return 2 * R * Math.Asin(Math.Min(1, Math.Sqrt(h)));
+    }
+
+    public static double DriveHours(double km) => Math.Round(km * RoadFactor / AvgKmh, 2);
+}

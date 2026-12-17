@@ -24,6 +24,8 @@ import OrderHub from './pages/OrderHub'
 import Reconciliation from './pages/Reconciliation'
 import Dispatch from './pages/Dispatch'
 import Documents, { DocumentView } from './pages/Documents'
+import SiteOps, { SitesList } from './pages/Sites'
+import Disruptions from './pages/Disruptions'
 
 export function useMe() {
   return useQuery({ queryKey: ['me'], queryFn: () => api<Me>('/api/me'), staleTime: 60_000, retry: false })
@@ -136,6 +138,13 @@ function Bell() {
   )
 }
 
+/** Open disruptions not accepted yet (side menu badge), refreshed every two minutes. */
+function DisruptionBadge() {
+  const { data } = useQuery({ queryKey: ['disruptions', 'count'], queryFn: () => api<{ open: number; critical: number }>('/api/disruptions/count'), refetchInterval: 120_000 })
+  if (!data?.open) return null
+  return <span className="nav-badge" aria-label={`${data.open} متعثرة، ${data.critical} حرجة`}>{data.open}</span>
+}
+
 function Layout() {
   const { data: me, isError, isLoading } = useMe()
   const nav = useNavigate()
@@ -158,6 +167,8 @@ function Layout() {
     { to: '/orders', label: 'طلبات العملاء', show: can(me, 'Ops') },
     { to: '/dispatch', label: 'لوحة التوزيع', show: can(me, 'Ops') },
     { to: '/trips', label: 'الرحلات', show: can(me, 'Ops') },
+    { to: '/disruptions', label: 'مركز معالجة التعثر', show: can(me, 'Ops') || can(me, 'Assign'), badge: 'disruptions' as const },
+    { to: '/sites', label: 'تشغيل المواقع', show: can(me, 'Sites') },
     { to: '/fill-reports', label: 'تقارير التعبئة', show: can(me, 'FillReports') },
     { to: '/loading-docs', label: 'توثيق التعبئة', show: can(me, 'FillReports') },
     { to: '/fill-report', label: 'تقرير الكميات والعمليات', show: can(me, 'Moves') },
@@ -176,7 +187,7 @@ function Layout() {
     <div className="app">
       <aside id="side-menu" className={`side${menu ? ' open' : ''}`} aria-label="القائمة الرئيسية">
         <div className="side-brand"><img src="/logo_mark.png" alt="" /><div><b>فيول آب</b><small>FULL APP</small></div></div>
-        <nav onClick={e => { if ((e.target as HTMLElement).closest('a')) setMenuAt(null) }}>{links.filter(l => l.show).map(l => <NavLink key={l.to} to={l.to} end={!['/custody', '/orders', '/documents', '/fill-reports', '/loading-docs'].includes(l.to)}>{l.label}</NavLink>)}</nav>
+        <nav onClick={e => { if ((e.target as HTMLElement).closest('a')) setMenuAt(null) }}>{links.filter(l => l.show).map(l => <NavLink key={l.to} to={l.to} end={!['/custody', '/orders', '/documents', '/fill-reports', '/loading-docs', '/sites'].includes(l.to)}>{l.label}{'badge' in l && <DisruptionBadge />}</NavLink>)}</nav>
       </aside>
       {menu && <div className="side-backdrop" onClick={() => setMenuAt(null)} aria-hidden="true" />}
       <div className="shell">
@@ -204,6 +215,9 @@ function Layout() {
           <Route path="/orders/:id" element={<OrderHub />} />
           <Route path="/orders/:id/reconciliation" element={<Reconciliation />} />
           <Route path="/dispatch" element={<Dispatch />} />
+          <Route path="/disruptions" element={<Disruptions />} />
+          <Route path="/sites" element={<SitesList />} />
+          <Route path="/sites/:id" element={<SiteOps />} />
           <Route path="/documents" element={<Documents />} />
           <Route path="/documents/:id" element={<DocumentView />} />
           <Route path="/assign" element={<Assignments />} />

@@ -58,6 +58,8 @@ builder.Services.AddScoped<ReadinessService>();
 builder.Services.AddScoped<TankLedger>();
 builder.Services.AddScoped<InvoiceService>();
 builder.Services.AddScoped<ReconciliationBuilder>();
+builder.Services.AddScoped<DisruptionService>();
+builder.Services.AddScoped<SiteOverviewBuilder>();
 builder.Services.AddSingleton(new OwnerDb(new DbContextOptionsBuilder<FuelUpDb>().UseNpgsql(Cs("Migrations") ?? runtimeCs).UseSnakeCaseNamingConvention().AddInterceptors(interceptor).Options));
 builder.Services.AddSingleton<DocumentAlertWorker>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<DocumentAlertWorker>());

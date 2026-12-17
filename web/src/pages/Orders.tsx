@@ -1,6 +1,6 @@
 // «طلبات العملاء»: list with filters and the order form. The order is the hub: opening one shows its trucks, quantities and documents.
 import { useState, type FormEvent } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { api, can, fmt, post } from '../api'
 import { useMe } from '../App'
@@ -12,7 +12,13 @@ export default function Orders() {
   const nav = useNavigate()
   const [filters, setFilters] = useState<Record<string, string>>({})
   const [page, setPage] = useState(1)
-  const [creating, setCreating] = useState(false)
+  // «طلب شحنة إضافية» from «تشغيل الموقع» opens the form prefilled: ?new=1&customerId=…&qty=…&priority=…&requestedTo=…&notes=…
+  const [params] = useSearchParams()
+  const prefill: Prefill | undefined = params.get('new') === '1' ? {
+    customerId: params.get('customerId') ?? undefined, qtyRequested: Number(params.get('qty')) || undefined, priority: params.get('priority') ?? undefined,
+    requestedTo: params.get('requestedTo') ?? undefined, notes: params.get('notes') ?? undefined,
+  } : undefined
+  const [creating, setCreating] = useState(!!prefill)
   const qs = new URLSearchParams({ ...Object.fromEntries(Object.entries(filters).filter(([, v]) => v)), page: String(page) }).toString()
   const list = useQuery({ queryKey: ['orders', qs], queryFn: () => api<{ total: number; size: number; items: OrderRow[] }>(`/api/orders?${qs}`) })
   const pages = list.data ? Math.max(1, Math.ceil(list.data.total / list.data.size)) : 1
@@ -29,7 +35,7 @@ export default function Orders() {
     <>
       <div className="spread"><h1>طلبات العملاء</h1>
         {can(me, 'Ops', 'Edit') && <button className="btn pri" onClick={() => setCreating(!creating)}>{creating ? 'إغلاق' : 'طلب عميل جديد'}</button>}</div>
-      {creating && <OrderForm onDone={(id) => { setCreating(false); nav(`/orders/${id}`) }} />}
+      {creating && <OrderForm prefill={prefill} onDone={(id) => { setCreating(false); nav(`/orders/${id}`) }} />}
       <form className="filter" onSubmit={search}>
         <div className="fg">
           <Field label="بحث: رقم الطلب، العميل، رقم أمر الشراء"><input name="q" maxLength={60} /></Field>
@@ -65,8 +71,10 @@ export default function Orders() {
   )
 }
 
+interface Prefill { customerId?: string; qtyRequested?: number; priority?: string; requestedTo?: string; notes?: string }
+
 /** Create, or edit with a reason (when `order` is given). Rate fields follow the order type. */
-export function OrderForm({ order, onDone }: { order?: OrderRow; onDone: (id: string) => void }) {
+export function OrderForm({ order, prefill, onDone }: { order?: OrderRow; prefill?: Prefill; onDone: (id: string) => void }) {
   const act = useAction()
   const customers = useCustomers()
   const [type, setType] = useState<OrderType>(order?.type ?? 'Transport')
@@ -83,17 +91,17 @@ export function OrderForm({ order, onDone }: { order?: OrderRow; onDone: (id: st
     <form className="filter" onSubmit={submit}>
       {act.banner}
       <div className="fg">
-        <Field label="العميل (موقع التسليم) *"><select name="customerId" required defaultValue={order?.customerId ?? ''}><option value="">اختر</option>{customers.data?.map(c => <option key={c.id} value={c.id}>{c.name} — {c.site}</option>)}</select></Field>
+        <Field label="العميل (موقع التسليم) *"><select name="customerId" required defaultValue={order?.customerId ?? prefill?.customerId ?? ''} key={customers.data ? 'loaded' : 'loading'}><option value="">اختر</option>{customers.data?.map(c => <option key={c.id} value={c.id}>{c.name} — {c.site}</option>)}</select></Field>
         <Field label="نوع الطلب *"><select name="type" value={type} onChange={e => setType(e.target.value as OrderType)}><option value="Transport">نقل فقط</option><option value="TransportAndSupply">نقل وتوريد</option></select></Field>
         <Field label="المنتج *"><input name="product" required defaultValue={order?.product ?? 'ديزل'} maxLength={40} /></Field>
-        <Field label="الكمية المطلوبة (لتر) *"><input name="qtyRequested" type="number" min={1} max={10000000} required defaultValue={order?.qtyRequested} /></Field>
-        <Field label="الأولوية *"><select name="priority" defaultValue={order?.priority ?? 'Scheduled'}><option value="Scheduled">مجدول</option><option value="Urgent">عاجل</option></select></Field>
+        <Field label="الكمية المطلوبة (لتر) *"><input name="qtyRequested" type="number" min={1} max={10000000} required defaultValue={order?.qtyRequested ?? prefill?.qtyRequested} /></Field>
+        <Field label="الأولوية *"><select name="priority" defaultValue={order?.priority ?? prefill?.priority ?? 'Scheduled'}><option value="Scheduled">مجدول</option><option value="Urgent">عاجل</option></select></Field>
         <Field label="التسليم من"><input name="requestedFrom" type="datetime-local" defaultValue={toLocalInput(order?.requestedFrom)} /></Field>
-        <Field label="التسليم حتى"><input name="requestedTo" type="datetime-local" defaultValue={toLocalInput(order?.requestedTo)} /></Field>
+        <Field label="التسليم حتى"><input name="requestedTo" type="datetime-local" defaultValue={toLocalInput(order?.requestedTo ?? prefill?.requestedTo)} /></Field>
         <Field label="رقم أمر الشراء لدى العميل"><input name="customerRef" maxLength={60} defaultValue={order?.customerRef} /></Field>
         <Field label="أجرة النقل (ريال/لتر)"><input name="transportRatePerLiter" type="number" step="0.001" min={0} max={100} defaultValue={order?.money?.transportRatePerLiter} /></Field>
         {type === 'TransportAndSupply' && <Field label="سعر بيع الوقود (ريال/لتر)"><input name="fuelPricePerLiter" type="number" step="0.001" min={0} max={100} defaultValue={order?.money?.fuelPricePerLiter} /></Field>}
-        <Field label="ملاحظات"><input name="notes" maxLength={1000} defaultValue={order?.notes} /></Field>
+        <Field label="ملاحظات"><input name="notes" maxLength={1000} defaultValue={order?.notes ?? prefill?.notes} /></Field>
         {order && <Field label="سبب التعديل *"><input name="reason" required minLength={3} maxLength={500} /></Field>}
       </div>
       <div className="actions"><button className="btn pri" disabled={act.busy}>{order ? 'حفظ التعديل' : 'إنشاء الطلب'}</button></div>
