@@ -1,7 +1,7 @@
 // Truck file: all parts installed now, replacement history, maintenance cost, and the custody held by its current driver.
 // Installed parts belong to the truck; the driver's custody is listed separately (a driver change does not move parts).
 import { useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { api, fmt, ksa } from '../api'
 import { Field, Panel } from '../ui'
@@ -23,7 +23,9 @@ export default function TruckFile() {
   const nav = useNavigate()
   const meta = useMeta()
   const [range, setRange] = useState({ from: '', to: '' })
-  const [tab, setTab] = useState<'file' | 'docs' | 'ready'>('file')
+  // ?tab=ready / ?tab=docs (from the work board: «جاهزية الإسناد») opens that tab
+  const [sp] = useSearchParams()
+  const [tab, setTab] = useState<'file' | 'docs' | 'ready'>(() => (['docs', 'ready'].includes(sp.get('tab') ?? '') ? sp.get('tab') as 'docs' | 'ready' : 'file'))
   const qs = new URLSearchParams(Object.entries(range).filter(([, v]) => v)).toString()
   const q = useQuery({ queryKey: ['custody', 'truck', id, qs], queryFn: () => api<File>(`/api/custody/vehicles/${id}?${qs}`) })
   const f = q.data

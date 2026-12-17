@@ -144,6 +144,8 @@ public class OrderService(FuelUpDb db, TripService trips, AuditWriter audit, Rea
         await using var tx = db.IsPostgres ? await db.Database.BeginTransactionAsync(ct) : null;
         await readiness.LockAsync(vehicle.Id, driver.Id, ct);
         var check = await readiness.CheckAsync(vehicle.Id, driver.Id, TripPhases.NewWindow(i.Eta, await readiness.LimitsAsync(ct)), null, ct: ct);
+        // «ناقص مستند»: a required order document (e.g. the customer's purchase order) not attached yet blocks the dispatch first
+        if (await OrderDocs.BlocksAsync(db, o, ct) is { Count: > 0 } docBlocks) check = check with { Blocks = [.. docBlocks, .. check.Blocks] };
         var overrideReason = Clean(i.OverrideReason);
         var overridden = ReadinessService.Enforce(a, check, overrideReason, "لا يمكن إسناد الرحلة");
 

@@ -4,6 +4,7 @@
 // Run on a fresh database with the demo seed: API=http://127.0.0.1:5005 node tests/loading-docs.mjs
 import { randomUUID } from 'node:crypto';
 import { call as rawCall, token, login, B } from './fuauth.mjs';
+import { attachRequiredDocs } from './order-docs.mjs';
 async function call(...args) { for (let i = 0; ; i++) { const r = await rawCall(...args); if (r.s !== 429 || i > 30) return r; await new Promise(res => setTimeout(res, 3000)); } }
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1 };
 const P = (t, p, b) => call(t, 'POST', p, b ?? {});
@@ -34,6 +35,7 @@ const me1 = (await G(d1, '/api/me')).j;
 const stations = (await G(admin, '/api/master/stations')).j, customers = (await G(admin, '/api/master/customers')).j;
 const aramco = stations.find(s => s.type === 'Aramco'), station = stations.find(s => s.type === 'Station'), yard = stations.find(s => s.type === 'MaysanYard');
 const order = (await P(sup, '/api/orders', { customerId: customers[0].id, type: 'Transport', product: 'ديزل', qtyRequested: 36000, priority: 'Scheduled', customerRef: `PO-${tag}` })).j.order;
+await attachRequiredDocs(sup, order.id);   // «أمر الشراء من العميل» is required before dispatch
 const dispatch = async (st, n) => (await P(sup, `/api/orders/${order.id}/trips`, { vehicleId: me1.vehicles[0].id, stationId: st.id, sourceRef: `LO-${tag}-${n}`, qty: 12000 })).j;
 const tA = await dispatch(aramco, 'A'), tB = await dispatch(station, 'B'), tC = await dispatch(yard, 'C');
 ok(order?.no && tA.tripId && tB.tripId && tC.tripId, `order ${order?.no} with trips ${tA.tripNo} (أرامكو), ${tB.tripNo} (محطة), ${tC.tripNo} (حوش ميسان) for driver1`);

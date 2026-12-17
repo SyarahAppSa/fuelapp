@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import { NavLink, Navigate, Route, Routes, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import qrcode from 'qrcode-generator'
 import { api, can, enrollMfa, ksa, login, logout, post, verifyMfa, type LoginStep, type Me } from './api'
@@ -26,6 +26,8 @@ import Dispatch from './pages/Dispatch'
 import Documents, { DocumentView } from './pages/Documents'
 import SiteOps, { SitesList } from './pages/Sites'
 import Disruptions from './pages/Disruptions'
+import WorkBoard from './pages/WorkBoard'
+import Palette from './Palette'
 
 export function useMe() {
   return useQuery({ queryKey: ['me'], queryFn: () => api<Me>('/api/me'), staleTime: 60_000, retry: false })
@@ -163,7 +165,9 @@ function Layout() {
   if (isError) return <Navigate to="/login" replace />
   if (isLoading) return <div className="sub" style={{ padding: 24 }}>جارٍ التحميل…</div>
   const links = [
-    { to: '/', label: 'لوحة التحكم', show: can(me, 'Ops') },
+    // «لوحة عملي»: every office account starts here (its items are filtered by permission on the server); drivers keep their own pages
+    { to: '/', label: 'لوحة عملي', show: me?.role !== 'Driver' },
+    { to: '/dashboard', label: 'لوحة التحكم', show: can(me, 'Ops') },
     { to: '/orders', label: 'طلبات العملاء', show: can(me, 'Ops') },
     { to: '/dispatch', label: 'لوحة التوزيع', show: can(me, 'Ops') },
     { to: '/trips', label: 'الرحلات', show: can(me, 'Ops') },
@@ -195,14 +199,17 @@ function Layout() {
           <button type="button" className="btn menu-btn" aria-controls="side-menu" aria-expanded={menu} aria-label="القائمة"
             onClick={() => setMenuAt(menu ? null : pathname)}><span aria-hidden="true">☰</span> القائمة</button>
           <div className="end">
+            <button type="button" className="btn search-btn" onClick={() => dispatchEvent(new CustomEvent('fuelup:palette'))} aria-label="بحث موحّد (Ctrl+K)"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg> <span className="search-l">بحث</span> <kbd>Ctrl K</kbd></button>
             <Bell />
             <span className="chip-user">{me?.displayName ?? '…'}</span>
             <button className="btn" onClick={async () => { await logout(); qc.clear(); nav('/login') }}>خروج</button>
           </div>
         </header>
         <Routes>
-          {/* the dashboard needs Ops; anyone else starts on the first page his sections open (custody, fill reports, attendance…) */}
-          <Route path="/" element={can(me, 'Ops') ? <Dashboard /> : <Navigate to={links.find(l => l.show && !['/', '/attendance', '/my-custody', '/security'].includes(l.to))?.to ?? (me?.driverId ? '/my-custody' : '/attendance')} replace />} />
+          {/* office accounts start on «لوحة عملي»; a driver starts on the first page his sections open (custody, attendance…).
+              Old dashboard links (/?from=…&to=…) still open the dashboard. */}
+          <Route path="/" element={<Home driver={me?.role === 'Driver'} fallback={links.find(l => l.show && !['/', '/dashboard', '/attendance', '/my-custody', '/security'].includes(l.to))?.to ?? (me?.driverId ? '/my-custody' : '/attendance')} />} />
+          <Route path="/dashboard" element={can(me, 'Ops') ? <Dashboard /> : <Navigate to="/" replace />} />
           <Route path="/trips" element={<Trips />} />
           <Route path="/fill-report" element={<FillReport />} />
           <Route path="/security" element={<Security />} />
@@ -231,8 +238,15 @@ function Layout() {
           <Route path="/my-custody" element={<MyCustody />} />
         </Routes>
       </div>
+      <Palette pages={links.filter(l => l.show)} />
     </div>
   )
+}
+
+function Home({ driver, fallback }: { driver: boolean; fallback: string }) {
+  const [params] = useSearchParams()
+  if (params.has('from') || params.has('to')) return <Navigate to={`/dashboard?${params}`} replace />
+  return driver ? <Navigate to={fallback} replace /> : <WorkBoard />
 }
 
 export default function App() {

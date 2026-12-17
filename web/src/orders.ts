@@ -22,6 +22,8 @@ export interface Hub {
   order: OrderRow; createdBy?: string; trips: HubTrip[]; history: History[]
   photos: { reportId: string; reportNo: string; tripNo: string; items: { id: string; kind: string; label: string }[] } | null
   money: { transportRatePerLiter?: number; fuelPricePerLiter?: number; ratePerLiter: number; revenueEstimate: number; orderValue: number } | null
+  /** who acts next on the order (same rule as «لوحة عملي») and the required documents still missing */
+  nextActor?: { role: string; action: string; user?: string } | null; missingDocuments?: { code: string; name: string }[]
 }
 
 export const orderChip: Record<OrderStatus, string> = { New: 'st-WaitingLoad', Planned: 'st-Loaded', InProgress: 'st-EnRoute', Delivered: 'st-Approved', Closed: 'st-Closed', Cancelled: 'st-Cancelled' }

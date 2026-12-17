@@ -3,6 +3,7 @@
 // company isolation, legacy trip linking, dispatch board, order no. in trip views and the driver's fill-report list.
 // Run on a fresh database with the demo seed: API=http://127.0.0.1:5005 node tests/orders.mjs
 import { call as rawCall, token, login } from './fuauth.mjs';
+import { attachRequiredDocs } from './order-docs.mjs';
 async function call(...args) { for (let i = 0; ; i++) { const r = await rawCall(...args); if (r.s !== 429 || i > 30) return r; await new Promise(res => setTimeout(res, 3000)); } }
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1 };
 const P = (t, p, b) => call(t, 'POST', p, b ?? {});
@@ -28,10 +29,12 @@ const reader = (await login(`ordview.${tag}`, 'Orders-Viewer-Pass-26')).token;
 // ── create both types ─────────────────────────────────────────────────────────────────────────────────────────────
 let r = await P(sup, '/api/orders', { customerId: C1.id, type: 'Transport', product: 'ديزل', qtyRequested: 12000, priority: 'Scheduled', requestedFrom: day(-1), requestedTo: day(5), customerRef: `PO-${tag}`, transportRatePerLiter: 0.12, fuelPricePerLiter: 1.7 });
 const tOrder = r.j.order;
+await attachRequiredDocs(sup, tOrder.id);   // «أمر الشراء من العميل» is required before dispatch
 ok(r.s === 200 && /^SO-\d{4}-\d{4}$/.test(tOrder.no) && tOrder.typeLabel === 'نقل فقط' && tOrder.status === 'New', `transport-only order created ${tOrder?.no} (status «${tOrder?.statusLabel}»)`);
 ok(r.j.money && r.j.money.fuelPricePerLiter === null && r.j.money.transportRatePerLiter === 0.12, 'transport only: fuel price is not kept, transport rate is');
 r = await P(sup, '/api/orders', { customerId: C2.id, type: 'TransportAndSupply', product: 'ديزل', qtyRequested: 7000, priority: 'Urgent', requestedTo: day(2), transportRatePerLiter: 0.12, fuelPricePerLiter: 1.7, notes: 'مولدات المصنع' });
 const sOrder = r.j.order;
+await attachRequiredDocs(sup, sOrder.id);
 ok(r.s === 200 && sOrder.typeLabel === 'نقل وتوريد' && sOrder.priorityLabel === 'عاجل' && r.j.money.fuelPricePerLiter === 1.7, `transport & supply order ${sOrder.no}: urgent, fuel price 1.70`);
 ok(Number(sOrder.no.slice(-4)) === Number(tOrder.no.slice(-4)) + 1, 'order numbers are sequential');
 ok((await P(sup, '/api/orders', { customerId: C1.id, type: 'Transport', product: 'ديزل', qtyRequested: 0, priority: 'Scheduled' })).s === 400, 'quantity 0 refused');
@@ -93,6 +96,7 @@ ok((await P(gulf, `/api/orders/${sOrder.id}/trips`, { vehicleId: V1.id, stationI
 // ── late flag ─────────────────────────────────────────────────────────────────────────────────────────────────────
 r = await P(sup, '/api/orders', { customerId: C1.id, type: 'Transport', product: 'ديزل', qtyRequested: 5000, priority: 'Scheduled', requestedFrom: day(-3), requestedTo: day(-1), customerRef: `LATE-${tag}` });
 const lOrder = r.j.order;
+await attachRequiredDocs(sup, lOrder.id);
 ok(lOrder.totals.late === true, 'order whose window ended with quantity missing is late');
 ok((await G(sup, '/api/orders?late=true')).j.items.some(x => x.id === lOrder.id) && !(await G(sup, '/api/orders?late=true')).j.items.some(x => x.id === tOrder.id), 'late-only filter');
 ok((await G(sup, `/api/orders?q=LATE-${tag}`)).j.items.length === 1, 'search by customer PO no.');

@@ -9,6 +9,7 @@ import { Field, Hint, Panel, useAction } from '../ui'
 import { DEF, TERMS } from '../glossary'
 import { dateOnly, fillChip, fillLabel, orderChip, sar, type Hub } from '../orders'
 import { OrderForm } from './Orders'
+import { NextActorChip, OrderDocsPanel } from '../work'
 
 function Photo({ id, label, onOpen }: { id: string; label: string; onOpen: (url: string, label: string) => void }) {
   const [url, setUrl] = useState<string | null>(null)
@@ -56,7 +57,8 @@ export default function OrderHub() {
       <div className="spread noprint">
         <div className="row"><button className="btn" onClick={() => nav(-1)}>← رجوع</button><Link className="btn" to="/orders">طلبات العملاء</Link>
           <h1 className="num">{o.no}</h1><span className={`chip ${orderChip[o.status]}`}>{o.statusLabel}</span>
-          <span className={`chip ${o.priority === 'Urgent' ? 'st-UnderReview' : 'st-WaitingLoad'}`}>{o.priorityLabel}</span>{t.late && <span className="chip st-UnderReview">متأخر</span>}</div>
+          <span className={`chip ${o.priority === 'Urgent' ? 'st-UnderReview' : 'st-WaitingLoad'}`}>{o.priorityLabel}</span>{t.late && <span className="chip st-UnderReview">متأخر</span>}
+          {(h.missingDocuments?.length ?? 0) > 0 && <span className="chip st-UnderReview" data-doc-missing>ناقص مستند: {h.missingDocuments!.map(m => m.name).join('، ')}</span>}</div>
         <div className="row">
           {edit && <Link className="btn pri" to={`/dispatch?order=${o.id}`}>إسناد شاحنة</Link>}
           <Link className="btn" to={`/orders/${o.id}/reconciliation`}>مطابقة الشحنة</Link>
@@ -69,6 +71,7 @@ export default function OrderHub() {
         </div>
       </div>
       {act.banner}
+      <NextActorChip next={h.nextActor} />
       {mode === 'edit' && <OrderForm order={o} onDone={() => setMode('')} />}
       {(mode === 'close' || mode === 'cancel') && (
         <form className="filter" onSubmit={e => reasonAction(e, mode)}>
@@ -102,6 +105,7 @@ export default function OrderHub() {
         </div>
       </section>
       {o.notes && <div className="card" style={{ padding: 12, marginTop: 12 }}><b>ملاحظات:</b> {o.notes}</div>}
+      <OrderDocsPanel orderId={o.id} me={me} open={o.status !== 'Closed' && o.status !== 'Cancelled'} />
 
       <Panel title={`الشاحنات والرحلات (${h.trips.length})`}>
         <div className="tblw"><table>

@@ -60,6 +60,7 @@ builder.Services.AddScoped<InvoiceService>();
 builder.Services.AddScoped<ReconciliationBuilder>();
 builder.Services.AddScoped<DisruptionService>();
 builder.Services.AddScoped<SiteOverviewBuilder>();
+builder.Services.AddScoped<WorkService>();
 builder.Services.AddSingleton(new OwnerDb(new DbContextOptionsBuilder<FuelUpDb>().UseNpgsql(Cs("Migrations") ?? runtimeCs).UseSnakeCaseNamingConvention().AddInterceptors(interceptor).Options));
 builder.Services.AddSingleton<DocumentAlertWorker>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<DocumentAlertWorker>());
@@ -156,12 +157,14 @@ else if (MfaService.Exempt.Count > 0) app.Logger.LogWarning("Trial environment: 
     await Bootstrap.RunAsync(owner, tenant, cfg, app.Logger);
     await PresetSync.RunAsync(owner, tenant, app.Logger);
     await DocumentService.SeedAsync(owner, tenant);
+    await OrderDocs.SeedAsync(owner, tenant);
     await DemoKit.RunAsync(owner, tenant, cfg, app.Logger);
     if (cfg.GetValue<bool>("Seed:OpsScenario"))
     {
         try { await OpsScenario.RunAsync(owner, tenant, cfg, app.Environment, app.Logger); }
         catch (Exception e) { app.Logger.LogError(e, "Ops scenario failed"); tenant.Clear(); }
     }
+    await WorkBoardDemo.RunAsync(owner, tenant, cfg, app.Logger);
     if (Cs("Migrations") is null)
         app.Logger.LogWarning("ConnectionStrings:Migrations is not set: the API runs with the owner role. Use a separate restricted role in production.");
 }
