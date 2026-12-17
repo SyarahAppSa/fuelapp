@@ -129,64 +129,6 @@
   .rc-node { align-self: flex-start } .rc-steps .recon-label { justify-content: flex-start; text-align: start } .rc-steps .recon-qty, .rc-steps .recon-diff { text-align: start }
 }
 
-/* ── sites: tank gauge, projection timeline ──────────────────────────────── */
-.so-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: var(--sp-4) }
-.so-site { display: flex; flex-direction: column; gap: 12px; padding: 16px 18px; color: inherit; text-decoration: none; transition: box-shadow .15s, border-color .15s }
-.so-site:hover { border-color: var(--brand-line); box-shadow: var(--shadow) } .so-site.flag { border-color: var(--crit); box-shadow: inset 0 0 0 1px var(--crit) }
-.so-site-h { display: flex; align-items: center; gap: 10px } .so-site-h > div { flex: 1; min-width: 0 }
-.so-site-ic { flex: none; width: 38px; height: 38px; border-radius: var(--r-md); display: grid; place-items: center; background: var(--brand-soft); color: var(--brand) }
-.so-site-tanks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px }
-.so-site-tanks li { display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-sm) }
-.tg-mini { position: relative; height: 8px; border-radius: 99px; background: var(--surface-3) }
-.tg-mini i { position: absolute; inset-block: 0; inset-inline-start: 0; border-radius: 99px; background: var(--brand) }
-.tg-mini b { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--crit); border-radius: 2px }
-li.low .tg-mini i, .disr-tank.bad .tg-mini i { background: var(--crit) }
-.siteops { display: flex; flex-direction: column; gap: var(--sp-4) } .siteops .so-alerts, .siteops .so-tanks { margin-top: 0 }
-.so-alert { border-radius: var(--r-lg); background: var(--surface); border: 1px solid var(--line) }
-.so-alert.ok { flex-direction: row; align-items: center; gap: 8px; border-color: color-mix(in srgb, var(--ok) 40%, var(--line)); background: var(--ok-soft) }
-.so-alert-h { display: flex; flex-wrap: wrap; gap: 8px; align-items: center }
-.so-tanks { grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: var(--sp-4) }
-.so-tank { padding: 0; gap: 0 } .so-tank .ds-card-b { display: flex; flex-direction: column; gap: 14px }
-.so-tank.low { border-color: var(--crit); box-shadow: inset 0 0 0 1px var(--crit) }
-.tg { display: flex; flex-direction: column; gap: 4px }
-.tg-bar { position: relative; height: 26px; border-radius: var(--r-md); background: var(--surface-3); overflow: visible }
-.tg-fill { position: absolute; inset-block: 0; inset-inline-start: 0; border-radius: var(--r-md); background: linear-gradient(90deg, var(--brand), color-mix(in srgb, var(--brand) 70%, var(--cyan)));
-  display: flex; align-items: center; justify-content: flex-end; padding-inline: 8px; min-width: 38px }
-.tg-fill span { color: #fff; font-size: 12px; font-weight: 700 }
-.tg.low .tg-fill { background: var(--crit) }
-.tg-safety { position: absolute; top: -5px; bottom: -5px; width: 0; border-inline-start: 2px dashed var(--crit); transform: translateX(50%) }
-.tg-sensor { position: absolute; top: 2px; bottom: 2px; width: 4px; border-radius: 2px; background: var(--warn); box-shadow: 0 0 0 2px var(--surface) }
-.tg-scale { position: relative; display: flex; justify-content: space-between; font-size: 11px; color: var(--ink-3); height: 16px }
-.tg-safety-l { position: absolute; transform: translateX(50%); color: var(--crit); font-weight: 700; white-space: nowrap }
-.so-read { display: grid; grid-template-columns: 1fr 1fr; gap: 10px }
-.so-read > div { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: var(--r-md); background: var(--surface-2); min-width: 0 }
-.so-read b { font-size: 19px } .so-read .warn { color: var(--warn) }
-.so-sdiff { font-size: 12px; color: var(--ink-3) } .so-sdiff.d { color: var(--warn); font-weight: 700 }
-.so-kv { grid-template-columns: repeat(3, minmax(0, 1fr)) } .so-kv b { font-size: 16px }
-.so-proj { display: flex; flex-direction: column; gap: 10px; padding-top: 12px; border-top: 1px solid var(--line) }
-.so-proj-h { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 10px; align-items: baseline }
-.so-arr { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: var(--fs-sm) } .so-arr .sub { flex-basis: 100% }
-.tp { display: flex; flex-direction: column; gap: 8px }
-.tp-axis { position: relative; height: 64px; margin: 0 26px; border-bottom: 0 }
-.tp-axis::before { content: ""; position: absolute; top: 14px; inset-inline: 0; height: 4px; border-radius: 4px; background: var(--surface-3) }
-.tp-zone { position: absolute; top: 12px; height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--crit) 30%, transparent) }
-.tp-pt { position: absolute; top: 6px; transform: translateX(50%); display: flex; flex-direction: column; align-items: center; gap: 1px; font-size: 11px; white-space: nowrap; text-align: center }
-.tp-pt i { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; background: var(--surface); border: 3px solid var(--ink-3); color: var(--ink) }
-.tp-pt b { font-size: 11px; margin-top: 2px } .tp-pt small { color: var(--ink-3); font-size: 10.5px }
-.tp-pt.now i { border-color: var(--brand) } .tp-pt.below i { border-color: var(--crit) } .tp-pt.below b { color: var(--crit) }
-.tp-pt.empty i { border-color: var(--crit); background: var(--crit) } .tp-pt.arrive i { border-color: var(--ok); background: var(--ok); color: #fff }
-.tp.bad .tp-pt.arrive i { border-color: var(--crit); background: var(--crit) }
-.tp-verdict { align-self: flex-start; padding: 4px 10px; border-radius: var(--r-pill); font-size: 12px; font-weight: 700 }
-.tp.ok .tp-verdict { background: var(--ok-soft); color: var(--ok) } .tp.warn .tp-verdict { background: var(--warn-soft); color: var(--warn) } .tp.bad .tp-verdict { background: var(--crit-soft); color: var(--crit) }
-.so-card { margin: 0 } .so-orders { border-top: 1px solid var(--line) }
-.so-two { gap: var(--sp-4) } .so-list li { padding: 8px 10px; border-radius: var(--r-md); background: var(--surface-2) }
-.so-ltabs { padding: 0 14px } .so-in { color: var(--ok); font-weight: 700 } .so-out { color: var(--crit); font-weight: 700 }
-.so-disr { color: var(--crit); font-weight: 700 }
-@media (max-width: 640px) {
-  .so-tanks, .so-grid { grid-template-columns: 1fr } .so-kv { grid-template-columns: repeat(2, minmax(0, 1fr)) }
-  .tp-axis { margin: 0 22px; height: 72px } .tp-pt small { display: none }
-}
-
 /* ── disruptions (decision drawer; the cards are under «ops2») ── */
 .disr-decide { border-top: 0; padding: 0; gap: 14px }
 .disr-modes { display: grid; gap: 8px }
@@ -243,11 +185,6 @@ td.oh-qc.diff .q-diff { background: var(--crit-soft); border-radius: var(--r-sm)
 .wb-kinds .ds-tabs > button { flex: none; white-space: nowrap }
 
 /* review fixes: dispatch tables fit their half; trips list fits 1240px without clipping */
-/* projection: the arrival label sits above the axis so it never collides with «تحت حد الأمان» / «ينفد» below it */
-.tp-axis { height: 92px } .tp-axis::before { top: 40px } .tp-zone { top: 38px } .tp-pt { top: 32px }
-.tp-pt.arrive { top: auto; bottom: calc(100% - 52px); flex-direction: column-reverse }
-.tp-pt.arrive b { margin: 0 0 2px }
-@media (max-width: 640px) { .tp-axis { height: 84px } }
 .rd-facts > * { display: flex; flex-direction: column; gap: 2px } .rd-facts { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) }
 @media (max-width: 640px) { .rd-facts { grid-template-columns: 1fr } }
 
@@ -438,7 +375,7 @@ a.chip.dp-trip { font-size: 11.5px; padding: 0 8px; text-decoration: none; white
 .disr-more > summary > svg:first-child { color: var(--ink-3) } .disr-more[open] > summary { border-bottom: 1px solid var(--line) } .disr-more[open] .ds-coll-c { transform: rotate(180deg) }
 .disr-alts { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px }
 .disr-alt-t { border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; box-shadow: none }
-.disr-alt-t .tblw { overflow-x: auto } .disr-alt-t th { position: static }
+.disr-alt-t.ds-list .tblw { overflow-x: auto } .disr-alt-t.ds-list th { position: static }
 .disr-alt-t input[type=radio] { width: auto } .disr-alt-t tr.sel td { background: var(--ok-soft) }
 .disr-alt-t .disr-pos { max-width: 220px }
 .disr-excluded h5 { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; font-size: var(--fs-sm); color: var(--ink-2) }
@@ -469,3 +406,77 @@ a.chip.dp-trip { font-size: 11.5px; padding: 0 8px; text-decoration: none; white
   .ds-axis-lg .solid.t-crit i { background: var(--crit) } .ds-axis-lg .solid.t-ok i { background: var(--ok) } .ds-axis-lg .solid.t-warn i { background: var(--warn) }
   .ds-axis-lg .t-crit b { color: var(--crit) } .ds-axis-lg small { color: var(--ink-3); flex-basis: 100%; padding-inline-start: 16px }
 }
+
+/* ── sites list ── */
+.st-rows { list-style: none; margin: 0; padding: 0 }
+.st-row + .st-row { border-top: 1px solid var(--line) }
+.st-a { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(0, 2fr) auto; gap: 12px 24px; align-items: center; padding: 14px 18px; color: inherit; text-decoration: none; position: relative }
+.st-a:hover { background: var(--surface-2) }
+.st-row.h-crit .st-a { box-shadow: inset -3px 0 0 var(--crit) } .st-row.h-warn .st-a { box-shadow: inset -3px 0 0 var(--warn) }
+.st-site { display: flex; align-items: center; gap: 12px; min-width: 0 } .st-site .ds-cell { --cell-max: 100% }
+.st-ic { flex: none; width: 38px; height: 38px; border-radius: var(--r-md); display: grid; place-items: center; background: var(--brand-soft); color: var(--brand) }
+.st-row.h-crit .st-ic { background: var(--crit-soft); color: var(--crit) } .st-row.h-warn .st-ic { background: var(--warn-soft); color: var(--warn) }
+.st-tanks { display: flex; flex-direction: column; gap: 6px; min-width: 0 }
+.st-tank { display: grid; grid-template-columns: minmax(90px, 140px) minmax(80px, 1fr) 130px 86px; gap: 12px; align-items: center; font-size: var(--fs-sm) }
+.st-tank.off { opacity: .55 }
+.st-tank-n { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.st-tank-q { text-align: end; white-space: nowrap; font-weight: 600 } .st-tank-q .sub { font-weight: 400 }
+.st-tank-c { display: inline-flex; align-items: center; gap: 3px; color: var(--ink-3); font-size: var(--fs-xs); white-space: nowrap } .st-tank-c.warn { color: var(--warn); font-weight: 700 } .st-tank-c.crit { color: var(--crit); font-weight: 700 }
+.st-st { display: inline-flex; align-items: center; gap: 8px; justify-self: end }
+@media (max-width: 1100px) { .st-a { grid-template-columns: minmax(0, 1fr) auto } .st-tanks { grid-column: 1 / -1; grid-row: 2 } .st-st { grid-row: 1; grid-column: 2 } }
+@media (max-width: 640px) {
+  .st-a { padding: 12px 14px; gap: 10px }
+  .st-tank { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px } .st-tank .ds-level { grid-column: 1 / -1; grid-row: 2 } .st-tank-c { grid-column: 2; grid-row: 1 } .st-tank-q { grid-column: 1 / -1; grid-row: 3; text-align: start; font-size: var(--fs-xs) }
+  .st-st .chip { font-size: 11px }
+}
+
+/* ── site operations ── */
+.siteops { display: flex; flex-direction: column; gap: var(--sp-4) }
+.so-alerts { display: flex; flex-direction: column; gap: 8px }
+.so-alert { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px 12px; align-items: center; padding: 12px 14px; border-radius: var(--r-lg); background: var(--surface); border: 1px solid var(--line); border-inline-start-width: 4px }
+.so-alert.critical { border-color: color-mix(in srgb, var(--crit) 35%, var(--line)); border-inline-start-color: var(--crit); background: color-mix(in srgb, var(--crit-soft) 45%, var(--surface)) }
+.so-alert.warning { border-color: color-mix(in srgb, var(--warn) 35%, var(--line)); border-inline-start-color: var(--warn) }
+.so-alert.info { border-inline-start-color: var(--info) }
+.so-alert.ok { display: flex; align-items: center; gap: 8px; color: var(--ok); font-weight: 600; border-inline-start-color: var(--ok); background: var(--ok-soft) }
+.so-alert-ic { align-self: start; width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: var(--surface-2); color: var(--ink-3) }
+.so-alert.critical .so-alert-ic { background: var(--crit-soft); color: var(--crit) } .so-alert.warning .so-alert-ic { background: var(--warn-soft); color: var(--warn) } .so-alert.info .so-alert-ic { background: var(--info-soft); color: var(--info) }
+.so-alert-c { display: flex; flex-direction: column; gap: 3px; min-width: 0 }
+.so-alert-h { display: flex; flex-wrap: wrap; gap: 8px; align-items: center } .so-alert-h b { font-size: var(--fs-md); line-height: 1.5 }
+.so-reason { font-size: var(--fs-sm); line-height: 1.6; color: var(--ink-2); overflow-wrap: anywhere }
+.so-actions { display: flex; flex-direction: column; gap: 6px; align-self: center } .so-actions .btn { white-space: nowrap }
+.so-tanks { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: var(--sp-4) }
+.so-tank { min-width: 0 } .so-tank.off { opacity: .6 }
+.so-tank.low { border-color: color-mix(in srgb, var(--crit) 55%, var(--line)) }
+.so-tank .ds-card-b { display: flex; flex-direction: column; gap: 14px }
+.so-tank-b { display: flex; gap: 18px; align-items: flex-start }
+.so-tank-f { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px }
+.so-book { display: flex; flex-direction: column } .so-book b { font-size: var(--fs-2xl); line-height: 1.2 }
+.so-tank-f .ds-facts dd { display: flex; flex-direction: column; align-items: flex-end } .so-tank-f .ds-facts dd .sub { font-size: 11px }
+.so-tank-f .ds-facts dt { display: inline-flex; align-items: center; gap: 4px }
+.so-sdiff.d { color: var(--warn); font-weight: 700; font-size: var(--fs-xs) } .so-tank-f .warn { color: var(--warn) }
+.so-warn { color: var(--warn) } .so-bad { color: var(--crit) }
+.so-proj { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line) }
+.so-proj-h { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 10px; align-items: baseline } .so-proj-h .sub { font-size: var(--fs-xs) }
+.so-proj .ds-axis { padding: 0 }
+.so-arr { display: flex; gap: 8px; align-items: flex-start; font-size: var(--fs-sm); line-height: 1.6 } .so-arr > svg { flex: none; margin-top: 4px; color: var(--ink-3) } .so-arr-t .sub { display: block; font-size: var(--fs-xs) }
+.so-noproj { padding: 8px 0 }
+.so-card { margin: 0 } .so-card.ds-list .tblw { overflow-x: auto } .so-card.ds-list th { position: static } .nowrap { white-space: nowrap }
+.so-next { display: inline-block; max-width: 170px; font-size: var(--fs-xs); color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.so-disr { text-decoration: none } .so-disr:hover .ds-reason-t { text-decoration: underline }
+.so-ledger .ds-coll-b { padding: 0 } .so-ledger .ds-list { border: 0; box-shadow: none; border-radius: 0 }
+.so-ltabs { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 14px; border-bottom: 1px solid var(--line) } .so-ltabs .ds-tabs { border-bottom: 0 }
+.so-in { color: var(--ok); font-weight: 700 } .so-out { color: var(--crit); font-weight: 700 }
+.so-link { font-size: var(--fs-xs); font-weight: 700; color: var(--warn) }
+.so-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px }
+.so-list li { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: var(--r-md); background: var(--surface-2); font-size: var(--fs-sm) } .so-list li .sub { font-size: var(--fs-xs); line-height: 1.5 }
+.so-cost-hl { display: flex; flex-direction: column; gap: 1px; padding: 10px 12px; border-radius: var(--r-md); background: var(--brand-soft) } .so-cost-hl b { font-size: var(--fs-xl); color: var(--brand) } .so-cost-hl .sub { font-size: var(--fs-xs) }
+.so-cost .ds-facts dt { display: inline-flex; align-items: center; gap: 4px } .so-cost .ds-facts dd .sub { font-size: 11px }
+.so-cost-b { font-size: 11px; line-height: 1.6 }
+.ds-apanel-h h2 { display: inline-flex; align-items: center; gap: 5px }
+@media (max-width: 640px) {
+  .so-alert { grid-template-columns: auto minmax(0, 1fr); padding: 12px } .so-actions { grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap }
+  .so-tanks { grid-template-columns: minmax(0, 1fr) } .so-tank-b { gap: 14px } .ds-tank-v { width: 70px; height: 132px }
+}
+.so-detail .ds-detail-a { position: static; max-height: none; overflow: visible }
+.so-card .ds-reason { max-width: 160px } .so-card .ds-cell { --cell-max: 180px } .so-card .so-next { max-width: 140px }
+@media (max-width: 1100px) { .so-detail .ds-detail-a { order: 1 } }

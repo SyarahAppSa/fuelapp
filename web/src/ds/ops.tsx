@@ -3,6 +3,18 @@
 import type { ReactNode } from 'react'
 import { Check, type LucideIcon } from 'lucide-react'
 
+const ymd = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh' }).format(new Date(iso))
+/** Short Saudi time: «22:00» today, «الجمعة 09:54» within the week, «19/12 18:14» later. */
+export function clockText(iso?: string | null) {
+  if (!iso) return '—'
+  const d = new Date(iso)
+  const t = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Riyadh', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(d)
+  if (ymd(iso) === ymd(new Date().toISOString())) return t
+  if (Math.abs(d.getTime() - Date.now()) < 6 * 86400_000) return `${new Intl.DateTimeFormat('ar-SA-u-nu-latn', { timeZone: 'Asia/Riyadh', weekday: 'long' }).format(d)} ${t}`
+  const [, m, dd] = ymd(iso).split('-')
+  return `${dd}/${m} ${t}`
+}
+
 const pct = (v: number | null | undefined, cap: number) => (cap > 0 && v != null ? Math.max(0, Math.min(100, (v / cap) * 100)) : 0)
 
 /** A thin horizontal level: the fill, the safety level as a tick; red when at or under safety. */

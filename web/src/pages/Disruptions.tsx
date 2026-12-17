@@ -12,7 +12,7 @@ import { ArrowLeft, Ban, CalendarClock, ChevronDown, CircleCheck, ClipboardList,
 import { api, post, type ReadinessBlock } from '../api'
 import { useAction } from '../ui'
 import { fromLocalInput, toLocalInput } from '../orders'
-import { Badge, Button, Card, CellText, ChoiceCard, Collapsible, DataTable, Drawer, EmptyState, Field, LevelBar, Meta, PageHeader, Skeleton, StatusChip, TimeAxis, type AxisPoint, type Column, type Tone } from '../ds'
+import { Badge, Button, Card, CellText, ChoiceCard, Collapsible, DataTable, Drawer, EmptyState, Field, LevelBar, Meta, PageHeader, Skeleton, StatusChip, TimeAxis, clockText, type AxisPoint, type Column, type Tone } from '../ds'
 
 interface Alternative {
   vehicleId: string; plate: string; driverId: string; driverName: string; capacity: number; fits: boolean; capacityNote: string; positionKnown: boolean; positionNote: string
@@ -41,14 +41,7 @@ const n = (v?: number | null) => (v == null ? '—' : Math.round(v).toLocaleStri
 const fmtCap = (v: number) => `${n(v)} لتر`
 const sevTone: Record<Item['severity'], Tone> = { critical: 'solid-crit', high: 'crit', medium: 'warn' }
 
-const day = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh' }).format(new Date(iso))
-/** «22:00» today, «الجمعة 09:54» on another day (Saudi time). */
-function clock(iso?: string | null) {
-  if (!iso) return '—'
-  const d = new Date(iso)
-  const t = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Riyadh', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(d)
-  return day(iso) === day(new Date().toISOString()) ? t : `${new Intl.DateTimeFormat('ar-SA-u-nu-latn', { timeZone: 'Asia/Riyadh', weekday: 'long' }).format(d)} ${t}`
-}
+const clock = clockText
 /** «3 س 16 د» from minutes. */
 const dur = (min: number) => {
   const m = Math.round(Math.abs(min)), h = Math.floor(m / 60), r = m % 60
