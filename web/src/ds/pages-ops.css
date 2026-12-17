@@ -105,10 +105,17 @@
 .as-stack { margin-top: 0 }
 .as-sel { min-width: 160px; max-width: 220px }
 .as-st { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px }
-.mt-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: var(--sp-4); align-items: start }
-.mt-side { min-width: 0 } .mt-reset { display: flex; flex-direction: column; gap: 12px }
-.mt-side .ds-tile-s .ds-btn, .mt-side .ds-tile-s .btn { margin-top: 6px }
-@media (max-width: 1000px) { .mt-grid { grid-template-columns: 1fr } }
+.mt-reset { display: flex; flex-direction: column; gap: 12px; padding: 4px 16px 16px }
+.mt-veh { display: inline-flex; align-items: center; gap: 6px; font-weight: 600 } .mt-veh > svg { color: var(--ink-3) }
+.mt-dt { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap }
+.mt-body { display: flex; flex-direction: column; gap: 14px }
+.mt-sum { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px }
+.mt-last, .mt-base { border: 1px solid var(--line); border-radius: var(--r-lg); padding: 12px 14px; background: var(--surface-2); display: flex; flex-direction: column; gap: 2px }
+.mt-last b { font-size: 26px; font-weight: 800; line-height: 1.2 }
+.mt-base { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 10px } .mt-base > div { display: flex; flex-direction: column; flex: 1; min-width: 0 } .mt-base b { font-size: var(--fs-md) }
+.mt-base.ok { background: var(--ok-soft); border-color: transparent } .mt-base.ok > svg { color: var(--ok) }
+.mt-base.warn { background: var(--warn-soft); border-color: transparent } .mt-base.warn > svg { color: var(--warn) }
+@media (max-width: 520px) { .mt-sum { grid-template-columns: 1fr } }
 @media (max-width: 640px) { .as-sel { min-width: 0; max-width: 100%; width: 100% } }
 
 /* ── order hub: grouped trips table ──────────────────────────────────────── */
