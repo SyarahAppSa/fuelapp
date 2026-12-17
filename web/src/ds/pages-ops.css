@@ -34,18 +34,8 @@
 
 /* ── trips ───────────────────────────────────────────────────────────────── */
 .tr-new { margin-bottom: var(--sp-4) }
-.tr-phases { display: flex; gap: 6px; overflow-x: auto; padding: 2px 2px 6px; margin-bottom: var(--sp-3); scrollbar-width: thin }
-.tr-phases > button { flex: none; display: inline-flex; align-items: center; gap: 7px; padding: 7px 14px; border-radius: var(--r-pill); border: 1px solid var(--line);
   background: var(--surface); color: var(--ink-2); font-weight: 600; font-size: var(--fs-sm); cursor: pointer; white-space: nowrap }
-.tr-phases > button:hover { border-color: var(--brand-line); color: var(--ink) }
-.tr-phases > button.on { background: var(--brand); border-color: var(--brand); color: #fff } .tr-phases > button.on .ds-count { background: rgba(255, 255, 255, .22); color: #fff }
-.tr-phases > button.crit:not(.on) { border-color: var(--crit); color: var(--crit) }
-.tr-phases .dot { width: 8px; height: 8px; border-radius: 50%; padding: 0; flex: none }
-.tr-phases .dot.ph-running { background: var(--info) } .tr-phases .dot.ph-upcoming { background: var(--ink-3) } .tr-phases .dot.ph-awaiting { background: var(--warn) }
-.tr-phases .dot.ph-stale { background: var(--crit) } .tr-phases .dot.ph-closed { background: var(--ok) } .tr-phases > button.on .dot { box-shadow: 0 0 0 2px rgba(255, 255, 255, .6) }
-.tr-filters { margin: 0 0 var(--sp-3) } .tr-x { border: 0; background: none; padding: 0 2px; cursor: pointer; color: inherit; display: inline-flex }
-.tr-stale { color: var(--crit); margin-top: 2px; white-space: normal; max-width: 260px }
-.tr-list td.diff { color: var(--crit); font-weight: 700 }
+.tr-x { border: 0; background: none; padding: 0 2px; cursor: pointer; color: inherit; display: inline-flex }
 .tr-dh { flex-wrap: wrap; gap: 8px; align-items: center }
 .tr-order { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: var(--r-md); background: var(--brand-soft); color: var(--ink); line-height: 1.7 }
 .tr-order svg { margin-top: 4px; color: var(--brand); flex: none }
@@ -293,8 +283,6 @@ td.oh-qc.diff .q-diff { background: var(--crit-soft); border-radius: var(--r-sm)
 /* review fixes: dispatch tables fit their half; trips list fits 1240px without clipping */
 .dispatch td.wrap { min-width: 150px } .dp-due { margin-top: 2px }
 .dispatch .dp-docs { margin-top: 6px }
-.tr-list th, .tr-list td { padding-inline: 8px }
-.tr-list th { white-space: normal; line-height: 1.35 }
 /* projection: the arrival label sits above the axis so it never collides with «تحت حد الأمان» / «ينفد» below it */
 .tp-axis { height: 92px } .tp-axis::before { top: 40px } .tp-zone { top: 38px } .tp-pt { top: 32px }
 .tp-pt.arrive { top: auto; bottom: calc(100% - 52px); flex-direction: column-reverse }
@@ -328,3 +316,17 @@ td.oh-qc.diff .q-diff { background: var(--crit-soft); border-radius: var(--r-sm)
 .ld-table .ds-reason { max-width: 200px }
 .ld-table .ds-cell { --cell-max: 165px }
 .ld-table td, .ld-table th { padding-inline: 11px !important }
+
+/* ── تقارير التعبئة (detail) ── */
+.ds-apanel.hero.fr-sum { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; margin: 0; background: var(--surface); color: var(--ink); grid-template-columns: none }
+.fr-detail .fr-notes { margin: 0 }
+.fr-stages .ds-card-h .sub { font-size: var(--fs-xs) }
+.fr-trip-n { font-size: var(--fs-xs); line-height: 1.5 }
+.fr-decision .fr-box { padding: 10px 12px; gap: 8px }
+.fr-decision .fr-box .btn { width: 100% }
+.ds-inline-facts b.diff { color: var(--crit) }
+.fr-list .ds-cell { --cell-max: 200px }
+.fr-stage-b { display: flex; flex-wrap: wrap; gap: 12px; align-items: stretch }
+.fr-stage-b .fr-ph { grid-template-columns: repeat(auto-fill, 172px); flex: 0 1 auto }
+.fr-stage-b .ds-inline-facts { flex: 1 1 220px; align-content: center; align-items: center }
+@media (max-width: 640px) { .fr-stage-b .fr-ph { grid-template-columns: repeat(2, minmax(0, 1fr)); flex-basis: 100% } }

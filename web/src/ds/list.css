@@ -113,3 +113,6 @@ a.ds-meta { text-decoration: none } a.ds-meta:hover { color: var(--brand) }
   .ds-table tr.flag td:first-child { box-shadow: none } .ds-table tr.flag { box-shadow: inset -3px 0 0 var(--crit) }
   .ds-fpop-p { width: min(300px, calc(100vw - 32px)) }
 }
+.ds-stabs .dot.ph-running { background: var(--info) } .ds-stabs .dot.ph-upcoming { background: var(--ink-3) } .ds-stabs .dot.ph-awaiting { background: var(--warn) }
+.ds-stabs .dot.ph-stale { background: var(--crit) } .ds-stabs .dot.ph-closed { background: var(--ok) }
+.ds-list-h > .filter-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 10px 14px; margin: 0 }

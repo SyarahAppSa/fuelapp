@@ -29,7 +29,7 @@
 .ds-chain { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 0; border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden }
 .ds-chain li { display: flex; flex-direction: column; gap: 1px; padding: 8px 10px; position: relative; min-width: 0; background: var(--surface) }
 .ds-chain li + li { border-inline-start: 1px solid var(--line) }
-.ds-chain-l { font-size: 11px; color: var(--ink-3); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.ds-chain-l { font-size: 11px; color: var(--ink-3); font-weight: 600; line-height: 1.35 }
 .ds-chain-v { display: flex; align-items: baseline; gap: 3px; direction: rtl } .ds-chain-v b { font-size: var(--fs-lg) } .ds-chain-v small { font-size: 10.5px; color: var(--ink-3) }
 .ds-chain-s { font-size: 11px; color: var(--ink-3) }
 .ds-chain li.t-ok { background: var(--ok-soft) } .ds-chain li.t-ok b { color: var(--ok) }
