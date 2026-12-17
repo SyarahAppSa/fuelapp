@@ -2,7 +2,7 @@
 // part-status chips, button tabs, a reason dialog (replaces window.prompt) and a client-side text filter.
 // Their page styles live in ds/pages-admin.css, imported here once.
 import '../ds/pages-admin.css'
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Badge, Button, Modal, type Tone } from '../ds'
 import type { PartStatus } from '../custody'
 
@@ -46,3 +46,16 @@ export function matches(q: string, ...fields: (string | number | null | undefine
 export function Count({ n, unit }: { n?: number; unit: string }) {
   return <span className="sub"><b className="num">{n ?? 0}</b> {unit}</span>
 }
+
+/** Client-side pages for lists the server returns whole (users, documents, attendance…). `key` resets to page 1 when the filters change. */
+export function usePaged<T>(rows: T[] | undefined, size = 20, key = '') {
+  const [page, setPage] = useState(1)
+  useEffect(() => { setPage(1) }, [key])
+  const total = rows?.length ?? 0
+  const max = Math.max(1, Math.ceil(total / size))
+  const p = Math.min(page, max)
+  return { page: p, setPage, size, total, rows: rows?.slice((p - 1) * size, p * size) }
+}
+
+/** «12 يومًا» / «يوم واحد» … for the short reason lines. */
+export const daysText = (n: number) => n === 0 ? 'اليوم' : n === 1 ? 'يوم واحد' : n === 2 ? 'يومين' : n <= 10 ? `${n} أيام` : `${n} يومًا`
