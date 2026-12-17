@@ -12,12 +12,12 @@ function useEscape(open: boolean, onClose: () => void) {
 }
 
 /** Side panel from the start edge (right in RTL). Closes on Escape and on the backdrop. */
-export function Drawer({ open, onClose, title, children, footer, width = 560 }: { open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; footer?: ReactNode; width?: number }) {
+export function Drawer({ open, onClose, title, children, footer, width = 560, className = '' }: { open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; footer?: ReactNode; width?: number; className?: string }) {
   useEscape(open, onClose)
   if (!open) return null
   return (
     <div className="ds-scrim" onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}>
-      <aside className="ds-drawer" role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : undefined} style={{ ['--drawer-w' as string]: `${width}px` }}>
+      <aside className={`ds-drawer ${className}`.trim()} role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : undefined} style={{ ['--drawer-w' as string]: `${width}px` }}>
         <div className="ds-drawer-h"><h2>{title}</h2><Button variant="quiet" iconOnly icon={X} aria-label="إغلاق" onClick={onClose} /></div>
         <div className="ds-drawer-b">{children}</div>
         {footer && <div className="ds-drawer-f">{footer}</div>}

@@ -11,6 +11,7 @@ import './ds/ds.css'
 import './ds/shell.css'
 import './ds/work.css'
 import './index.css'
+import './ds/pages-ops.css'
 import App from './App'
 import { ToastProvider, applyTheme, readTheme } from './ds'
 

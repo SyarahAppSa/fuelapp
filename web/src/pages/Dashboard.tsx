@@ -74,7 +74,7 @@ export default function Dashboard() {
       {isLoading && <div className="ds-stack"><StatStrip min={230}>{Array.from({ length: 4 }, (_, i) => <div key={i} className="ds-tile"><Skeleton lines={2} h={18} /></div>)}</StatStrip><div className="ds-card" style={{ height: 300 }} /></div>}
       {s && <>
         <SectionTitle scope="now" note="الوضع الحالي، لا يتأثر بالفترة">الوضع الآن</SectionTitle>
-        <StatStrip min={230} label="الوضع الآن">
+        <StatStrip min={230} label="الوضع الآن" className="dash-strip">
           <StatTile compact data-card="open" data-scope="now" scope="now" icon={Route} label="رحلات مفتوحة" value={fmt(s.open)} to="/trips?scope=open" hint="كل رحلة لم تُعتمد ولم تُلغَ بعد، أيًا كان تاريخها." />
           <StatTile compact data-card="awaitingApproval" data-scope="now" scope="now" icon={Hourglass} tone={s.awaitingApproval ? 'warn' : ''} label="بانتظار الاعتماد" value={fmt(s.awaitingApproval)} to="/trips?status=AwaitingApproval" />
           <StatTile compact data-card="underReview" data-scope="now" scope="now" icon={TriangleExclamationPoint} tone={s.underReview ? 'crit' : ''} label="تحت المراجعة (فروقات)" value={fmt(s.underReview)} to="/trips?status=UnderReview" />
@@ -85,7 +85,7 @@ export default function Dashboard() {
         </StatStrip>
 
         <SectionTitle scope="period" note={<span className="num">{periodText} · حسب تاريخ التحميل</span>}>للفترة المختارة</SectionTitle>
-        <StatStrip min={230} label="للفترة المختارة">
+        <StatStrip min={230} label="للفترة المختارة" className="dash-strip">
           <StatTile compact data-card="loaded" data-scope="period" scope="period" icon={Droplet} label="المحمّل" value={fmt(s.loaded)} unit="لتر" to={report()} hint={DEF.loadedVsDelivered} />
           <StatTile compact data-card="delivered" data-scope="period" scope="period" icon={Droplets} label="المسلّم (عداد)" value={fmt(s.delivered)} unit="لتر" to={report()} hint={DEF.loadedVsDelivered} />
           <StatTile compact data-card="netDifference" data-scope="period" scope="period" icon={Scale} tone={s.netDifference ? 'warn' : ''} label={`صافي ${TERMS.loadedVsDelivered}`} value={signed(s.netDifference)} unit="لتر" to={report()} hint={DEF.loadedVsDelivered} />
