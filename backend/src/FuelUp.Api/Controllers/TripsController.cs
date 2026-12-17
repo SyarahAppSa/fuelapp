@@ -284,34 +284,44 @@ public class ReportsController(FuelUpDb db, ActorAccessor actor, TripService svc
 public class DashboardController(FuelUpDb db, ActorAccessor actor, TripService svc) : ControllerBase
 {
     [HttpGet("summary")]
-    public async Task<IActionResult> Summary([FromQuery] DateOnly? from, [FromQuery] DateOnly? to)
+    /// <param name="stationId">Optional loading source (موقع التحميل): narrows the period numbers, series and lists to the operations loaded there
+    /// (the fill-operations report takes the same filter); the station split itself, the status donut and the «now» counts stay company-wide.</param>
+    public async Task<IActionResult> Summary([FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] Guid? stationId = null)
     {
         (await actor.GetAsync()).Require(Section.Ops, PermissionLevel.View);
         var today = Ksa.Day(DateTimeOffset.UtcNow);
         var f = from ?? new DateOnly(today.Year, today.Month, 1); var e = to ?? today;
         var tol = await svc.ToleranceAsync();
         var all = await db.Trips.Include(t => t.Loading).Include(t => t.Deliveries).Include(t => t.Handovers).Where(t => t.Status != TripStatus.Cancelled).ToListAsync();
-        var period = all.Where(t => t.Loading != null && Ksa.Day(t.Loading.At) >= f && Ksa.Day(t.Loading.At) <= e).ToList();
+        var allPeriod = all.Where(t => t.Loading != null && Ksa.Day(t.Loading.At) >= f && Ksa.Day(t.Loading.At) <= e).ToList();
+        var period = stationId is { } sid ? allPeriod.Where(t => t.StationId == sid).ToList() : allPeriod;
         var recon = period.Select(t => (t, c: Reconciliation.Of(t, tol))).ToList();
         var months = Enumerable.Range(0, 12).Select(i => today.AddMonths(-i)).Select(m => new
         {
             month = $"{m.Year}-{m.Month:00}",
-            liters = all.Where(t => t.Loading != null && Ksa.Day(t.Loading.At).Year == m.Year && Ksa.Day(t.Loading.At).Month == m.Month).Sum(t => t.Loading!.Qty),
+            liters = all.Where(t => t.Loading != null && (stationId == null || t.StationId == stationId) && Ksa.Day(t.Loading.At).Year == m.Year && Ksa.Day(t.Loading.At).Month == m.Month).Sum(t => t.Loading!.Qty),
         }).Reverse();
+        var series = DashboardBoard.Series(recon, f, e);
+        var finished = recon.Where(x => x.c.Delivered is not null).ToList();
+        var net = recon.Sum(x => x.c.Difference ?? 0);
         return Ok(new
         {
-            from = f, to = e,
+            from = f, to = e, stationId,
             // which numbers describe the chosen period (loading date; the donut: creation date) and which the current state
             scopes = new
             {
                 loaded = "period", delivered = "period", netDifference = "period", loadedNotDelivered = "period", operations = "period", trucks = "period", drivers = "period",
                 byStation = "period", byCustomer = "period", byDriver = "period", byStatus = "period-created",
                 open = "now", awaitingApproval = "now", underReview = "now", counts = "now", monthly = "last-12-months",
+                series = "period", driverStatus = "period", flagged = "period",
             },
             loaded = period.Sum(t => t.Loading!.Qty),
             delivered = recon.Sum(x => x.c.Delivered ?? 0),
             // the same value and sign as the fill-operations summary «فرق المسلّم عن المحمّل» (delivered − loaded) of the period
-            netDifference = recon.Sum(x => x.c.Difference ?? 0),
+            netDifference = net,
+            // the period's net is outside the summed tolerance of its delivered operations, or at least one operation is flagged
+            netOutOfTolerance = Math.Abs(net) > finished.Sum(x => x.c.Tolerance) || recon.Any(x => x.c.DifferenceFlag),
+            flagged = recon.Count(x => x.c.DifferenceFlag),
             loadedNotDelivered = recon.Where(x => x.c.Delivered is null).Sum(x => x.c.Loaded ?? 0),
             operations = period.Count,
             trucks = period.Select(t => t.VehicleId).Distinct().Count(),
@@ -320,10 +330,13 @@ public class DashboardController(FuelUpDb db, ActorAccessor actor, TripService s
             awaitingApproval = all.Count(t => t.Status == TripStatus.AwaitingApproval),
             underReview = all.Count(t => t.Status == TripStatus.UnderReview),
             // grouped by id (not by name) so each bar / row opens exactly its records in the fill-operations report
-            byStation = period.GroupBy(t => t.StationId).Select(g => new { id = g.Key, label = g.First().Snapshot?.StationName ?? "", value = g.Sum(t => t.Loading!.Qty) }).OrderByDescending(x => x.value),
+            byStation = allPeriod.GroupBy(t => t.StationId).Select(g => new { id = g.Key, label = g.First().Snapshot?.StationName ?? "", value = g.Sum(t => t.Loading!.Qty) }).OrderByDescending(x => x.value),
             byCustomer = recon.GroupBy(x => x.t.CustomerId).Select(g => new { id = g.Key, label = g.First().t.Snapshot?.CustomerName ?? "", value = g.Sum(x => x.c.Delivered ?? 0) }).OrderByDescending(x => x.value),
             byDriver = period.GroupBy(t => t.DriverId).Select(g => new { id = g.Key, label = g.First().Snapshot?.DriverName ?? "", value = g.Sum(t => t.Loading!.Qty) }).OrderByDescending(x => x.value).Take(6),
             monthly = months,
+            // board v2: loaded / delivered per day (or month) of the period, drivers × status of the period's operations
+            series = new { by = series.By, points = series.Points.Select(p => new { key = p.Key, loaded = p.Loaded, delivered = p.Delivered, operations = p.Operations }) },
+            driverStatus = DashboardBoard.DriverStatus(period).Select(r => new { id = r.Id, running = r.Running, awaitingApproval = r.AwaitingApproval, underReview = r.UnderReview, approved = r.Approved, total = r.Total }),
             counts = new
             {
                 customers = await db.Customers.CountAsync(), stations = await db.Stations.CountAsync(),
