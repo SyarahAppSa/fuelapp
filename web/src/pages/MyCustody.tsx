@@ -1,35 +1,75 @@
-// «عهدتي»: what a driver holds now and the hand-overs waiting for his acceptance.
+// «عهدتي»: what a driver / employee holds now and the hand-overs waiting for his acceptance (phone first: one card per hand-over,
+// two big buttons; refusing asks for the reason).
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { CircleCheck, Hourglass, Package, PackageCheck, UserRound, X } from 'lucide-react'
 import { api, ksa, post } from '../api'
-import { Panel, useAction } from '../ui'
+import { useAction } from '../ui'
 import type { Transfer } from '../custody'
+import { Badge, Button, Card, EmptyState, PageHeader, Skeleton, StatStrip, StatTile } from '../ds'
+import { ReasonModal } from './adminKit'
 
 interface Mine { parts: { id: string; internalNo: string; serial?: string; name: string; holderSince?: string; condition?: string }[]; quantities: { catalogId: string; name: string; unit?: string; qty: number; since: string }[]; pending: Transfer[] }
 
 export default function MyCustody() {
   const q = useQuery({ queryKey: ['custody', 'my'], queryFn: () => api<Mine>('/api/custody/my') })
   const act = useAction()
+  const [rejecting, setRejecting] = useState<Transfer | null>(null)
   const m = q.data
+  const held = (m?.parts.length ?? 0) + (m?.quantities.length ?? 0)
   return (
-    <>
-      <h1>عهدتي</h1>
+    <div className="my-cus">
+      <PageHeader title="عهدتي" icon={PackageCheck} subtitle="ما في عهدتك الآن، والتسليمات التي تنتظر تأكيد استلامك." />
       {act.banner}
-      <Panel title={`بانتظار تأكيد استلامك (${m?.pending.length ?? 0})`}>
-        {m?.pending.map(t => (
-          <div key={t.id} className="spread" style={{ padding: 12, borderBottom: '1px solid var(--line)' }}>
-            <div><b>{t.item}</b> {t.partNo ? <span className="num">{t.partNo}</span> : <span className="num">× {t.qty}</span>}<div className="sub">من {t.fromName} · {ksa(t.requestedAt)}{t.handoverBy ? ` · سلّمها ${t.handoverBy}` : ''}</div></div>
-            <div className="row">
-              <button className="btn ok" disabled={act.busy} onClick={() => act.run(() => post(`/api/custody/transfers/${t.id}/accept`, { note: 'استلمت' }), 'أكدت الاستلام.')}>استلمت</button>
-              <button className="btn" disabled={act.busy} onClick={() => { const r = prompt('سبب رفض الاستلام'); if (r) act.run(() => post(`/api/custody/transfers/${t.id}/reject`, { reason: r }), 'رفضت الاستلام.') }}>رفض</button>
-            </div>
-          </div>))}
-        {m?.pending.length === 0 && <div className="sub" style={{ padding: 16 }}>لا شيء بانتظارك.</div>}
-      </Panel>
-      <Panel title="القطع في عهدتي">
-        <div className="tblw"><table><thead><tr><th>رقم القطعة</th><th>الصنف</th><th>الرقم التسلسلي</th><th>منذ</th><th>الحالة</th></tr></thead>
-          <tbody>{m?.parts.map(p => <tr key={p.id}><td className="num">{p.internalNo}</td><td>{p.name}</td><td className="num">{p.serial ?? '—'}</td><td className="num">{ksa(p.holderSince)}</td><td>{p.condition}</td></tr>)}
-            {m?.quantities.map(x => <tr key={x.catalogId}><td>—</td><td>{x.name}</td><td className="num">× {x.qty} {x.unit}</td><td className="num">{ksa(x.since)}</td><td>كمية</td></tr>)}</tbody></table></div>
-      </Panel>
-    </>
+      {m && <StatStrip min={150} label="ملخص عهدتي">
+        <StatTile compact icon={Hourglass} tone={m.pending.length ? 'warn' : ''} label="بانتظار تأكيدك" value={m.pending.length} />
+        <StatTile compact icon={Package} label="في عهدتي" value={held} sub={`${m.parts.length} قطعة · ${m.quantities.length} صنف بالكمية`} />
+      </StatStrip>}
+
+      <Card title={`بانتظار تأكيد استلامك (${m?.pending.length ?? 0})`} icon={Hourglass} className="adm-gap my-pend">
+        {q.isLoading && <Skeleton lines={3} h={18} gap={12} />}
+        {q.isError && <div className="err" role="alert">{(q.error as Error).message}</div>}
+        {m?.pending.length === 0 && <EmptyState icon={CircleCheck} title="لا شيء بانتظارك." text="حين يسلّمك أمين المستودع قطعة أو مادة تظهر هنا لتأكيد استلامها." />}
+        <div className="my-list">
+          {m?.pending.map(t => (
+            <article key={t.id} className="my-item" data-transfer={t.no}>
+              <div className="my-item-h">
+                <span className="my-ic"><Package size={20} aria-hidden /></span>
+                <div className="my-item-t">
+                  <b>{t.item}</b>
+                  <span className="num my-ref">{t.partNo ?? `× ${t.qty}`}</span>
+                </div>
+                <Badge tone="warn" dot>{t.kindLabel}</Badge>
+              </div>
+              <div className="my-meta sub">
+                <span><UserRound size={13} aria-hidden /> من {t.fromName}{t.handoverBy ? ` · سلّمها ${t.handoverBy}` : ''}</span>
+                <span className="num">{ksa(t.requestedAt)}</span>
+                {t.condition && <span>الحالة: {t.condition}</span>}
+              </div>
+              <div className="my-btns">
+                <button className="btn ok lg" disabled={act.busy} onClick={() => act.run(() => post(`/api/custody/transfers/${t.id}/accept`, { note: 'استلمت' }), 'أكدت الاستلام.')}><CircleCheck size={18} aria-hidden />استلمت</button>
+                <Button size="lg" variant="secondary" icon={X} disabled={act.busy} onClick={() => setRejecting(t)}>رفض</Button>
+              </div>
+            </article>))}
+        </div>
+      </Card>
+
+      <Card title="القطع في عهدتي" icon={Package} className="adm-gap" flush>
+        {m && held === 0 && <EmptyState icon={Package} title="لا شيء في عهدتك." />}
+        <ul className="my-held">
+          {m?.parts.map(p => (
+            <li key={p.id}><span className="my-ic sm"><Package size={16} aria-hidden /></span>
+              <div><b>{p.name}</b><div className="sub"><span className="num">{p.internalNo}</span>{p.serial && <> · <span className="num">{p.serial}</span></>}</div></div>
+              <div className="my-held-e"><span className="sub">منذ <span className="num">{ksa(p.holderSince)}</span></span>{p.condition && <Badge tone="neutral">{p.condition}</Badge>}</div></li>))}
+          {m?.quantities.map(x => (
+            <li key={x.catalogId}><span className="my-ic sm"><Package size={16} aria-hidden /></span>
+              <div><b>{x.name}</b><div className="sub">كمية</div></div>
+              <div className="my-held-e"><b className="num">× {x.qty} {x.unit}</b><span className="sub">منذ <span className="num">{ksa(x.since)}</span></span></div></li>))}
+        </ul>
+      </Card>
+
+      <ReasonModal open={!!rejecting} title={`رفض استلام ${rejecting?.item ?? ''}`} label="سبب رفض الاستلام" confirm="رفض الاستلام" busy={act.busy}
+        onClose={() => setRejecting(null)} onSubmit={r => { const t = rejecting!; setRejecting(null); act.run(() => post(`/api/custody/transfers/${t.id}/reject`, { reason: r }), 'رفضت الاستلام.') }} />
+    </div>
   )
 }
