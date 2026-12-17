@@ -78,7 +78,7 @@ export function RankBars({ points, link, rowClass = '', listClass = '', max: max
 export interface MatrixRow { id: string; label: string; loaded: number; running: number; awaitingApproval: number; underReview: number; approved: number; total: number }
 const COLS = [
   { k: 'running', label: 'جارية', tone: '' }, { k: 'awaitingApproval', label: 'بانتظار الاعتماد', tone: 'warn' },
-  { k: 'underReview', label: 'تحت المراجعة', tone: 'crit' }, { k: 'approved', label: 'معتمدة', tone: 'ok' },
+  { k: 'underReview', label: 'تحت المراجعة', tone: 'crit' }, { k: 'approved', label: 'معتمدة', tone: '' },
 ] as const
 /** Drivers × trip status cross-tab with totals (row = the driver's operations in the report); cells tinted by count, problems in their status ink. */
 export function Matrix({ rows, totals, link }: { rows: MatrixRow[]; totals: Omit<MatrixRow, 'id' | 'label'> & { drivers: number }; link: (r: MatrixRow) => string }) {
@@ -150,7 +150,7 @@ export function Trend({ points, by, link }: { points: SeriesPoint[]; by: 'day' |
           <CartesianGrid stroke="var(--dv-grid)" vertical={false} />
           <XAxis dataKey="key" reversed tickFormatter={label} tick={{ fill: 'var(--ink-3)', fontSize: 11 }} tickLine={false} axisLine={{ stroke: 'var(--dv-line)' }}
             interval="preserveStartEnd" minTickGap={14} />
-          <YAxis orientation="right" tickFormatter={compact} tick={{ fill: 'var(--ink-3)', fontSize: 11 }} tickLine={false} axisLine={false} width={42} tickCount={4} />
+          <YAxis hide={!any} orientation="right" tickFormatter={compact} tick={{ fill: 'var(--ink-3)', fontSize: 11 }} tickLine={false} axisLine={false} width={42} tickCount={4} />
           <Tooltip {...tip} cursor={{ stroke: 'var(--dv-line)', strokeWidth: 1 }}
             labelFormatter={(k: string) => by === 'day' ? k : monthName(k)}
             formatter={(v: number, name: string) => [`${fmt(v)} لتر`, name === 'loaded' ? 'المحمّل' : 'المسلّم']} />
