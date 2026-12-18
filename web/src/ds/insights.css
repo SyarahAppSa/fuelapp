@@ -96,7 +96,8 @@ button.ins-rank-r { cursor: pointer } button.ins-rank-r:hover { background: var(
 @media (max-width: 640px) {
   .ins-band { --ins-gap: 10px }
   .ins-kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) }
-  .ins-kpi { min-height: 82px; padding: 9px 12px 8px } .ins-kpi-v b { font-size: 24px }
+  .ins-kpi { min-height: 78px; padding: 9px 12px 8px } .ins-kpi-v b { font-size: 24px }
+  .ins-kpis > .ins-kpi:last-child:nth-child(odd) { grid-column: 1 / -1 }
   .ins-cards { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; margin-inline: -2px; padding: 0 2px 2px }
   .ins-cards::-webkit-scrollbar { display: none }
   .ins-card { flex: 0 0 88%; scroll-snap-align: start; height: 228px }
