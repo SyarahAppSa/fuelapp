@@ -6,8 +6,8 @@ import { api, can, fmt, post } from '../api'
 import { useMe } from '../App'
 import { Field, formData, useAction, useCustomers } from '../ui'
 import { dateOnly, fromLocalInput, orderStatuses, priorityLabels, sar, toLocalInput, typeLabels, type OrderRow, type OrderType } from '../orders'
-import { ClipboardList, Plus, X } from 'lucide-react'
-import { Button, Card, CellText, DataTable, DateFilter, FilterPopover, ListCard, PageHeader, Pager, Progress, SearchInput, StatusChip, StatusTabs, Toolbar, useDebounced, type Column } from '../ds'
+import { CircleCheck, ClipboardList, Droplets, Hourglass, Plus, Siren, TimerOff, X } from 'lucide-react'
+import { Button, Card, CellText, compact, DayChart, Donut, InsightBand, InsightCard, RankBars, daysText, type Slice, DataTable, DateFilter, FilterPopover, ListCard, PageHeader, Pager, Progress, SearchInput, StatusChip, StatusTabs, Toolbar, useDebounced, type Column } from '../ds'
 
 export default function Orders() {
   const { data: me } = useMe()
@@ -29,6 +29,9 @@ export default function Orders() {
   const filters: Record<string, string> = { q: dq, status, from: range.from, to: range.to, ...extra }
   const qs = new URLSearchParams({ ...Object.fromEntries(Object.entries(filters).filter(([, v]) => v)), page: String(page) }).toString()
   const list = useQuery({ queryKey: ['orders', qs], queryFn: () => api<{ total: number; size: number; items: OrderRow[] }>(`/api/orders?${qs}`), placeholderData: p => p })
+  // the summary band: the same filters without the status (and without paging), so its numbers are the records each tab / filter opens
+  const bandQs = new URLSearchParams({ ...Object.fromEntries(Object.entries(filters).filter(([k, v]) => v && k !== 'status')), insights: 'true', size: '1' }).toString()
+  const band = useQuery({ queryKey: ['orders', 'insights', bandQs], queryFn: () => api<{ insights: OrderInsights }>(`/api/orders?${bandQs}`), placeholderData: p => p })
   const money = can(me, 'Costs')
   const nExtra = Object.values(extra).filter(Boolean).length
   const setX = (k: keyof typeof extra, v: string) => { setExtra({ ...extra, [k]: v }); setPage(1) }
@@ -49,15 +52,36 @@ export default function Orders() {
     { key: 'st', header: 'الحالة', sm: 'full', render: o => <StatusChip kind="order" value={o.status} label={o.statusLabel} /> },
   ]
   const total = list.data?.total ?? 0
+  const ins = band.data?.insights
+  const pickStatus = (k: string) => { setStatus(status === k ? '' : k); setPage(1) }
+  const slices: Slice[] = orderStatuses.map(([k, l]) => ({ key: k, label: l, value: ins?.byStatus[k] ?? 0, color: ORDER_COLOR[k] }))
+  const pct = ins && ins.requested > 0 ? Math.round(ins.delivered / ins.requested * 100) : null
+  const period = range.from || range.to ? `${range.from || '…'} — ${range.to || '…'}` : 'كل الفترات'
 
   return (
     <>
       <PageHeader title="طلبات العملاء" icon={ClipboardList} subtitle="كل طلب هو مركز عملياته: الشاحنات والكميات والمستندات والمطابقة."
         actions={can(me, 'Ops', 'Edit') && <Button variant={creating ? 'secondary' : 'primary'} icon={creating ? X : Plus} onClick={() => setCreating(!creating)}>{creating ? 'إغلاق النموذج' : 'طلب عميل جديد'}</Button>} />
       {creating && <Card title="طلب عميل جديد" icon={Plus} className="ord-new"><OrderForm prefill={prefill} onDone={(id) => { setCreating(false); nav(`/orders/${id}`) }} /></Card>}
+      <InsightBand id="orders" loading={band.isLoading} error={band.error} scope={`${period}${dq || nExtra ? ' · بالتصفية الحالية' : ''}`} kpis={[
+        { key: 'open', label: 'مفتوحة', icon: Hourglass, value: ins?.open, sub: ins && <>جديد <b className="num">{ins.byStatus.New}</b> · مخطط <b className="num">{ins.byStatus.Planned}</b> · قيد التنفيذ <b className="num">{ins.byStatus.InProgress}</b></> },
+        { key: 'late', label: 'متأخرة', icon: TimerOff, value: ins?.late, tone: 'crit', sub: 'انتهى موعد التسليم ولم تُغلق', active: extra.late === 'true',
+          onClick: () => setX('late', extra.late === 'true' ? '' : 'true') },
+        { key: 'urgent', label: 'عاجلة', icon: Siren, value: ins?.urgent, tone: 'warn', sub: ins && <>منها <b className="num">{ins.urgentOpen}</b> مفتوحة</>, active: extra.priority === 'Urgent',
+          onClick: () => setX('priority', extra.priority === 'Urgent' ? '' : 'Urgent') },
+        { key: 'req', label: 'اللترات المطلوبة', icon: Droplets, value: ins ? compact(ins.requested) : undefined, unit: 'لتر', sub: 'بلا الطلبات الملغاة' },
+        { key: 'del', label: 'اللترات المسلّمة', icon: CircleCheck, value: ins ? compact(ins.delivered) : undefined, unit: 'لتر', tone: 'ok', sub: pct != null ? <><b className="num">{pct}%</b> من المطلوب</> : '—' },
+      ]} cards={ins && <>
+        <InsightCard title="الطلبات حسب الحالة" meta="اضغط للتصفية"><Donut data={slices} unit="طلب" sel={status} onPick={pickStatus} empty="لا طلبات في هذه التصفية." /></InsightCard>
+        <InsightCard title="أكثر العملاء طلبًا" meta="باللتر"><RankBars points={ins.topCustomers.map(c => ({ key: c.id, label: c.label, value: c.value }))} unit="لتر"
+          sel={ins.topCustomers.find(c => c.label === dq)?.id} onPick={id => { const c = ins.topCustomers.find(x => x.id === id); if (c) { setQ(q === c.label ? '' : c.label); setPage(1) } }} empty="لا طلبات في هذه التصفية." /></InsightCard>
+        <InsightCard title="الطلبات يوميًا" meta={daysText(ins.days)}><DayChart points={ins.days.points} unit="طلب" names={['طلبات جديدة']}
+          sel={range.from && range.from === range.to ? range.from : undefined} onPick={d => { setRange(range.from === d && range.to === d ? { from: '', to: '' } : { from: d, to: d }); setPage(1) }} /></InsightCard>
+      </>} />
       <ListCard className="ord-list"
         tabs={<StatusTabs label="حالة الطلب" value={status} onChange={k => { setStatus(k); setPage(1) }}
-          items={[{ key: '', label: 'الكل' }, ...orderStatuses.map(([k, l]) => ({ key: k, label: l }))].map(t => ({ ...t, count: t.key === status && list.data ? fmt(total) : undefined }))} />}
+          items={[{ key: '', label: 'الكل' }, ...orderStatuses.map(([k, l]) => ({ key: k, label: l }))].map(t => ({ ...t,
+            count: t.key === status && list.data ? fmt(total) : ins ? fmt(t.key ? ins.byStatus[t.key] : ins.total) : undefined }))} />}
         toolbar={<Toolbar onSubmit={() => setPage(1)} end={<span className="sub"><b className="num">{fmt(total)}</b> طلب</span>}>
           <SearchInput name="q" value={q} onChange={e => { setQ(e.target.value); setPage(1) }} maxLength={60} placeholder="ابحث برقم الطلب أو العميل أو أمر الشراء" aria-label="بحث: رقم الطلب، العميل، رقم أمر الشراء" />
           <DateFilter from={range.from} to={range.to} onChange={r => { setRange(r); setPage(1) }} />
@@ -74,6 +98,12 @@ export default function Orders() {
     </>
   )
 }
+
+interface OrderInsights {
+  total: number; byStatus: Record<string, number>; open: number; late: number; urgent: number; urgentOpen: number; requested: number; delivered: number; loaded: number
+  topCustomers: { id: string; label: string; value: number }[]; days: { from: string; to: string; points: { key: string; value: number }[] }
+}
+const ORDER_COLOR: Record<string, Slice['color']> = { New: 'b3', Planned: 'b2', InProgress: 'b1', Delivered: 'ok', Closed: 'b4', Cancelled: 'muted' }
 
 interface Prefill { customerId?: string; qtyRequested?: number; priority?: string; requestedTo?: string; notes?: string }
 

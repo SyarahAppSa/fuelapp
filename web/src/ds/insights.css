@@ -1,0 +1,111 @@
+/* Insight band («الملخص», ds/insights.tsx): KPI tiles + small chart cards above a list, in the dashboard's visual language.
+   Colours are tokens only; one hue per chart (--ins-bar), semantic colours (--ok/--warn/--crit) only for status. Classes are scoped (ins-*)
+   so list tests that count .chip / .stat / rows never see the band. */
+.ins-band, .ins-vars {
+  --ins-b1: var(--brand); --ins-b2: color-mix(in srgb, var(--brand) 62%, var(--surface)); --ins-b3: color-mix(in srgb, var(--brand) 38%, var(--surface));
+  --ins-b4: var(--s2); --ins-muted: var(--line-strong);
+  --ins-bar: var(--brand); --ins-bar-mute: color-mix(in srgb, var(--brand) 34%, var(--surface)); --ins-b2nd: var(--s2);
+  --ins-track: color-mix(in srgb, var(--surface-3) 70%, transparent); --ins-grid: var(--line); --ins-line: var(--line);
+  --ins-card: var(--surface); --ins-card-solid: var(--surface); --ins-gap: 12px
+}
+/* .ins-vars: the band's chart tokens for a page that places KPI tiles and chart cards itself («لوحة عملي») */
+.ins-band {
+  display: flex; flex-direction: column; gap: var(--ins-gap); margin-bottom: 16px; min-width: 0
+}
+:root[data-theme="dark"] .ins-band, :root[data-theme="dark"] .ins-vars {
+  --ins-card: linear-gradient(180deg, color-mix(in srgb, var(--ink) 5%, var(--surface)) 0%, var(--surface) 100%);
+  --ins-bar-mute: color-mix(in srgb, var(--brand) 40%, var(--surface)); --ins-grid: color-mix(in srgb, var(--line) 60%, transparent)
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .ins-band, :root:not([data-theme="light"]) .ins-vars {
+  --ins-card: linear-gradient(180deg, color-mix(in srgb, var(--ink) 5%, var(--surface)) 0%, var(--surface) 100%);
+  --ins-bar-mute: color-mix(in srgb, var(--brand) 40%, var(--surface)); --ins-grid: color-mix(in srgb, var(--line) 60%, transparent) } }
+
+/* slim header: what the numbers cover + hide/show */
+.ins-band-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 24px; margin-bottom: -4px }
+.ins-band-t { display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-sm); font-weight: 700; color: var(--ink-2); min-width: 0 }
+.ins-scope { font-weight: 500; font-size: var(--fs-xs); color: var(--ink-3); padding: 1px 9px; border-radius: var(--r-pill); background: var(--surface-2); border: 1px solid var(--line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 60vw }
+.ins-toggle { display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; color: var(--ink-3); font-size: var(--fs-xs); font-weight: 600; cursor: pointer; padding: 3px 8px; border-radius: var(--r-pill); white-space: nowrap }
+.ins-toggle:hover { color: var(--brand); background: var(--brand-soft) }
+.ins-band.closed { margin-bottom: 10px }
+.ins-error { font-size: var(--fs-sm); color: var(--ink-3); padding: 10px 14px; border: 1px dashed var(--line-strong); border-radius: var(--r-md) }
+
+/* KPI tiles */
+.ins-kpis { display: flex; flex-wrap: wrap; gap: var(--ins-gap) }
+.ins-kpis > .ins-kpi { flex: 1 1 150px }
+.ins-kpi { position: relative; display: flex; flex-direction: column; justify-content: space-between; gap: 2px; min-height: 92px; padding: 11px 14px 10px; text-align: start;
+  border-radius: 14px; background: var(--ins-card); border: 1px solid var(--line); color: var(--ink); font: inherit; overflow: hidden; min-width: 0; box-shadow: var(--shadow-sm);
+  transition: border-color .15s, box-shadow .15s }
+.ins-kpi::before { content: ""; position: absolute; inset-inline-start: 0; top: 14px; bottom: 14px; width: 3px; border-radius: 0 3px 3px 0; background: var(--brand); opacity: .45 }
+.ins-kpi.is-ok::before { background: var(--ok); opacity: 1 } .ins-kpi.is-warn::before { background: var(--warn); opacity: 1 } .ins-kpi.is-crit::before { background: var(--crit); opacity: 1 }
+.ins-kpi.click { cursor: pointer } .ins-kpi.click:hover { border-color: var(--brand-line) }
+.ins-kpi.on { border-color: var(--brand); box-shadow: 0 0 0 1px var(--brand) inset }
+.ins-kpi:focus-visible { outline: none; box-shadow: var(--focus) }
+.ins-kpi-l { display: flex; align-items: center; gap: 6px; font-size: var(--fs-sm); font-weight: 600; color: var(--ink-2); min-width: 0 }
+.ins-kpi-l > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis } .ins-kpi-l svg { color: var(--ink-3) }
+.ins-kpi-v { display: flex; align-items: baseline; gap: 5px; line-height: 1.1; min-height: 31px }
+.ins-kpi-v b { font-size: 28px; font-weight: 700; letter-spacing: -.02em; color: var(--ink) }
+.ins-kpi-v small { font-size: var(--fs-sm); color: var(--ink-3); font-weight: 500 }
+.ins-kpi.is-warn .ins-kpi-v b { color: var(--warn) } .ins-kpi.is-crit .ins-kpi-v b { color: var(--crit) }
+.ins-kpi-s { font-size: var(--fs-xs); color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.ins-kpi-s b { color: var(--ink-2); font-weight: 700 }
+.ins-shim { display: inline-block; width: 64px; height: 26px; border-radius: 6px; background: linear-gradient(90deg, var(--surface-3), var(--surface-2), var(--surface-3)); background-size: 200% 100%; animation: ins-shim 1.4s infinite }
+@keyframes ins-shim { to { background-position: -200% 0 } }
+
+/* chart cards: one height for the row */
+.ins-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: var(--ins-gap) }
+.ins-card { display: flex; flex-direction: column; min-width: 0; height: 236px; padding: 12px 16px 12px; border-radius: 14px; background: var(--ins-card); border: 1px solid var(--line); box-shadow: var(--shadow-sm) }
+.ins-card.ins-ghost { background: linear-gradient(90deg, var(--surface-2), var(--surface), var(--surface-2)); background-size: 200% 100%; animation: ins-shim 1.6s infinite; box-shadow: none }
+.ins-card-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; min-height: 22px }
+.ins-card-h h2 { font-size: var(--fs-md); font-weight: 700; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 0 }
+.ins-card-m { font-size: var(--fs-xs); color: var(--ink-3); white-space: nowrap; flex: none; display: inline-flex; align-items: center; gap: 8px }
+.ins-card-b { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column }
+.ins-quiet { flex: 1; display: grid; place-items: center; text-align: center; color: var(--ink-3); font-size: var(--fs-sm); border: 1px dashed var(--line); border-radius: 10px; padding: 12px }
+
+/* donut */
+.ins-donut { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(120px, .85fr) minmax(0, 1.15fr); gap: 14px; align-items: center }
+.ins-donut-c { position: relative; height: 100%; min-height: 120px; max-height: 176px }
+.ins-donut-t { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; pointer-events: none; line-height: 1.1 }
+.ins-donut-t b { font-size: 24px; font-weight: 700; color: var(--ink) } .ins-donut-t span { color: var(--ink-3); font-size: var(--fs-xs) }
+.ins-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; max-height: 100%; overflow: auto; scrollbar-width: thin; font-size: var(--fs-sm) }
+.ins-legend button, .ins-legend-r { display: grid; grid-template-columns: 9px minmax(0, 1fr) auto 34px; gap: 8px; align-items: center; width: 100%; padding: 3px 6px; border-radius: 6px;
+  border: 0; background: none; font: inherit; color: var(--ink-2); text-align: start }
+.ins-legend button { cursor: pointer } .ins-legend button:hover { background: var(--surface-2); color: var(--ink) }
+.ins-legend button.on { background: var(--brand-soft); color: var(--ink) }
+.ins-legend i { width: 9px; height: 9px; border-radius: 3px }
+.ins-legend .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.ins-legend b { color: var(--ink); font-weight: 700 } .ins-legend small { color: var(--ink-3); text-align: end; font-size: var(--fs-xs) }
+
+/* ranked bars */
+.ins-rank { list-style: none; margin: 0; padding: 4px 0 0; display: flex; flex-direction: column; justify-content: flex-start; flex: 1; min-height: 0; gap: 6px }
+.ins-rank-r { display: grid; grid-template-columns: minmax(84px, 36%) minmax(0, 1fr); align-items: center; gap: 10px; width: 100%; padding: 3px 4px; border-radius: 7px;
+  border: 0; background: none; font: inherit; color: inherit; text-align: start }
+button.ins-rank-r { cursor: pointer } button.ins-rank-r:hover { background: var(--surface-2) }
+.ins-rank-n { font-size: var(--fs-sm); color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.ins-rank-t { display: flex; align-items: center; gap: 8px; min-width: 0; height: 22px }
+.ins-rank-b { height: 100%; min-width: 3px; border-radius: 3px 5px 5px 3px; background: var(--ins-bar-mute); transition: width .3s }
+.ins-rank-r.top .ins-rank-b { background: var(--ins-bar) }
+.ins-rank.t-crit .ins-rank-r.top .ins-rank-b { background: var(--crit) } .ins-rank.t-warn .ins-rank-r.top .ins-rank-b { background: var(--warn) }
+.ins-rank-t b { font-size: var(--fs-xs); font-weight: 700; color: var(--ink-2); white-space: nowrap } .ins-rank-r.top .ins-rank-t b, .ins-rank-r.top .ins-rank-n { color: var(--ink) }
+
+/* daily trend */
+.ins-trend { position: relative; flex: 1; min-height: 0 }
+.ins-trend .recharts-wrapper, .ins-trend svg { overflow: visible }
+.ins-trend-empty { position: absolute; inset: 0 40px 22px 0; display: grid; place-items: center; color: var(--ink-3); font-size: var(--fs-sm); pointer-events: none }
+.ins-key { display: inline-flex; gap: 10px } .ins-key > span { display: inline-flex; align-items: center; gap: 5px; color: var(--ink-2) }
+.ins-key i { width: 12px; height: 3px; border-radius: 2px; background: var(--ins-bar) } .ins-key i.b { background: repeating-linear-gradient(90deg, var(--ins-b2nd) 0 5px, transparent 5px 8px) }
+
+@media (max-width: 1100px) { .ins-cards { grid-template-columns: repeat(2, minmax(0, 1fr)) } }
+/* phone: 2-column tiles, cards swipe sideways inside the band (never the page) */
+@media (max-width: 640px) {
+  .ins-band { --ins-gap: 10px }
+  .ins-kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .ins-kpi { min-height: 78px; padding: 9px 12px 8px } .ins-kpi-v b { font-size: 24px }
+  .ins-kpis > .ins-kpi:last-child:nth-child(odd) { grid-column: 1 / -1 }
+  .ins-cards { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; margin-inline: -2px; padding: 0 2px 2px }
+  .ins-cards::-webkit-scrollbar { display: none }
+  .ins-card { flex: 0 0 88%; scroll-snap-align: start; height: 228px }
+  .ins-scope { max-width: 46vw }
+}
+@media print { .ins-toggle { display: none } }
+.ins-link { border: 0; background: none; font: inherit; color: var(--ink-3); cursor: pointer; padding: 1px 6px; border-radius: var(--r-pill) } .ins-link:hover { color: var(--brand); background: var(--brand-soft) }
+.ins-link b { color: var(--ink-2) }

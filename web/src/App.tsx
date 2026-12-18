@@ -151,7 +151,7 @@ function Layout() {
   const links: NavItem[] = [
     // «لوحة عملي»: every office account starts here (its items are filtered by permission on the server); drivers keep their own pages
     { to: '/', label: 'لوحة عملي', icon: ListTodo, group: 'يومي', show: me?.role !== 'Driver', badge: 'inbox' },
-    { to: '/disruptions', label: 'مركز معالجة التعثر', icon: Siren, group: 'يومي', show: can(me, 'Ops') || can(me, 'Assign'), badge: 'disruptions' },
+    { to: '/disruptions', label: 'مركز معالجة التعثر', icon: Siren, group: 'التشغيل', show: can(me, 'Ops') || can(me, 'Assign'), badge: 'disruptions' },
     { to: '/orders', label: 'طلبات العملاء', icon: ClipboardList, group: 'التشغيل', show: can(me, 'Ops') },
     { to: '/dispatch', label: 'لوحة التوزيع', icon: Workflow, group: 'التشغيل', show: can(me, 'Ops') },
     { to: '/trips', label: 'الرحلات', icon: Truck, group: 'التشغيل', show: can(me, 'Ops') },
@@ -159,12 +159,12 @@ function Layout() {
     { to: '/fill-reports', label: 'تقارير التعبئة', icon: FileCheck, group: 'التوثيق والمطابقة', show: can(me, 'FillReports') },
     { to: '/loading-docs', label: 'توثيق التعبئة', icon: Camera, group: 'التوثيق والمطابقة', show: can(me, 'FillReports') },
     { to: '/fill-report', label: 'تقرير الكميات والعمليات', icon: FileChartColumn, group: 'التوثيق والمطابقة', show: can(me, 'Moves') },
-    { to: '/assign', label: 'الإسناد', icon: UserRoundCheck, group: 'الأسطول', show: can(me, 'Assign') },
+    { to: '/assign', label: 'الإسناد', icon: UserRoundCheck, group: 'الأسطول والعهد', show: can(me, 'Assign') },
     // same rule as the server (DocumentService.CanSeeDates): office roles with «ملف المركبة» too, never the driver
-    { to: '/documents', label: 'وثائق المركبات والسائقين', icon: IdCard, group: 'الأسطول', show: can(me, 'Documents') || can(me, 'Ops') || can(me, 'Master') || (can(me, 'VehicleFile') && me?.role !== 'Driver') },
-    { to: '/meters', label: 'العدادات', icon: Gauge, group: 'الأسطول', show: can(me, 'Meters') },
-    { to: '/custody', label: 'العُهد وقطع الغيار', icon: Package, group: 'المخزون والعهد', show: can(me, 'Custody') },
-    { to: '/my-custody', label: 'عهدتي', icon: PackageCheck, group: 'المخزون والعهد', show: !!me?.driverId },
+    { to: '/documents', label: 'وثائق المركبات والسائقين', icon: IdCard, group: 'الأسطول والعهد', show: can(me, 'Documents') || can(me, 'Ops') || can(me, 'Master') || (can(me, 'VehicleFile') && me?.role !== 'Driver') },
+    { to: '/meters', label: 'العدادات', icon: Gauge, group: 'الأسطول والعهد', show: can(me, 'Meters') },
+    { to: '/custody', label: 'العُهد وقطع الغيار', icon: Package, group: 'الأسطول والعهد', show: can(me, 'Custody') },
+    { to: '/my-custody', label: 'عهدتي', icon: PackageCheck, group: 'الأسطول والعهد', show: !!me?.driverId },
     { to: '/attendance', label: 'الحضور والانصراف', icon: Clock, group: 'الموارد', show: true },
     { to: '/dashboard', label: 'لوحة التحكم', icon: ChartColumn, group: 'التقارير', show: can(me, 'Ops') },
     { to: '/master', label: 'البيانات الأساسية', icon: Database, group: 'الإدارة', show: can(me, 'Master') },

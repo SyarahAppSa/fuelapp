@@ -18,11 +18,10 @@ public class OrdersController(FuelUpDb db, ActorAccessor actor, OrderService svc
 
     [HttpGet]
     public async Task<IActionResult> List([FromQuery, StringLength(60)] string? q, [FromQuery] OrderStatus? status, [FromQuery] OrderType? type, [FromQuery] OrderPriority? priority,
-        [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] bool late = false, [FromQuery] int page = 1, [FromQuery] int size = 20)
+        [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] bool late = false, [FromQuery] int page = 1, [FromQuery] int size = 20, [FromQuery] bool insights = false)
     {
         var a = await actor.GetAsync(); a.Require(Section.Ops, PermissionLevel.View);
         var query = db.Orders.AsQueryable();
-        if (status is { } s) query = query.Where(o => o.Status == s);
         if (type is { } t) query = query.Where(o => o.Type == t);
         if (priority is { } p) query = query.Where(o => o.Priority == p);
         var (fs, te) = KsaPeriod.Bounds(from, to);   // UTC bounds of the KSA days (a +03:00 value made PostgreSQL refuse the query: 500)
@@ -34,6 +33,8 @@ public class OrdersController(FuelUpDb db, ActorAccessor actor, OrderService svc
             var like = "%" + q.Trim().Replace("%", "").Replace("_", "") + "%";
             query = query.Where(o => EF.Functions.ILike(o.No, like) || EF.Functions.ILike(o.CustomerName, like) || (o.CustomerRef != null && EF.Functions.ILike(o.CustomerRef, like)));
         }
+        var band = insights ? await Insights(query, from, to) : null;   // every filter but the status: the status split stays whole
+        if (status is { } s) query = query.Where(o => o.Status == s);
         size = Math.Clamp(size, 1, 100); page = Math.Max(page, 1);
         var total = await query.CountAsync();
         var rows = await query.OrderByDescending(o => o.CreatedAt).Skip((page - 1) * size).Take(size).ToListAsync();
@@ -42,7 +43,34 @@ public class OrdersController(FuelUpDb db, ActorAccessor actor, OrderService svc
             .ToLookup(x => x.OrderId!.Value);
         var tol = await trips.ToleranceAsync();
         var money = a.Can(Section.Costs);
-        return Ok(new { total, page, size, items = rows.Select(o => Row(o, OrderService.Totals(o, tripsBy[o.Id], tol), money)) });
+        return Ok(new { total, page, size, items = rows.Select(o => Row(o, OrderService.Totals(o, tripsBy[o.Id], tol), money)), insights = band });
+    }
+
+    /// <summary>The list's summary band: orders by status, open / late / urgent (the same rules as the «المتأخرة فقط» filter and the priority filter),
+    /// requested and delivered litres (cancelled orders left out), the customers with the most litres requested, orders created per KSA day.</summary>
+    private async Task<object> Insights(IQueryable<CustomerOrder> query, DateOnly? from, DateOnly? to)
+    {
+        var all = await query.ToListAsync();
+        var ids = all.Select(o => o.Id).ToList();
+        var tripsBy = (await db.Trips.Include(x => x.Loading).Include(x => x.Deliveries).Where(x => x.OrderId != null && ids.Contains(x.OrderId.Value)).ToListAsync())
+            .ToLookup(x => x.OrderId!.Value);
+        var tol = await trips.ToleranceAsync();
+        var now = DateTimeOffset.UtcNow;
+        var live = all.Where(o => o.Status != OrderStatus.Cancelled).Select(o => (o, t: OrderService.Totals(o, tripsBy[o.Id], tol))).ToList();
+        var w = ListInsights.DaysOf(from, to);
+        return new
+        {
+            total = all.Count,
+            byStatus = Enum.GetValues<OrderStatus>().ToDictionary(x => x.ToString(), x => all.Count(o => o.Status == x)),
+            open = all.Count(o => OpenSet.Contains(o.Status)),
+            late = all.Count(o => OpenSet.Contains(o.Status) && o.RequestedTo != null && o.RequestedTo < now),
+            urgent = all.Count(o => o.Priority == OrderPriority.Urgent),
+            urgentOpen = all.Count(o => o.Priority == OrderPriority.Urgent && OpenSet.Contains(o.Status)),
+            requested = live.Sum(x => x.o.QtyRequested), delivered = live.Sum(x => x.t.Delivered), loaded = live.Sum(x => x.t.Loaded),
+            topCustomers = live.GroupBy(x => x.o.CustomerId).Select(g => new ListInsights.Ranked(g.Key.ToString(), g.First().o.CustomerName, g.Sum(x => x.o.QtyRequested)))
+                .OrderByDescending(x => x.Value).Take(6),
+            days = new { from = w.From, to = w.To, points = ListInsights.Daily(all, o => o.CreatedAt, w, g => g.Count()) },
+        };
     }
 
     private static object Row(CustomerOrder o, OrderTotals totals, bool money) => new

@@ -3,12 +3,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Bell as BellIcon, ChevronDown, LogOut, Menu, Moon, PanelRightClose, PanelRightOpen, Search, ShieldCheck, Sun, Monitor, type LucideIcon } from 'lucide-react'
+import { Bell as BellIcon, ChevronDown, LogOut, Menu, Moon, PanelRightClose, PanelRightOpen, Search, ShieldCheck, Sun, Monitor, Truck, FileCheck, Package, Settings, type LucideIcon } from 'lucide-react'
 import { api, ksa, logout, post, type Me } from './api'
 import { Avatar, useTheme, type ThemeChoice } from './ds'
 
 export interface NavItem { to: string; label: string; icon: LucideIcon; group: string; show: boolean; badge?: 'disruptions' | 'inbox' }
-export const NAV_GROUPS = ['يومي', 'التشغيل', 'التوثيق والمطابقة', 'الأسطول', 'المخزون والعهد', 'الموارد', 'التقارير', 'الإدارة'] as const
+export const NAV_GROUPS = ['يومي', 'التقارير', 'التشغيل', 'التوثيق والمطابقة', 'الأسطول والعهد', 'الموارد', 'الإدارة'] as const
+/** A group with one visible link shows that link at the top level; larger groups fold under a header (one open at a time, the
+ *  current page's group opens by itself) — the menu stays a short list of sections, like the CRM. */
+const GROUP_ICON: Partial<Record<string, LucideIcon>> = { 'التشغيل': Truck, 'التوثيق والمطابقة': FileCheck, 'الأسطول والعهد': Package, 'الإدارة': Settings }
 /** links whose sub-pages keep them active (/orders/123 keeps «طلبات العملاء» lit) */
 const PREFIX = ['/custody', '/orders', '/documents', '/fill-reports', '/loading-docs', '/sites']
 
@@ -33,6 +36,10 @@ export function Sidebar({ links, open, onNavigate, rail, setRail }: { links: Nav
   const groups = NAV_GROUPS.map(g => ({ g, items: links.filter(l => l.group === g) })).filter(x => x.items.length > 0)
   const navRef = useRef<HTMLElement>(null)
   const { pathname } = useLocation()
+  const isActive = (l: NavItem) => (PREFIX.includes(l.to) ? pathname === l.to || pathname.startsWith(l.to + '/') : pathname === l.to)
+  const activeGroup = groups.find(x => x.items.some(isActive))?.g ?? null
+  const [openGroup, setOpenGroup] = useState<string | null>(activeGroup)
+  useEffect(() => { if (activeGroup) setOpenGroup(activeGroup) }, [activeGroup])
   // the nav scrolls between the pinned brand and footer: mark hidden content above/below, keep the active entry in view
   useEffect(() => {
     const n = navRef.current; if (!n) return
@@ -55,16 +62,23 @@ export function Sidebar({ links, open, onNavigate, rail, setRail }: { links: Nav
       <nav ref={navRef} onClick={e => { if ((e.target as HTMLElement).closest('a')) onNavigate() }}>
         {groups.map(({ g, items }) => {
           const id = `nav-g-${NAV_GROUPS.indexOf(g as typeof NAV_GROUPS[number])}`
+          const link = (l: NavItem) => (
+            <NavLink key={l.to} to={l.to} end={!PREFIX.includes(l.to)} title={rail ? l.label : undefined}>
+              <l.icon size={17} aria-hidden /><span className="nav-l">{l.label}</span>
+              {l.badge === 'disruptions' && <DisruptionBadge />}{l.badge === 'inbox' && <InboxBadge />}
+            </NavLink>)
+          if (items.length === 1) return <div className="nav-g solo" key={g}>{link(items[0])}</div>
+          const Icon = GROUP_ICON[g] ?? items[0].icon
+          const isOpen = openGroup === g
           return (
-            <div className="nav-g" key={g} role="group" aria-labelledby={id}>
-              <div className="nav-gh" id={id}>{g}</div>
-              <div className="nav-gl">
-                {items.map(l => (
-                  <NavLink key={l.to} to={l.to} end={!PREFIX.includes(l.to)} title={rail ? l.label : undefined}>
-                    <l.icon size={17} aria-hidden /><span className="nav-l">{l.label}</span>
-                    {l.badge === 'disruptions' && <DisruptionBadge />}{l.badge === 'inbox' && <InboxBadge />}
-                  </NavLink>))}
-              </div>
+            <div className={`nav-g fold${isOpen ? ' open' : ''}${items.some(isActive) ? ' has-active' : ''}`} key={g} role="group" aria-labelledby={id}>
+              <button type="button" className="nav-gh" id={id} aria-expanded={isOpen} aria-controls={`${id}-l`} title={rail ? g : undefined}
+                onClick={() => setOpenGroup(isOpen ? null : g)}>
+                <Icon size={17} aria-hidden /><span className="nav-l">{g}</span>
+                {!isOpen && items.some(l => l.badge === 'disruptions') && <DisruptionBadge />}
+                <ChevronDown size={15} className="nav-chev" aria-hidden />
+              </button>
+              <div className="nav-gl" id={`${id}-l`} hidden={!isOpen}>{items.map(link)}</div>
             </div>)
         })}
       </nav>

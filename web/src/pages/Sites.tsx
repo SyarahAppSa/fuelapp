@@ -5,10 +5,11 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowLeftRight, Banknote, Building, ChevronLeft, CircleCheck, ClipboardCheck, ClipboardList, Clock, Coins, Fuel, History, Info, Minus, Radio, Scale, Siren, TriangleExclamationPoint, Truck, UsersRound, Wallet } from 'lucide-react'
+import { ArrowLeftRight, Banknote, Building,  ChevronLeft, CircleCheck, ClipboardCheck, ClipboardList, Clock, Coins, Fuel, History, Info, Minus, Radio, Scale, Siren, TriangleExclamationPoint, Truck, UsersRound, Wallet } from 'lucide-react'
 import { api, post } from '../api'
 import { useAction } from '../ui'
 import { DEFAULT_SETTINGS, formatters, type CompanySettings } from '../company'
+import { DayChart, Donut, InsightBand, InsightCard, RankBars } from '../ds'
 import { AsidePanel, Badge, Button, Card, CellText, Collapsible, DataTable, DetailLayout, EmptyState, FactList, Field, LevelBar, ListCard, Modal, PageHeader, SearchInput, Skeleton, StatusChip, StatusTabs, Tabs, TankGauge, TimeAxis, Toolbar, clockText, type Column } from '../ds'
 
 interface TankRow {
@@ -43,7 +44,7 @@ interface Overview {
   disruptions: number
   can: { editTanks: boolean; createOrder: boolean; costs: boolean; disruptions: boolean }
 }
-interface SiteListRow { id: string; name: string; project?: string; site: string; tanks: { id: string; name: string; balance: number; capacity: number; safetyLevel: number; daysOfCover?: number | null; belowSafety: boolean; isActive: boolean }[] }
+interface SiteListRow { id: string; name: string; project?: string; site: string; incoming?: number; tanks: { id: string; name: string; balance: number; capacity: number; safetyLevel: number; daysOfCover?: number | null; belowSafety: boolean; isActive: boolean }[] }
 
 const levelLabel = { critical: 'عاجل', warning: 'تنبيه', info: 'معلومة' } as const
 const levelTone = { critical: 'solid-crit', warning: 'warn', info: 'info' } as const
@@ -86,9 +87,31 @@ export function SitesList() {
   const rows = all.filter(s => (!tab || siteHealth(s) === tab) && (!words || `${s.name} ${s.site} ${s.project ?? ''} ${s.tanks.map(t => t.name).join(' ')}`.toLowerCase().includes(words)))
     .sort((a, b) => ['crit', 'warn', 'ok', 'none'].indexOf(siteHealth(a)) - ['crit', 'warn', 'ok', 'none'].indexOf(siteHealth(b)))
   const tanks = all.reduce((a, s) => a + s.tanks.length, 0)
+  // the summary band: every site and tank now (the same rules as the health tabs)
+  const allTanks = all.flatMap(s => s.tanks.map(t => ({ ...t, site: s })))
+  const below = allTanks.filter(t => t.belowSafety)
+  const short = allTanks.filter(t => !t.belowSafety && t.isActive && t.daysOfCover != null && t.daysOfCover < 1)
+  const sitesOf = (ts: typeof allTanks) => new Set(ts.map(t => t.site.id)).size
+  const pickTab = (k: string) => setTab(tab === k ? '' : k)
+  const fill = [['0–25%', 0, 25], ['25–50%', 25, 50], ['50–75%', 50, 75], ['75–100%', 75, 101]].map(([k, a, b]) => ({ key: k as string,
+    value: allTanks.filter(t => t.isActive && t.capacity > 0 && t.balance / t.capacity * 100 >= (a as number) && t.balance / t.capacity * 100 < (b as number)).length }))
+  const lowest = allTanks.filter(t => t.isActive && t.daysOfCover != null).sort((a, b) => a.daysOfCover! - b.daysOfCover!)
+    .map(t => ({ key: t.id + '|' + t.site.id, label: `${t.name} — ${t.site.name}`, value: t.belowSafety ? 0.001 : Math.max(0.01, t.daysOfCover!) }))
   return (
     <>
       {header}
+      <InsightBand id="sites" label="ملخص المواقع" scope="الآن" loading={q.isLoading} error={q.error} kpis={[
+        { key: 'sites', label: 'مواقع', icon: Building, value: q.data ? all.length : undefined, sub: <><b className="num">{tanks}</b> خزان</> },
+        { key: 'below', label: 'خزانات تحت حد الأمان', icon: Siren, value: q.data ? below.length : undefined, tone: 'crit', sub: <>في <b className="num">{sitesOf(below)}</b> موقع</>, active: tab === 'crit', onClick: () => pickTab('crit') },
+        { key: 'short', label: 'تغطية أقل من يوم', icon: Clock, value: q.data ? short.length : undefined, tone: 'warn', sub: <>في <b className="num">{sitesOf(short)}</b> موقع</>, active: tab === 'warn', onClick: () => pickTab('warn') },
+        { key: 'incoming', label: 'شحنات قادمة', icon: Truck, value: q.data ? all.reduce((a, s) => a + (s.incoming ?? 0), 0) : undefined, sub: 'رحلات مفتوحة إلى المواقع' },
+      ]} cards={q.data && <>
+        <InsightCard title="المواقع حسب صحة الخزانات" meta="اضغط للتصفية"><Donut unit="موقع" sel={tab || undefined} onPick={pickTab} empty="لا مواقع."
+          data={[{ key: 'crit', label: 'تحت حد الأمان', value: count('crit'), color: 'crit' }, { key: 'warn', label: 'تغطية أقل من يوم', value: count('warn'), color: 'warn' },
+            { key: 'ok', label: 'آمنة', value: count('ok'), color: 'ok' }, { key: 'none', label: 'بلا خزانات', value: count('none'), color: 'muted' }]} /></InsightCard>
+        <InsightCard title="امتلاء الخزانات" meta="عدد الخزانات حسب نسبة الرصيد"><DayChart points={fill} unit="خزان" names={['خزانات']} xLabel={k => k} empty="لا خزانات نشطة." /></InsightCard>
+        <InsightCard title="أقل الخزانات تغطية" meta="أيام فوق حد الأمان"><RankBars tone="crit" points={lowest} fmtValue={v => v <= 0.001 ? 'تحت الحد الآن' : cover(v)} unit="يوم" onPick={k => nav(`/sites/${k.split('|')[1]}`)} empty="لا استهلاك مسجّل للخزانات." /></InsightCard>
+      </>} />
       <ListCard className="st-list"
         tabs={<StatusTabs label="صحة الخزانات" value={tab} onChange={setTab} items={[
           { key: '', label: 'الكل', count: all.length },

@@ -1,11 +1,12 @@
 // «الحضور والانصراف»: my punch (one big button, phone first), my last 30 days, and for supervisors the team's period with corrections.
 import { useEffect, useState, type FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { CalendarDays, Clock, Download, LogIn, LogOut, MapPin, Pencil, UsersRound } from 'lucide-react'
+import { CalendarDays, CircleCheck, Clock, Download, LogIn, LogOut, MapPin, Pencil, TimerOff, Timer, UserRoundCheck, UsersRound } from 'lucide-react'
 import { api, can, download, ksa, post } from '../api'
 import { useMe } from '../App'
 import { ksaMonthStart, ksaToday } from '../glossary'
 import { useAction } from '../ui'
+import { DayChart, Donut, InsightBand, InsightCard, RankBars, daysText } from '../ds'
 import { Avatar, Badge, Button, CellText, DataTable, DateRange, Drawer, EmptyState, Field, ListCard, PageHeader, Pager, SearchInput, StatusCell, StatusTabs, Tabs, Toolbar, useDebounced, type Column, type Tone } from '../ds'
 import { matches, usePaged } from './adminKit'
 
@@ -81,6 +82,13 @@ export default function Attendance() {
   const sbase = t?.summary.filter(x => matches(dq, x.name, x.username))
   const spg = usePaged(sbase, 20, dq + range.from + range.to)
   const tn = (f: (r: Rec) => boolean) => tbase?.filter(f).length ?? 0
+  // the summary band (manager view): the same period and name search as the records tabs
+  const done = tbase?.filter(r => !!r.checkOutAt) ?? []
+  const avg = done.length ? Math.round(done.reduce((a, r) => a + r.minutes, 0) / done.length) : null
+  const dayKeys = (() => { const out: string[] = []; const end = Date.parse(range.to + 'T00:00:00Z'); for (let d = Math.max(Date.parse(range.from + 'T00:00:00Z'), end - 61 * 864e5); d <= end; d += 864e5) out.push(new Date(d).toISOString().slice(0, 10)); return out })()
+  const perDay = dayKeys.map(k => ({ key: k, value: new Set(tbase?.filter(r => r.day === k).map(r => r.userId)).size }))
+  const hours = (sbase ?? []).map(x => ({ key: x.userId, label: x.name, value: Math.round(x.minutes / 6) / 10 })).sort((a, b) => b.value - a.value)
+  const tpick = (k: string) => { setTview('rec'); setTst(tst === k ? '' : k) }
   const sumCols: Column<Team['summary'][number]>[] = [
     { key: 'n', header: 'الموظف', sm: 'lead', render: x => <span className="adm-who"><Avatar name={x.name} size={30} /><CellText main={x.name} sub={x.username} subNum strong /></span> },
     { key: 'd', header: 'أيام الحضور', num: true, render: x => <b className="num">{x.days}</b> },
@@ -135,6 +143,20 @@ export default function Attendance() {
               {can(me, 'Export', 'Edit') && <Button variant="quiet" icon={Download} onClick={() => download(`/api/attendance?from=${range.from}&to=${range.to}&format=xlsx`, `الحضور-${range.from}-${range.to}.xlsx`)}>تصدير Excel</Button>}
             </div>
           </div>
+          <InsightBand id="attendance" label="ملخص الحضور" loading={team.isLoading} error={team.error} scope={`${range.from} — ${range.to}${dq ? ' · بالبحث' : ''}`} kpis={[
+            { key: 'open', label: 'حاضرون الآن', icon: UserRoundCheck, value: t ? tn(isOpen) : undefined, sub: 'حضور مفتوح اليوم', active: tview === 'rec' && tst === 'open', onClick: () => tpick('open') },
+            { key: 'forgot', label: 'نسي الانصراف', icon: TimerOff, value: t ? tn(r => r.forgotten) : undefined, tone: 'crit', sub: 'حضور بلا انصراف بعد نهاية اليوم', active: tview === 'rec' && tst === 'forgot', onClick: () => tpick('forgot') },
+            { key: 'done', label: 'أيام مكتملة', icon: CircleCheck, value: t ? tn(r => !!r.checkOutAt) : undefined, tone: 'ok', sub: t ? <><b className="num">{sbase?.length ?? 0}</b> موظف في الفترة</> : undefined, active: tview === 'rec' && tst === 'done', onClick: () => tpick('done') },
+            { key: 'fixed', label: 'سجلات معدّلة', icon: Pencil, value: t ? tn(r => r.corrected) : undefined, tone: 'warn', sub: 'عدّلها المشرف بسبب مسجّل', active: tview === 'rec' && tst === 'fixed', onClick: () => tpick('fixed') },
+            { key: 'avg', label: 'متوسط اليوم', icon: Timer, value: avg != null ? hm(avg) : '—', unit: 'ساعة', sub: 'للأيام المكتملة' },
+          ]} cards={t && <>
+            <InsightCard title="الحاضرون يوميًا" meta={daysText({ from: dayKeys[0], to: range.to })}><DayChart points={perDay} unit="موظف" names={['حضروا']} empty="لا حضور في الفترة."
+              onPick={d => setRange({ from: d, to: d })} /></InsightCard>
+            <InsightCard title="ساعات العمل حسب الموظف" meta="بالساعة"><RankBars points={hours} unit="ساعة" fmtValue={v => v.toLocaleString('en-US')} sel={hours.find(h => h.label === dq)?.key}
+              onPick={k => { const h = hours.find(x => x.key === k); if (h) setQ(q === h.label ? '' : h.label) }} empty="لا حضور في الفترة." /></InsightCard>
+            <InsightCard title="السجلات حسب الحالة" meta="اضغط للتصفية"><Donut unit="سجل" sel={tview === 'rec' ? tst || undefined : undefined} onPick={tpick} empty="لا سجلات في الفترة."
+              data={[{ key: 'done', label: 'مكتملة', value: tn(r => !!r.checkOutAt), color: 'ok' }, { key: 'open', label: 'حاضرون الآن', value: tn(isOpen), color: 'b1' }, { key: 'forgot', label: 'انصراف منسي', value: tn(r => r.forgotten), color: 'crit' }]} /></InsightCard>
+          </>} />
           {tview === 'rec' ? (
             <ListCard className="att-team"
               tabs={<StatusTabs label="حالة السجل" value={tst} onChange={setTst} items={[

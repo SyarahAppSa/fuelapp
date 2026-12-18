@@ -1,7 +1,7 @@
 /* FuelUp design tokens («فيول آب»). Brand from the logo: deep navy/royal blue, red hose accent (used sparingly: alerts, brand mark).
    Every colour, radius, shadow, space and font size of the app comes from here. Legacy names (--bg, --surface, --ink…, --brand…)
    are the tokens themselves, so old pages pick up the new look without code changes.
-   Theme: light by default, dark by the OS (prefers-color-scheme) unless the user picked one (html[data-theme], see ds/theme.ts). */
+   Theme: light by default (html[data-theme="light"]); dark when the user picks «داكن», or follows the OS when they pick «حسب الجهاز» (see ds/theme.ts). */
 :root {
   /* neutrals */
   --bg: #f4f5fa; --surface: #ffffff; --surface-2: #f6f7fb; --surface-3: #eceef6; --line: #e3e6f0; --line-strong: #cfd3e3;
@@ -32,42 +32,54 @@
   --f-body: "IBM Plex Sans Arabic", system-ui, "Segoe UI", Tahoma, sans-serif; --f-num: var(--f-body);
   --focus: 0 0 0 3px color-mix(in srgb, var(--brand) 35%, transparent);
   --side-w: 236px; --side-rail: 72px; --top-h: 64px;
+  /* page background (dark: the command-center gradient) and the card sheen / edge (dark only) */
+  --app-bg-img: none; --card-sheen: none; --card-edge: 0 0 0 transparent;
   color-scheme: light;
 }
 /* dark: by the OS unless the user chose light, or chosen explicitly */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #0a0d1e; --surface: #121632; --surface-2: #181d3d; --surface-3: #1f2549; --line: #252b52; --line-strong: #343b6a;
-    --ink: #e9ebff; --ink-2: #b3b8dc; --ink-3: #8c92bd;
-    --brand: #8d96ff; --brand-deep: #6c76ff; --brand-hover: #a2a9ff; --brand-ink: #0a0d1e; --brand-soft: #1f2558; --brand-line: #3a4290;
-    --accent: #ff6d74; --accent-soft: #3c171b;
-    --ok: #5fd39a; --ok-soft: #10301f; --warn: #f2b552; --warn-soft: #362811; --crit: #ff7b74; --crit-soft: #3b1618; --info: #8fb4ff; --info-soft: #172a52;
-    --s1: #6d78ff; --s2: #2cb8c9; --s3: #e9a23a; --s4: #e06aa3; --s5: #9b80f0; --s6: #5fc27e;
-    --hero-a: #0c1170; --hero-b: #222aa8; --hero-c: #5133b5;
-    --side-bg: #080b26; --side-bg-2: #05071a;
-    --shadow-sm: 0 1px 2px rgba(0, 0, 0, .3); --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 4px 16px rgba(0, 0, 0, .25); --shadow-lg: 0 12px 40px rgba(0, 0, 0, .5);
-    --scrim: rgba(0, 0, 0, .6);
+    --bg: #070b2b; --surface: #10153d; --surface-2: #151b49; --surface-3: #1c2356; --line: #252d63; --line-strong: #39427f;
+    --ink: #f1f3ff; --ink-2: #c3c8ee; --ink-3: #959cd0;
+    --brand: #959eff; --brand-deep: #737dff; --brand-hover: #b0b6ff; --brand-ink: #0a0d2e; --brand-soft: #222a6a; --brand-line: #444ea6;
+    --accent: #ff7a80; --accent-soft: #3d1a2b;
+    --ok: #62dba4; --ok-soft: #10322f; --warn: #f6bd5a; --warn-soft: #33290f; --crit: #ff8580; --crit-soft: #3d1a2b; --info: #93b7ff; --info-soft: #182b5e;
+    --s1: #7c86ff; --s2: #3ccbdc; --s3: #eaa63e; --s4: #e271a8; --s5: #a088f2; --s6: #62c882;
+    --hero-a: #10178a; --hero-b: #2630b4; --hero-c: #5536bd;
+    --side-bg: #080c30; --side-bg-2: #050822; --side-line: rgba(160, 172, 255, .1); --side-hover: rgba(160, 172, 255, .08); --side-active: rgba(160, 172, 255, .15);
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, .35); --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 6px 20px rgba(2, 4, 24, .35); --shadow-lg: 0 16px 48px rgba(0, 0, 0, .55);
+    --scrim: rgba(2, 4, 20, .66);
+    /* command-center surface (the dashboard's «وضع العرض»): deep navy with a soft glow, cards a step lighter with a thin luminous edge */
+    --app-bg-img: radial-gradient(1100px 640px at 92% -10%, rgba(56, 70, 220, .26), transparent 62%), radial-gradient(900px 620px at -8% 110%, rgba(108, 64, 214, .16), transparent 60%),
+      linear-gradient(165deg, #070a2c 0%, #0a0f3b 55%, #070b2b 100%);
+    --card-sheen: linear-gradient(180deg, rgba(255, 255, 255, .035) 0%, rgba(255, 255, 255, 0) 60%);
+    --card-edge: inset 0 1px 0 rgba(190, 200, 255, .06);
     color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
-  --bg: #0a0d1e; --surface: #121632; --surface-2: #181d3d; --surface-3: #1f2549; --line: #252b52; --line-strong: #343b6a;
-  --ink: #e9ebff; --ink-2: #b3b8dc; --ink-3: #8c92bd;
-  --brand: #8d96ff; --brand-deep: #6c76ff; --brand-hover: #a2a9ff; --brand-ink: #0a0d1e; --brand-soft: #1f2558; --brand-line: #3a4290;
-  --accent: #ff6d74; --accent-soft: #3c171b;
-  --ok: #5fd39a; --ok-soft: #10301f; --warn: #f2b552; --warn-soft: #362811; --crit: #ff7b74; --crit-soft: #3b1618; --info: #8fb4ff; --info-soft: #172a52;
-  --s1: #6d78ff; --s2: #2cb8c9; --s3: #e9a23a; --s4: #e06aa3; --s5: #9b80f0; --s6: #5fc27e;
-  --hero-a: #0c1170; --hero-b: #222aa8; --hero-c: #5133b5;
-  --side-bg: #080b26; --side-bg-2: #05071a;
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, .3); --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 4px 16px rgba(0, 0, 0, .25); --shadow-lg: 0 12px 40px rgba(0, 0, 0, .5);
-  --scrim: rgba(0, 0, 0, .6);
+  --bg: #070b2b; --surface: #10153d; --surface-2: #151b49; --surface-3: #1c2356; --line: #252d63; --line-strong: #39427f;
+  --ink: #f1f3ff; --ink-2: #c3c8ee; --ink-3: #959cd0;
+  --brand: #959eff; --brand-deep: #737dff; --brand-hover: #b0b6ff; --brand-ink: #0a0d2e; --brand-soft: #222a6a; --brand-line: #444ea6;
+  --accent: #ff7a80; --accent-soft: #3d1a2b;
+  --ok: #62dba4; --ok-soft: #10322f; --warn: #f6bd5a; --warn-soft: #33290f; --crit: #ff8580; --crit-soft: #3d1a2b; --info: #93b7ff; --info-soft: #182b5e;
+  --s1: #7c86ff; --s2: #3ccbdc; --s3: #eaa63e; --s4: #e271a8; --s5: #a088f2; --s6: #62c882;
+  --hero-a: #10178a; --hero-b: #2630b4; --hero-c: #5536bd;
+  --side-bg: #080c30; --side-bg-2: #050822; --side-line: rgba(160, 172, 255, .1); --side-hover: rgba(160, 172, 255, .08); --side-active: rgba(160, 172, 255, .15);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, .35); --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 6px 20px rgba(2, 4, 24, .35); --shadow-lg: 0 16px 48px rgba(0, 0, 0, .55);
+  --scrim: rgba(2, 4, 20, .66);
+  /* command-center surface (the dashboard's «وضع العرض»): deep navy with a soft glow, cards a step lighter with a thin luminous edge */
+  --app-bg-img: radial-gradient(1100px 640px at 92% -10%, rgba(56, 70, 220, .26), transparent 62%), radial-gradient(900px 620px at -8% 110%, rgba(108, 64, 214, .16), transparent 60%),
+    linear-gradient(165deg, #070a2c 0%, #0a0f3b 55%, #070b2b 100%);
+  --card-sheen: linear-gradient(180deg, rgba(255, 255, 255, .035) 0%, rgba(255, 255, 255, 0) 60%);
+  --card-edge: inset 0 1px 0 rgba(190, 200, 255, .06);
   color-scheme: dark;
 }
 
 /* base */
 * { box-sizing: border-box }
 html, body, #root { height: 100% }
-body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: var(--fs-md); line-height: 1.6; direction: rtl; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility }
+body { margin: 0; background-color: var(--bg); background-image: var(--app-bg-img); background-attachment: fixed; background-size: 100% 100vh; background-repeat: no-repeat; color: var(--ink); font-family: var(--f-body); font-size: var(--fs-md); line-height: 1.6; direction: rtl; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility }
 button, input, select, textarea { font: inherit; color: inherit }
 h1, h2, h3, h4 { margin: 0; line-height: 1.35; font-weight: 700 }
 h1 { font-size: var(--fs-2xl) } h2 { font-size: var(--fs-xl) } h3 { font-size: var(--fs-lg) } h4 { font-size: var(--fs-md) }

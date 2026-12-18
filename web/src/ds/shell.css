@@ -6,9 +6,20 @@
 .side-brand img { width: 36px; height: 36px; object-fit: contain; background: #fff; border-radius: 11px; padding: 4px; flex: none }
 .side-brand b { display: block; font-size: 17px; color: #fff; line-height: 1.2 } .side-brand small { display: block; font-weight: 700; font-size: 10.5px; letter-spacing: .16em; color: #ff8d92 }
 .side nav { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 2px 10px 12px; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .15) transparent }
-.nav-g { margin-top: 10px } .nav-g:first-child { margin-top: 4px }
-.nav-gh { display: block; color: color-mix(in srgb, var(--side-ink-2) 80%, transparent); font-size: 11px; font-weight: 600; letter-spacing: .03em; padding: 0 10px 4px; user-select: none }
+.nav-g { margin-top: 2px } .nav-g:first-child { margin-top: 4px }
+/* CRM-style folding sections: a header row (icon, name, chevron) that opens its links underneath */
+.nav-gh { position: relative; display: flex; align-items: center; gap: 10px; width: 100%; min-height: 38px; padding: 6px 10px; border: 0; border-radius: 8px; background: none;
+  color: var(--side-ink); font: inherit; font-size: 13.5px; font-weight: 600; text-align: start; cursor: pointer }
+.nav-gh > svg:first-child { color: var(--side-ink-2); flex: none }
+.nav-gh:hover { background: var(--side-hover); color: #fff } .nav-gh:hover > svg { color: #fff }
+.nav-gh:focus-visible { outline: 2px solid #fff; outline-offset: -2px }
+.nav-chev { flex: none; color: var(--side-ink-2); transition: transform .18s ease; margin-inline-start: 4px }
+.nav-g.open .nav-chev { transform: rotate(180deg) }
+.nav-g.has-active:not(.open) .nav-gh { color: #fff } .nav-g.has-active:not(.open) .nav-gh > svg:first-child { color: #fff }
+.nav-gl { padding: 2px 0 4px; margin-inline-start: 14px; padding-inline-start: 8px; border-inline-start: 1px solid var(--side-line) }
 .nav-gl[hidden] { display: none }
+.nav-gl a { font-size: 13px; min-height: 32px }
+.nav-g.solo a { font-weight: 600; min-height: 38px }
 .side nav a { position: relative; display: flex; align-items: center; gap: 10px; padding: 5px 10px; min-height: 34px; margin: 0; border-radius: 8px; color: var(--side-ink); font-weight: 500; font-size: 13.5px; text-decoration: none; line-height: 1.4 }
 .side nav a > svg { color: var(--side-ink-2); flex: none }
 .side nav a:hover { background: var(--side-hover); color: #fff } .side nav a:hover > svg { color: #fff }
@@ -24,7 +35,7 @@
 /* icon rail (desktop, user choice) */
 .app.rail .side { width: var(--side-rail) }
 .app.rail .side-brand { justify-content: center; padding-inline: 0 } .app.rail .side-brand > div { display: none }
-.app.rail .nav-gh { display: none } .app.rail .nav-g + .nav-g { border-top: 1px solid var(--side-line); padding-top: 6px }
+.app.rail .nav-gh { display: none } .app.rail .nav-gl, .app.rail .nav-gl[hidden] { display: block; margin: 0; padding: 0; border: 0 } .app.rail .nav-g + .nav-g { border-top: 1px solid var(--side-line); padding-top: 6px }
 .app.rail .nav-gl[hidden] { display: block }
 .app.rail .side nav a { justify-content: center; padding: 10px 0 }
 .app.rail .nav-l, .app.rail .side-foot .nav-l { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0) }

@@ -31,7 +31,8 @@ public class LoadingDocsController(FuelUpDb db, ActorAccessor actor) : Controlle
 
     [HttpGet("loading")]
     public async Task<IActionResult> List([FromQuery, StringLength(60)] string? q, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to,
-        [FromQuery, StringLength(20)] string? source, [FromQuery, StringLength(20)] string? status, [FromQuery] int page = 1, [FromQuery] string? format = null)
+        [FromQuery, StringLength(20)] string? source, [FromQuery, StringLength(20)] string? status, [FromQuery] int page = 1, [FromQuery] string? format = null,
+        [FromQuery] bool insights = false)
     {
         var a = await actor.GetAsync(); a.Require(Section.FillReports, PermissionLevel.View);
         var all = await RowsAsync(QueryFor(q, from, to), source);
@@ -50,7 +51,30 @@ public class LoadingDocsController(FuelUpDb db, ActorAccessor actor) : Controlle
                 ("مصدر التحميل", source ?? ""), ("حالة التوثيق", wanted)]);
         }
         page = Math.Max(page, 1);
-        return Ok(new { totals, total = rows.Count, page, size = PageSize, items = rows.Skip((page - 1) * PageSize).Take(PageSize) });
+        return Ok(new { totals, total = rows.Count, page, size = PageSize, items = rows.Skip((page - 1) * PageSize).Take(PageSize), insights = insights ? Insights(all, from, to) : null });
+    }
+
+    /// <summary>The list's summary band (all statuses of the same filter): photos missing, photos without GPS, the review reasons grouped by kind,
+    /// operations per KSA day of their first photo.</summary>
+    private static object Insights(List<Row> all, DateOnly? from, DateOnly? to)
+    {
+        static bool Any(Row r, string text) => r.Reasons.Any(x => x.Contains(text));
+        var w = ListInsights.DaysOf(from, to);
+        var issues = new[]
+        {
+            new ListInsights.Ranked("missing", "صور ناقصة", all.Count(r => r.Missing.Count > 0)),
+            new ListInsights.Ranked("nogps", "صورة بلا موقع GPS", all.Count(r => Any(r, "بدون موقع"))),
+            new ListInsights.Ranked("retake", "طلب إعادة تصوير مفتوح", all.Count(r => r.OpenRetakes > 0)),
+            new ListInsights.Ranked("gallery", "وقت التقاط غير موثوق", all.Count(r => Any(r, "غير موثوق"))),
+            new ListInsights.Ranked("qty", "الكمية المحمّلة غير مسجّلة", all.Count(r => Any(r, "غير مسجّلة"))),
+            new ListInsights.Ranked("doc", "الكمية تختلف عن سند التحميل", all.Count(r => Any(r, "تختلف عن سند"))),
+        };
+        return new
+        {
+            missingPhotos = issues[0].Value, noGps = issues[1].Value,
+            issues = issues.Where(x => x.Value > 0).OrderByDescending(x => x.Value),
+            days = new { from = w.From, to = w.To, points = ListInsights.Daily(all, r => r.FirstPhotoAt, w, g => g.Count()) },
+        };
     }
 
     /// <summary>One record: the loading facts, every version of every photo (oldest → newest, who and when) and the retake requests.</summary>

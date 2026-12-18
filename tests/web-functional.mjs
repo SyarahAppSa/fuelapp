@@ -1,6 +1,7 @@
 // Office workflow through the real web dashboard (Chromium): master data → user → assignment → order → handover,
 // then checks the driver sees the order (web → server → mobile API) and that a driver cannot reach office pages.
 // Usage: API=https://localhost NODE_TLS_REJECT_UNAUTHORIZED=0 node web-functional.mjs   (admin enrolled by e2e/security runs)
+import { clickNav } from './nav.mjs';
 import { createRequire } from 'node:module';
 import { call, nextCode, B, PASS } from './fuauth.mjs';
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -26,12 +27,12 @@ const okBanner = async (what, expect = 'تمت الإضافة') => {
 await page.goto(B + '/login');
 await page.fill('#u', 'admin'); await page.fill('#p', PASS); await page.click('button.pri');
 await page.waitForSelector('#code'); await page.fill('#code', await nextCode('admin')); await page.click('button.pri');
-await page.waitForSelector('.hero, .dash-head, .ds-hero', { timeout: 15000 });   // the dashboard redesign replaced .hero with .dash-head
+await page.waitForSelector('.hero, .dash-head, .ds-hero, .wb-top', { timeout: 15000 });   // the dashboard redesign replaced .hero with .dash-head
 for (const l of ['الرحلات', 'الإسناد', 'العدادات', 'البيانات الأساسية', 'المستخدمون والصلاحيات', 'الأمان والجلسات'])
   ok(await page.locator('nav a', { hasText: l }).count() === 1, `admin menu has «${l}»`);
 
 // master data
-await page.click('nav a:has-text("البيانات الأساسية")');
+await clickNav(page, 'nav a:has-text("البيانات الأساسية")');
 await page.click('button:has-text("مواقع التعبئة")');
 await page.fill('input[name=name]', `محطة اختبار ${tag}`); await page.selectOption('select[name=type]', 'MaysanYard'); await page.click('button:has-text("إضافة موقع")');
 await okBanner('station added from the web');
@@ -52,7 +53,7 @@ await page.waitForSelector('.err'); ok(/مسجلة مسبقًا/.test(await page
 await page.screenshot({ path: `${shots}/web_master.png` });
 
 // user for the new driver
-await page.click('nav a:has-text("المستخدمون والصلاحيات")');
+await clickNav(page, 'nav a:has-text("المستخدمون والصلاحيات")');
 const uname = `web.drv.${tag}`, upass = `Web-Driver-Route-${tag}7`;
 await page.fill('input[name=username]', uname); await page.fill('input[name=displayName]', `سائق الويب ${tag}`); await page.fill('input[name=password]', upass);
 await page.selectOption('select[name=role]', 'Driver'); await page.selectOption('select[name=driverId]', { label: `سائق الويب ${tag}` });
@@ -62,7 +63,7 @@ await page.click('button:has-text("إنشاء مستخدم")'); await page.waitF
 ok(/شائعة/.test(await page.locator('.err').textContent()), 'common password refused with a clear message');
 
 // assignments
-await page.click('nav a:has-text("الإسناد")');
+await clickNav(page, 'nav a:has-text("الإسناد")');
 await page.selectOption(`select[aria-label="سائق المركبة و ب ي ${tag}"]`, { label: `سائق الويب ${tag}` }); await okBanner('vehicle assigned to the driver', 'تم تحديث إسناد');
 await page.selectOption(`select[aria-label="السائق الافتراضي لـ عميل الويب ${tag}"]`, { label: `سائق الويب ${tag}` }); await okBanner('default driver set for the customer', 'السائق الافتراضي');
 await page.waitForTimeout(800);
@@ -71,7 +72,7 @@ ok(await page.locator(`tr:has-text("عميل الويب ${tag}") td:nth-child(3)
 await page.screenshot({ path: `${shots}/web_assign.png` });
 
 // new order with no driver chosen → the customer's default driver gets it
-await page.click('nav a:has-text("الرحلات")');
+await clickNav(page, 'nav a:has-text("الرحلات")');
 await page.click('button:has-text("طلب نقل جديد")');
 await page.selectOption('select[name=customerId]', { label: `عميل الويب ${tag} — الدمام — موقع الاختبار` });
 await page.selectOption('select[name=stationId]', { label: `محطة اختبار ${tag}` });

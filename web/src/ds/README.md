@@ -15,6 +15,7 @@ import { PageHeader, Card, StatStrip, StatTile, DataTable, StatusChip, Button } 
 | `ds.css` | Component classes (`.btn`, `.chip`, `.ds-card`, `.ds-strip`, `.ds-tile`, `.ds-table`, `.ds-tabs`, `.seg`, forms, overlays, empty/skeleton, hero). Also the legacy status classes (`.st-*`, `.ph-*`, `.sev-*`). |
 | `shell.css` | Sidebar, top bar, bell, user menu, mobile drawer (≤900px). |
 | `work.css` | Page-specific: work board, work item, login, orders, order hub. |
+| `insights.tsx` + `insights.css` | Summary band above a list («ملخص القائمة»): `InsightBand`, `KpiRow`, `InsightCard`, `Donut`, `RankBars`, `DayChart` (see below). Also `compact` / `chartTip`, shared with the dashboard. |
 | `theme.ts` | `useTheme()` → `[choice, setChoice, shown]`; stored in `localStorage['fuelup:theme']` (`light`/`dark`/`system`). |
 | `status.ts` | `STATUS[kind][value] → { tone, label }` for trip, order, fill, phase, severity, doc, priority. |
 
@@ -82,3 +83,29 @@ Used by «توثيق التعبئة»، «تقارير التعبئة»، «ال
 - `StageTimeline` for stage-by-stage records; `PhotoGallery` (`min` tile width, or `fixed` for an exact column count) of `PhotoTile` (label, badge, compact meta row with icons, `PhotoTool` icon buttons revealed on hover, missing state).
 - `useLightbox(items)` → `{ open(i), el }`: full-screen viewer with ←/→/Esc and a download button (`.lightbox`, `.lightbox-cap .btn`).
 - `ActionMenu` («…») holds secondary actions; `Collapsible` hides audit/history tables by default.
+
+## شريط الملخص / Insight band (`insights.tsx`, `insights.css`)
+
+Above the main lists (orders, trips, fill reports, loading docs, documents, custody, attendance, sites), in the dashboard's language:
+
+```tsx
+<InsightBand id="orders" scope="كل الفترات" loading={q.isLoading} error={q.error}
+  kpis={[{ key: 'late', label: 'متأخرة', icon: TimerOff, value: 3, tone: 'crit', sub: 'انتهى موعد التسليم', active, onClick: () => setLate(true) }, …]}
+  cards={<>
+    <InsightCard title="الطلبات حسب الحالة" meta="اضغط للتصفية"><Donut unit="طلب" data={[{ key, label, value, color: 'ok' | 'warn' | 'crit' | 'b1'…'b4' | 'muted' }]} sel onPick /></InsightCard>
+    <InsightCard title="أكثر العملاء طلبًا"><RankBars points={[{ key, label, value }]} onPick empty="…" /></InsightCard>
+    <InsightCard title="الطلبات يوميًا"><DayChart points={[{ key: '2026-12-18', value, value2? }]} kind="column" | "area" unit="طلب" onPick /></InsightCard>
+  </>} />
+```
+
+- **Numbers = the list.** The band shows the list's own filter without its status / phase (so the split stays whole); paged lists get it from the
+  same endpoint with `insights=true` (orders, trips, fill reports, loading docs). A tile or a segment applies the list's existing filter.
+- **Colour:** one hue per chart (`--ins-bar`, the top / selected bar full, the rest muted); `ok / warn / crit` only for status. No red backgrounds.
+- **Collapsible** («إخفاء الملخص»), remembered per page in `localStorage['fuelup:band:<id>']`. Classes are `ins-*` only, so tests that count
+  `.chip`, `.stat`, rows or tiles never see the band. Phone: 2-column tiles, cards swipe sideways inside the band.
+
+## الوضع الداكن / Dark theme
+
+Dark mode is the dashboard's «وضع العرض» palette: deep navy page with a soft glow (`--app-bg-img`, fixed), cards a step lighter with a thin
+luminous edge (`--card-sheen`, `--card-edge`), high-contrast numbers, softened text inks (all text pairs ≥ 4.5:1). Light mode is unchanged
+(`--app-bg-img: none`, `--card-sheen: none`).

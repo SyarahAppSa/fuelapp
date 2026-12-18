@@ -3,16 +3,18 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { BellRing, CalendarClock, Download, ExternalLink, FileImage, FilePen, FilePlus2, FileText, History, IdCard, Layers, Paperclip, Plus, Printer, RefreshCw, Save, Truck, UserRound } from 'lucide-react'
+import { Ban, BellRing, CalendarClock, CircleCheck, CircleX,  Download, ExternalLink, FileImage, FilePen, FilePlus2, FileText, History, IdCard, Layers, Paperclip, Plus, Printer, RefreshCw, Save, Truck, UserRound } from 'lucide-react'
 import { api, blobUrl, can, download, ksa, post, upload } from '../api'
 import { useMe } from '../App'
 import { useAction, useDrivers, useVehicles } from '../ui'
+import { ksaToday } from '../glossary'
 import { dateOnly, fieldKeys, useDocMeta, type DocField, type DocMeta, type DocRow, type DocType, type History as Hist } from '../orders'
 import {
   ActionMenu, Alert, AsidePanel, Badge, Button, Card, CellText, Collapsible, DataTable, DetailLayout, Drawer, EmptyState, FactList, Field, FilterPopover, FormSection, ListCard,
   PageHeader, Pager, SaveBar, SearchInput, Skeleton, StatusCell, StatusChip, StatusTabs, Tabs, Toolbar, useDebounced, type Column,
 } from '../ds'
 import { daysText, usePaged } from './adminKit'
+import { DayChart, Donut, InsightBand, InsightCard, RankBars } from '../ds'
 
 async function attach(versionId: string, file: File | null) {
   if (!file || file.size === 0) return
@@ -135,6 +137,15 @@ export default function Documents() {
   const pg = usePaged(rows, 25, base + status)
   if (meta.isError) return <div className="err">{(meta.error as Error).message}</div>
   const m = meta.data
+  // the summary band: the same search / owner / type filter as the tabs (every status)
+  const soonDays = m?.warnDays ?? 30
+  const blocking = all?.filter(r => r.status === 'expired' && r.mandatory).length
+  const expiringByType = Object.values((all ?? []).filter(r => r.status === 'expired' || r.status === 'soon')
+    .reduce<Record<string, { key: string; label: string; value: number }>>((a, r) => { (a[r.typeId] ??= { key: r.typeId, label: r.typeName, value: 0 }).value++; return a }, {}))
+    .sort((a, b) => b.value - a.value)
+  const today = Date.parse(ksaToday() + 'T00:00:00Z')
+  const weeks = Array.from({ length: 8 }, (_, i) => ({ key: new Date(today + i * 7 * 864e5).toISOString().slice(0, 10), value: (all ?? []).filter(r => r.daysLeft != null && r.daysLeft >= i * 7 && r.daysLeft < i * 7 + 7).length }))
+  const pick = (k: string) => setStatus(status === k ? '' : k)
   const xlsx = new URLSearchParams(Object.entries({ q: dq, typeId, ownerKind, status }).filter(([, v]) => v)).toString()
   const extra = (typeId ? 1 : 0)
   return (
@@ -147,6 +158,21 @@ export default function Documents() {
       {act.banner}
       {m?.canEdit && <div className="adm-pagetabs"><Tabs label="الوثائق" value={tab} onChange={k => setTab(k as Tab)} items={[{ key: 'report', label: 'الوثائق', count: list.data?.summary.total }, { key: 'settings', label: 'الأنواع والتنبيهات', count: m.types.length }]} /></div>}
       {tab === 'settings' && m ? <DocSettings meta={m} /> : (
+        <>
+        <InsightBand id="documents" loading={list.isLoading} error={list.error} scope={dq || typeId || ownerKind ? 'بالتصفية الحالية' : 'كل الوثائق'} kpis={[
+          { key: 'expired', label: 'منتهية', icon: CircleX, value: all ? n('expired') : undefined, tone: 'crit', sub: 'جدّدها أو أوقف التشغيل', active: status === 'expired', onClick: () => pick('expired') },
+          { key: 'soon', label: `تنتهي خلال ${soonDays} يومًا`, icon: CalendarClock, value: all ? n('soon') : undefined, tone: 'warn', sub: 'ابدأ التجديد الآن', active: status === 'soon', onClick: () => pick('soon') },
+          { key: 'valid', label: 'سارية', icon: CircleCheck, value: all ? n('valid') : undefined, tone: 'ok', sub: all?.length ? <><b className="num">{Math.round(n('valid') / all.length * 100)}%</b> من الوثائق</> : '—', active: status === 'valid', onClick: () => pick('valid') },
+          { key: 'block', label: 'تمنع الإسناد', icon: Ban, value: blocking, tone: 'crit', sub: 'إلزامية ومنتهية', title: 'وثائق إلزامية للتشغيل منتهية: تمنع إسناد المركبة أو السائق' },
+        ]} cards={all && <>
+          <InsightCard title="الوثائق حسب الحالة" meta="اضغط للتصفية"><Donut unit="وثيقة" sel={status || undefined} onPick={pick} empty="لا وثائق في هذه التصفية."
+            data={[{ key: 'expired', label: 'منتهية', value: n('expired'), color: 'crit' }, { key: 'soon', label: 'قريبة من الانتهاء', value: n('soon'), color: 'warn' },
+              { key: 'valid', label: 'سارية', value: n('valid'), color: 'ok' }, { key: 'nodate', label: 'بلا تاريخ', value: n('nodate'), color: 'muted' }]} /></InsightCard>
+          <InsightCard title="المنتهية والقريبة حسب النوع" meta="اضغط للتصفية"><RankBars tone="crit" points={expiringByType} unit="وثيقة" fmtValue={v => String(v)} sel={typeId || undefined}
+            onPick={k => setTypeId(typeId === k ? '' : k)} empty="لا وثائق منتهية أو قريبة من الانتهاء." /></InsightCard>
+          <InsightCard title="الانتهاءات في الأسابيع القادمة" meta="8 أسابيع"><DayChart points={weeks} unit="وثيقة" names={['تنتهي في الأسبوع']} empty="لا انتهاءات في الأسابيع الثمانية القادمة."
+            xLabel={k => `${Number(k.slice(8))}/${Number(k.slice(5, 7))}`} tipLabel={k => `أسبوع ${Number(k.slice(8))}/${Number(k.slice(5, 7))}`} /></InsightCard>
+        </>} />
         <ListCard className="doc-list"
           tabs={<StatusTabs label="حالة الوثيقة (اضغط للتصفية)" value={status} onChange={setStatus} items={[
             { key: '', label: 'الكل', count: all?.length ?? '—' },
@@ -168,6 +194,7 @@ export default function Documents() {
             onRowClick={setPreview} rowAttrs={r => ({ 'data-id': r.id, 'data-status': r.status })}
             empty={<EmptyState icon={IdCard} title="لا توجد وثائق مطابقة." text="غيّر التصفية أو سجّل وثيقة جديدة." />} />
         </ListCard>
+        </>
       )}
       <Drawer open={adding && !!m} onClose={() => setAdding(false)} title="تسجيل وثيقة" width={620}>
         {m && <RegisterDoc meta={m} onDone={() => setAdding(false)} />}

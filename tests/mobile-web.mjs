@@ -2,6 +2,7 @@
 // button (aria-expanded, closes on navigation / backdrop / Escape) and the wide pages do not scroll sideways
 // (documentElement.scrollWidth ≤ 390 on /dispatch, /orders, /trips). Needs the web build served by the API (web/dist copied to
 // backend/src/FuelUp.Api/wwwroot):  API=http://127.0.0.1:5201 node tests/mobile-web.mjs
+import { clickNav } from './nav.mjs';
 import { createRequire } from 'node:module';
 import { token, nextCode, B, PASS } from './fuauth.mjs';
 const require = createRequire(import.meta.url);
@@ -31,7 +32,7 @@ ok(await expanded() === 'true' && await navVisible() && await page.locator('.sid
 const box = await page.locator('#side-menu').boundingBox();
 ok(box && Math.round(box.x + box.width) === W && box.width < W, `drawer slides in from the right (RTL): x ${box?.x} width ${box?.width}`);
 
-await page.click('#side-menu nav a[href="/trips"]');
+await clickNav(page, '#side-menu nav a[href="/trips"]');
 await page.waitForURL(/\/trips/);
 await page.waitForTimeout(300);
 ok(new URL(page.url()).pathname === '/trips' && await expanded() === 'false' && !(await navVisible()), 'a link in the drawer navigates to /trips and closes the drawer');
