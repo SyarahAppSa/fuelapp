@@ -307,11 +307,10 @@ public class FillReportsController(FuelUpDb db, ActorAccessor actor, AuditWriter
     // ── operations side ───────────────────────────────────────────────────────────────────────────────────────────
 
     [HttpGet]
-    public async Task<IActionResult> List([FromQuery, StringLength(60)] string? q, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] FillReportStatus? status, [FromQuery] int page = 1)
+    public async Task<IActionResult> List([FromQuery, StringLength(60)] string? q, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] FillReportStatus? status, [FromQuery] int page = 1, [FromQuery] bool insights = false)
     {
         var a = await actor.GetAsync(); a.Require(Section.FillReports, PermissionLevel.View);
         var query = db.FillReports.AsQueryable();
-        if (status is { } st) query = query.Where(x => x.Status == st);
         if (from is { } f) { var fs = new DateTimeOffset(f.ToDateTime(TimeOnly.MinValue), TimeSpan.FromHours(3)).ToUniversalTime(); query = query.Where(x => x.StartedAt >= fs); }
         if (to is { } t2) { var te = new DateTimeOffset(t2.ToDateTime(TimeOnly.MinValue), TimeSpan.FromHours(3)).AddDays(1).ToUniversalTime(); query = query.Where(x => x.StartedAt < te); }
         if (!string.IsNullOrWhiteSpace(q))
@@ -319,18 +318,50 @@ public class FillReportsController(FuelUpDb db, ActorAccessor actor, AuditWriter
             var like = "%" + q.Trim().Replace("%", "").Replace("_", "") + "%";
             query = query.Where(x => EF.Functions.ILike(x.No, like) || EF.Functions.ILike(x.TripNo, like) || EF.Functions.ILike(x.Plate, like) || EF.Functions.ILike(x.DriverName, like) || EF.Functions.ILike(x.CustomerName, like));
         }
+        var tol = await trips.ToleranceAsync();
+        var band = insights ? await Insights(query, from, to, tol) : null;   // every filter but the status
+        if (status is { } st) query = query.Where(x => x.Status == st);
         var total = await query.CountAsync();
         var rows = await query.OrderByDescending(x => x.StartedAt).Skip((Math.Max(page, 1) - 1) * 30).Take(30).ToListAsync();
-        var tol = await trips.ToleranceAsync();
         return Ok(new
         {
-            total, page,
+            total, page, insights = band,
             items = rows.Select(r => new
             {
                 r.Id, r.No, r.TripNo, r.Plate, r.DriverName, r.CustomerName, r.DeliverySite, status = r.Status, r.StartedAt, r.SubmittedAt, r.QtyRequested, r.LoadedQty,
                 deliveredQty = r.DeliveredQty, difference = Diff(r), flagged = r.Status == FillReportStatus.NeedsReview || (Diff(r) is { } d && Math.Abs(d) > tol.For(r.LoadedQty ?? 0)), stagesDone = StagesDone(r),
             }),
         });
+    }
+
+    /// <summary>The list's summary band: reports by status, the photo problems (a mandatory photo missing on a sent report, a photo without GPS,
+    /// an untrusted capture time), differences outside the tolerance (the list's «flagged» rule), reports started per KSA day.</summary>
+    private async Task<object> Insights(IQueryable<FillReport> query, DateOnly? from, DateOnly? to, Tolerance tol)
+    {
+        var all = await query.ToListAsync();
+        var ids = all.Select(r => r.Id).ToList();
+        var kinds = LoadingDocRules.Kinds;
+        var photos = (await db.Attachments.Where(x => x.OwnerType == "fillreport" && ids.Contains(x.OwnerId) && kinds.Contains(x.Kind))
+            .Select(x => new { x.OwnerId, x.Kind, x.UploadedAt, x.Lat, x.FromGallery }).ToListAsync())
+            .GroupBy(x => (x.OwnerId, x.Kind)).Select(g => g.OrderBy(x => x.UploadedAt).Last()).ToLookup(x => x.OwnerId);   // the current version of each slot
+        bool Missing(FillReport r) => r.Status != FillReportStatus.Draft && LoadingDocRules.Required.Any(k => photos[r.Id].All(p => p.Kind != k.Kind));
+        bool NoGps(FillReport r) => photos[r.Id].Any(p => p.Lat == null);
+        bool Gallery(FillReport r) => photos[r.Id].Any(p => p.FromGallery);
+        bool Flag(FillReport r) => Diff(r) is { } d && Math.Abs(d) > tol.For(r.LoadedQty ?? 0);
+        var w = ListInsights.DaysOf(from, to);
+        return new
+        {
+            total = all.Count,
+            byStatus = Enum.GetValues<FillReportStatus>().ToDictionary(x => x.ToString(), x => all.Count(r => r.Status == x)),
+            missingPhotos = all.Count(Missing), noGps = all.Count(NoGps), gallery = all.Count(Gallery), flagged = all.Count(Flag),
+            issues = new[]
+            {
+                new ListInsights.Ranked("missing", "صور ناقصة في تقرير مُرسل", all.Count(Missing)), new ListInsights.Ranked("nogps", "صورة بلا موقع GPS", all.Count(NoGps)),
+                new ListInsights.Ranked("gallery", "وقت التقاط غير موثوق", all.Count(Gallery)), new ListInsights.Ranked("diff", "فرق كمية خارج السماحية", all.Count(Flag)),
+                new ListInsights.Ranked("returned", "أُعيد للسائق", all.Count(r => r.Status == FillReportStatus.Returned)),
+            }.Where(x => x.Value > 0).OrderByDescending(x => x.Value),
+            days = new { from = w.From, to = w.To, points = ListInsights.Daily(all, r => r.StartedAt, w, g => g.Count()) },
+        };
     }
 
     [HttpGet("{id:guid}")]

@@ -59,7 +59,11 @@ public class SitesController(FuelUpDb db, ActorAccessor actor, AuditWriter audit
         await Need(PermissionLevel.View);
         var tanks = (await db.SiteTanks.OrderBy(t => t.Name).ToListAsync()).ToLookup(t => t.CustomerId);
         var customers = await db.Customers.OrderBy(c => c.Name).ToListAsync();
-        return Ok(customers.Select(c => new { c.Id, c.Name, c.Project, c.Site, tanks = tanks[c.Id].Select(TankView) }));
+        // trips on their way to each site now (waiting to load → unloading), for the «شحنات قادمة» number of the list
+        var incoming = (await db.Trips.Where(t => t.Status == TripStatus.WaitingLoad || t.Status == TripStatus.Loaded || t.Status == TripStatus.EnRoute
+                || t.Status == TripStatus.Arrived || t.Status == TripStatus.Unloading).GroupBy(t => t.CustomerId).Select(g => new { g.Key, n = g.Count() }).ToListAsync())
+            .ToDictionary(x => x.Key, x => x.n);
+        return Ok(customers.Select(c => new { c.Id, c.Name, c.Project, c.Site, incoming = incoming.GetValueOrDefault(c.Id), tanks = tanks[c.Id].Select(TankView) }));
     }
 
     /// <summary>«تشغيل الموقع»: tanks with projection against the next arrival, alerts with reason and action, shipments, approvals, ledgers, cost per unit.</summary>

@@ -11,7 +11,7 @@ namespace FuelUp.Api.Controllers;
 /// <summary>A trip with its reconciliation, status label, order and its readiness phase (running / upcoming / awaiting / stale / closed, see <see cref="TripPhases"/>).</summary>
 public record TripView(Trip Trip, Reconciliation Reconciliation, string StatusLabel, string? OrderNo = null, string? CustomerRef = null,
     string? Phase = null, string? PhaseLabel = null, string? StaleReason = null);
-public record TripPage(IReadOnlyList<TripView> Items, int Total, int Page, int Size, Dictionary<string, int> Phases);
+public record TripPage(IReadOnlyList<TripView> Items, int Total, int Page, int Size, Dictionary<string, int> Phases, object? Insights = null);
 public record StaleCloseRequest([Required, StringLength(500, MinimumLength = 3)] string Reason);
 public record NoteRequest([StringLength(1000)] string? Note);
 public record AckRequest(bool Confirmed, [StringLength(1000)] string? Note);
@@ -39,7 +39,7 @@ public class TripsController(FuelUpDb db, ActorAccessor actor, TripService svc, 
     [HttpGet]
     public async Task<IActionResult> List([FromQuery] TripStatus? status, [FromQuery] Guid? driverId, [FromQuery] Guid? vehicleId, [FromQuery, StringLength(20)] string? phase,
         [FromQuery] int page = 1, [FromQuery] int size = 20,
-        [FromQuery] DateOnly? from = null, [FromQuery] DateOnly? to = null, [FromQuery, StringLength(10)] string? dateBy = null, [FromQuery, StringLength(10)] string? scope = null)
+        [FromQuery] DateOnly? from = null, [FromQuery] DateOnly? to = null, [FromQuery, StringLength(10)] string? dateBy = null, [FromQuery, StringLength(10)] string? scope = null, [FromQuery] bool insights = false)
     {
         var a = await actor.GetAsync();
         if (phase is not null && !TripPhases.All.Contains(phase)) throw new DomainException("تصنيف الرحلة غير معروف.");
@@ -93,12 +93,32 @@ public class TripsController(FuelUpDb db, ActorAccessor actor, TripService svc, 
         var tol = await svc.ToleranceAsync();
         var oids = items.Where(t => t.OrderId != null).Select(t => t.OrderId!.Value).Distinct().ToList();
         var orders = await db.Orders.Where(o => oids.Contains(o.Id)).ToDictionaryAsync(o => o.Id, o => new { o.No, o.CustomerRef });
+        object? band = null;
+        if (insights)
+        {
+            // the summary band: the same filter without the phase (the phase split stays whole)
+            var set = await q.ToListAsync();
+            var recon = set.Select(t => (t, c: Reconciliation.Of(t, tol))).ToList();
+            var w = ListInsights.DaysOf(from, to);
+            band = new
+            {
+                total = set.Count, phases = counts, closed = set.Count(t => t.Status is TripStatus.Approved or TripStatus.Cancelled),
+                underReview = set.Count(t => t.Status == TripStatus.UnderReview), awaitingApproval = set.Count(t => t.Status == TripStatus.AwaitingApproval),
+                flagged = recon.Count(x => x.c.DifferenceFlag),
+                // the drivers with the most trips in the filter (each bar opens ?driver=…)
+                topDrivers = set.GroupBy(t => t.DriverId).Select(g => new ListInsights.Ranked(g.Key.ToString(), g.First().Snapshot?.DriverName ?? "", g.Count()))
+                    .OrderByDescending(x => x.Value).Take(6),
+                // loaded (value) and delivered (value2) litres per KSA day of the loading, cancelled trips left out (as in the fill-operations report)
+                days = new { from = w.From, to = w.To, points = ListInsights.Daily(recon.Where(x => x.t.Status != TripStatus.Cancelled), x => x.t.Loading?.At, w,
+                    g => g.Sum(x => x.t.Loading!.Qty), g => g.Sum(x => x.c.Delivered ?? 0)) },
+            };
+        }
         return Ok(new TripPage(items.Select(t =>
         {
             var o = t.OrderId is { } oid ? orders.GetValueOrDefault(oid) : null;
             var p = TripPhases.Of(t, now, limits);
             return new TripView(t, Reconciliation.Of(t, tol), TripWorkflow.Label(t.Status), o?.No, o?.CustomerRef, p.Phase, p.Label, p.StaleReason);
-        }).ToList(), total, page, size, counts));
+        }).ToList(), total, page, size, counts, band));
     }
 
     [HttpGet("{id:guid}")]
