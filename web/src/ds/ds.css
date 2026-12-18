@@ -58,7 +58,7 @@ a.btn { color: var(--ink) } a.btn.pri { color: var(--brand-ink) } a.btn.ghost { 
 .ds-ph-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center }
 
 /* ── cards / sections ── */
-.ds-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-sm); min-width: 0 }
+.ds-card { background-color: var(--surface); background-image: var(--card-sheen); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--card-edge), var(--shadow-sm); min-width: 0 }
 .ds-card-h { display: flex; justify-content: space-between; align-items: center; gap: 8px 12px; flex-wrap: wrap; padding: 14px 18px; border-bottom: 1px solid var(--line) }
 .ds-card-h.flush { border-bottom: 0; padding-bottom: 4px }
 .ds-card-t { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0 } .ds-card-t h2, .ds-card-t h3 { font-size: var(--fs-lg); font-weight: 700 }

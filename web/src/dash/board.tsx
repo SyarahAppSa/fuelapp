@@ -4,6 +4,7 @@ import type { ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Area, AreaChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { fmt } from '../api'
+import { compact, chartTip as tip } from '../ds/insights'
 import './dash.css'
 
 export type Scope = 'now' | 'period' | 'months'
@@ -12,13 +13,8 @@ const SCOPE_TEXT: Record<Scope, string> = { now: 'الآن', period: 'للفتر
 /** The scope every drill-down card carries (tests and screen readers read it); shown only where it differs from the board's period. */
 export const ScopeTag = ({ scope, show }: { scope: Scope; show?: boolean }) => <span className={`scope ${show ? 'dv-scope' : 'dv-sr'}`}>{SCOPE_TEXT[scope]}</span>
 
-/** Compact number for chart labels: 12,500 → 12.5K, 1,250,000 → 1.25M. */
-export const compact = (v: number) => {
-  const a = Math.abs(v)
-  if (a >= 1e6) return `${+(v / 1e6).toFixed(a >= 1e7 ? 1 : 2)}M`
-  if (a >= 1e4) return `${+(v / 1e3).toFixed(a >= 1e5 ? 0 : 1)}K`
-  return fmt(v)
-}
+/** Compact number for chart labels (shared with the list insight bands, ds/insights.tsx). */
+export { compact }
 
 export type Tone = '' | 'ok' | 'warn' | 'crit'
 /** KPI tile: label + big number, the whole tile opens its records; `foot` holds one line of secondary links / facts. */
@@ -132,10 +128,6 @@ export function MonthBars({ months, inPeriod, link }: { months: { month: string;
 }
 
 type SeriesPoint = { key: string; loaded: number; delivered: number; operations: number }
-const tip = {
-  contentStyle: { background: 'var(--dv-tip-bg)', border: '1px solid var(--dv-line)', borderRadius: 10, color: 'var(--ink)', fontSize: 12, boxShadow: 'var(--shadow-lg)', direction: 'rtl' as const, textAlign: 'right' as const },
-  labelStyle: { color: 'var(--ink)', fontWeight: 700, marginBottom: 2 }, itemStyle: { color: 'var(--ink-2)', padding: 0 },
-}
 /** Loaded (filled area) vs delivered (line) per day or month of the period; time flows from the right (RTL). Click a day → its operations. */
 export function Trend({ points, by, link }: { points: SeriesPoint[]; by: 'day' | 'month'; link: (key: string) => string }) {
   const nav = useNavigate()

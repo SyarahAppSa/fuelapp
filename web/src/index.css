@@ -1,7 +1,7 @@
 /* Legacy page styles (pages not yet converted to the design system in src/ds). Tokens, base elements, buttons, chips, tables,
    tabs, the shell and the work-board pieces live in src/ds (tokens.css, ds.css, shell.css); the classes below are mapped onto
    those tokens so unconverted pages already get the new look. When no page uses a class any more, delete it here. */
-.card, .panel, .kpi { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-sm) }
+.card, .panel, .kpi { background-color: var(--surface); background-image: var(--card-sheen); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--card-edge), var(--shadow-sm) }
 .panel { overflow: hidden } .panel > .hd { padding: 12px 18px; border-bottom: 1px solid var(--line) } .panel > .hd h3, .panel > .hd h2 { font-size: var(--fs-lg) }
 .kpis { display: flex; flex-wrap: wrap; gap: 12px; margin: 14px 0 } .kpis > * { flex: 1 1 170px; min-width: 0 }
 .kpi { padding: 12px 16px } .kpi .l { color: var(--ink-3); font-size: var(--fs-sm); font-weight: 600 } .kpi .v { font-family: var(--f-num); font-size: 22px; font-weight: 700 }
