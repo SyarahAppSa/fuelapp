@@ -9,7 +9,7 @@ import { DEF, TERMS } from '../glossary'
 import {
   ActionMenu, Alert, AsidePanel, Badge, Button, CellText, Collapsible, DataTable, DateCell, DateFilter, DetailLayout, EmptyState, FactList, Field, Hint, ListCard, Meta, Modal,
   PageHeader, Pager, PersonCell, PhotoGallery, PhotoProgress, PhotoTile, QtyChain, QtyFlow, SearchInput, Skeleton, StageTimeline, StatusChip, StatusTabs, Toolbar, fullDate, shortDate,
-  useDebounced, useLightbox, type Column,
+  useDebounced, useLightbox, type Column, DayChart, Donut, InsightBand, InsightCard, RankBars, daysText, type Slice,
 } from '../ds'
 
 type Status = 'Draft' | 'Submitted' | 'NeedsReview' | 'Returned' | 'Approved'
@@ -32,6 +32,12 @@ const stageNames: [keyof Detail['stages'], string][] = [['preFill', 'قبل ال
 const stageKey = { preFill: 'pre-fill', postFill: 'post-fill', arrival: 'arrival', postUnload: 'post-unload' } as const
 const tabOrder: (Status | '')[] = ['', 'NeedsReview', 'Submitted', 'Returned', 'Draft', 'Approved']
 
+interface FillInsights {
+  total: number; byStatus: Record<string, number>; missingPhotos: number; noGps: number; gallery: number; flagged: number
+  issues: { id: string; label: string; value: number }[]; days: { from: string; to: string; points: { key: string; value: number }[] }
+}
+const FILL_COLOR: Record<Status, Slice['color']> = { NeedsReview: 'crit', Submitted: 'warn', Returned: 'b2', Draft: 'b3', Approved: 'ok' }
+
 export default function FillReports() {
   const { data: me } = useMe()
   const { id: openId } = useParams()
@@ -43,6 +49,9 @@ export default function FillReports() {
   const dq = useDebounced(q.trim(), 300)
   const qs = new URLSearchParams(Object.entries({ q: dq, status, from: range.from, to: range.to, page: String(page) }).filter(([k, v]) => v && !(k === 'page' && v === '1'))).toString()
   const list = useQuery({ queryKey: ['fill-reports', qs], queryFn: () => api<{ total: number; items: Row[] }>(`/api/fill-reports?${qs}`), enabled: !openId, placeholderData: p => p })
+  // the summary band: the same search and period, every status
+  const bqs = new URLSearchParams(Object.entries({ q: dq, from: range.from, to: range.to, insights: 'true' }).filter(([, v]) => v)).toString()
+  const band = useQuery({ queryKey: ['fill-reports', 'insights', bqs], queryFn: () => api<{ insights: FillInsights }>(`/api/fill-reports?${bqs}`), enabled: !openId, placeholderData: p => p })
 
   if (openId) return <ReportView id={openId} canEdit={can(me, 'FillReports', 'Edit')} canApproveTrip={can(me, 'Approve', 'Edit')} onBack={() => nav('/fill-reports')} />
   const cols: Column<Row>[] = [
@@ -56,12 +65,28 @@ export default function FillReports() {
     { key: 'st', header: 'الحالة', sm: 'full', render: r => <StatusChip kind="fill" value={r.status} label={statusLabel[r.status]} /> },
   ]
   const total = list.data?.total ?? 0
+  const ins = band.data?.insights
+  const pick = (k: string) => { setStatus(status === k ? '' : k); setPage(1) }
   return (
     <>
       <PageHeader title="تقارير التعبئة" icon={FileCheck} subtitle="تقارير السائقين بمراحلها الأربع وصورها. افتح التقرير لمراجعته واعتماده أو إعادته للسائق." />
+      <InsightBand id="fill-reports" loading={band.isLoading} error={band.error} scope={range.from || range.to ? `${range.from || '…'} — ${range.to || '…'}` : dq ? 'بالبحث الحالي' : 'كل التقارير'} kpis={[
+        { key: 'review', label: 'تحتاج مراجعة', icon: TriangleExclamationPoint, value: ins?.byStatus.NeedsReview, tone: 'crit', sub: 'فرق أو مشكلة في التوثيق', active: status === 'NeedsReview', onClick: () => pick('NeedsReview') },
+        { key: 'sent', label: 'بانتظار المراجعة', icon: FileCheck, value: ins?.byStatus.Submitted, tone: 'warn', sub: 'أرسلها السائق', active: status === 'Submitted', onClick: () => pick('Submitted') },
+        { key: 'ok', label: 'معتمدة', icon: CircleCheck, value: ins?.byStatus.Approved, sub: ins && ins.total ? <><b className="num">{Math.round(ins.byStatus.Approved / ins.total * 100)}%</b> من التقارير</> : '—', active: status === 'Approved', onClick: () => pick('Approved') },
+        { key: 'photos', label: 'صور ناقصة', icon: Images, value: ins?.missingPhotos, tone: 'warn', sub: 'في تقارير مُرسلة' },
+        { key: 'gps', label: 'بلا موقع GPS', icon: MapPinOff, value: ins?.noGps, tone: 'warn', sub: 'صورة واحدة على الأقل' },
+      ]} cards={ins && <>
+        <InsightCard title="التقارير حسب الحالة" meta="اضغط للتصفية"><Donut unit="تقرير" sel={status || undefined} onPick={pick} empty="لا تقارير في هذه التصفية."
+          data={tabOrder.filter(Boolean).map(k => ({ key: k, label: statusLabel[k as Status], value: ins.byStatus[k] ?? 0, color: FILL_COLOR[k as Status] }))} /></InsightCard>
+        <InsightCard title="المشكلات حسب السبب" meta="عدد التقارير"><RankBars tone="warn" points={ins.issues.map(x => ({ key: x.id, label: x.label, value: x.value }))} unit="تقرير" fmtValue={v => String(v)}
+          empty="لا مشكلات توثيق في هذه التصفية." /></InsightCard>
+        <InsightCard title="التقارير يوميًا" meta={daysText(ins.days)}><DayChart points={ins.days.points} unit="تقرير" names={['تقارير بدأت']}
+          sel={range.from && range.from === range.to ? range.from : undefined} onPick={d => { setRange(range.from === d && range.to === d ? { from: '', to: '' } : { from: d, to: d }); setPage(1) }} /></InsightCard>
+      </>} />
       <ListCard className="fr-list"
         tabs={<StatusTabs label="حالة التقرير" value={status} onChange={k => { setStatus(k); setPage(1) }}
-          items={tabOrder.map(k => ({ key: k, label: k ? statusLabel[k] : 'الكل', count: k === status && list.data ? fmt(total) : undefined, tone: k === 'NeedsReview' ? 'crit' : undefined }))} />}
+          items={tabOrder.map(k => ({ key: k, label: k ? statusLabel[k] : 'الكل', count: k === status && list.data ? fmt(total) : ins ? fmt(k ? ins.byStatus[k] : ins.total) : undefined, tone: k === 'NeedsReview' ? 'crit' : undefined }))} />}
         toolbar={<Toolbar onSubmit={() => setPage(1)} end={<span className="sub"><b className="num">{fmt(total)}</b> تقرير</span>}>
           <SearchInput name="q" value={q} onChange={e => { setQ(e.target.value); setPage(1) }} maxLength={60} placeholder="ابحث برقم التقرير أو اللوحة أو السائق أو العميل" aria-label="بحث: رقم التقرير، اللوحة، السائق، العميل" />
           <DateFilter from={range.from} to={range.to} onChange={r => { setRange(r); setPage(1) }} />

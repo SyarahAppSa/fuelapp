@@ -126,16 +126,17 @@ export interface DayPoint { key: string; value: number; value2?: number }
 const dayLabel = (k: string) => String(Number(k.slice(8, 10)))
 /** Daily trend: columns with the value printed on them (counts), or an area (+ an optional dashed second line, e.g. loaded vs delivered).
  * Time flows from the right (RTL). Clicking a day applies that day as the list's period. */
-export function DayChart({ points, kind = 'column', unit, names, onPick, sel, empty = 'لا نشاط في هذه الأيام.' }: {
+export function DayChart({ points, kind = 'column', unit, names, onPick, sel, empty = 'لا نشاط في هذه الأيام.', xLabel = dayLabel, tipLabel = (k: string) => k }: {
   points: DayPoint[]; kind?: 'column' | 'area'; unit: string; names?: [string, string?]; onPick?: (day: string) => void; sel?: string; empty?: string
+  xLabel?: (key: string) => string; tipLabel?: (key: string) => string
 }) {
   const any = points.some(p => p.value || p.value2)
   const click = (e: { activeLabel?: string } | null) => { if (any && e?.activeLabel && onPick) onPick(e.activeLabel) }
   const fmtTip = (v: number, n: string) => [`${int(v)} ${unit}`, n === 'value2' ? names?.[1] ?? '' : names?.[0] ?? '']
-  const axis = <XAxis dataKey="key" reversed tickFormatter={dayLabel} tick={{ fill: 'var(--ink-3)', fontSize: 11 }} tickLine={false} axisLine={{ stroke: 'var(--ins-line)' }} interval="preserveStartEnd" minTickGap={10} />
+  const axis = <XAxis dataKey="key" reversed tickFormatter={xLabel} tick={{ fill: 'var(--ink-3)', fontSize: 11 }} tickLine={false} axisLine={{ stroke: 'var(--ins-line)' }} interval="preserveStartEnd" minTickGap={10} />
   const yaxis = <YAxis hide={!any} orientation="right" tickFormatter={compact} tick={{ fill: 'var(--ink-3)', fontSize: 11 }} tickLine={false} axisLine={false} width={38} tickCount={4} allowDecimals={false} />
   const grid = <CartesianGrid stroke="var(--ins-grid)" vertical={false} />
-  const tip = <Tooltip {...chartTip} cursor={kind === 'column' ? { fill: 'var(--ins-track)' } : { stroke: 'var(--ins-line)' }} labelFormatter={(k: string) => k} formatter={fmtTip} />
+  const tip = <Tooltip {...chartTip} cursor={kind === 'column' ? { fill: 'var(--ins-track)' } : { stroke: 'var(--ins-line)' }} labelFormatter={tipLabel} formatter={fmtTip} />
   const labels = points.length <= 16
   return (
     <div className="ins-trend">

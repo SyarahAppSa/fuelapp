@@ -17,7 +17,7 @@ import CustodyReports from './CustodyReports'
 import Attachments from './CustodyAttachments'
 import {
   ActionMenu, AsidePanel, Badge, Button, Card, CellText, DataTable, DateCell, DetailLayout, Drawer, FactList, Field, FilterPopover, ListCard, PageHeader, Pager, PersonCell, SearchInput, SideCard, SplitLayout,
-  StatusCell, StatusTabs, Tabs, Toolbar, useDebounced, type Column,
+  StatusCell, StatusTabs, Tabs, Toolbar, useDebounced, type Column, type InsightTone, Donut, InsightBand, InsightCard, RankBars, type Slice,
 } from '../ds'
 import { Count, PartChip, ReasonModal, matches, usePaged } from './adminKit'
 
@@ -58,6 +58,17 @@ export default function Custody() {
       </div>
     </>
   )
+}
+
+const STATE_SUB: Partial<Record<PartStatus, string>> = { Installed: 'على الشاحنات الآن', Stock: 'جاهزة للصرف', Issued: 'في عهدة الأشخاص', Repair: 'عند الورشة أو المورد' }
+/** Parts by state for the donut: the four working states, damaged / lost together (a problem), the rest as «أخرى». */
+function partSlices(count: (s: PartStatus) => number, bad: number): Slice[] {
+  return [
+    { key: 'Installed', label: 'مركّبة', value: count('Installed'), color: 'b1' }, { key: 'Stock', label: 'بالمستودع', value: count('Stock'), color: 'b3' },
+    { key: 'Issued', label: 'عهد لدى الموظفين', value: count('Issued'), color: 'b4' }, { key: 'Repair', label: 'تحت الإصلاح', value: count('Repair'), color: 'warn' },
+    { key: 'bad', label: 'تالفة أو مفقودة', value: bad, color: 'crit' },
+    { key: '', label: 'أخرى', value: count('ReturnedToSupplier') + count('Scrapped'), color: 'muted' },
+  ]
 }
 
 /** Part status chip (kept under its old name for the pages that import it). */
@@ -133,20 +144,21 @@ function Home() {
           <PartsTable parts={res.parts} empty={res.parts.length + res.vehicles.length + res.holders.length + res.catalog.length === 0 ? 'لا نتائج.' : 'لا توجد قطع مطابقة.'} />
         </Card>
       )}
-      <div className="cus-over">
-        <section className="ds-card cus-states" aria-label="القطع حسب الحالة">
-          <h2 className="cus-over-t">القطع حسب الحالة <span className="sub">الآن</span></h2>
-          <div className="cus-states-g">
-            {states.map(([s, l, I, t]) => <Link key={s} to={`/custody?tab=parts&status=${s}`} className={`cus-state${t ? ' t-' + t : ''}`}>
-              <span className="cus-state-ic"><I size={17} aria-hidden /></span><span className="cus-state-l">{l}</span><b className="num">{count(s)}</b></Link>)}
-          </div>
-        </section>
-        <section className="ds-card cus-todo" aria-label="تحتاج انتباهك">
-          <h2 className="cus-over-t">تحتاج انتباهك {todo.length > 0 && <span className="ds-count num">{todo.length}</span>}</h2>
+      <InsightBand id="custody" label="ملخص العهد" scope="الآن" loading={parts.isLoading} error={parts.error} kpis={[
+        ...states.map(([st, l, I, t]) => ({ key: st, label: l, icon: I, value: parts.data ? count(st) : undefined, tone: (t === 'warn' ? 'warn' : '') as InsightTone,
+          sub: STATE_SUB[st], onClick: () => nav(`/custody?tab=parts&status=${st}`) })),
+        { key: 'pending', label: 'تسليمات معلّقة', icon: Hourglass, value: pending.data?.length, tone: 'warn', sub: 'بانتظار قبول المستلم', onClick: () => nav('/custody?tab=moves') },
+        { key: 'bad', label: 'تالفة أو مفقودة', icon: ShieldAlert, value: parts.data ? bad : undefined, tone: 'crit', sub: 'بانتظار المراجعة', onClick: () => nav('/custody?tab=parts&status=bad') },
+      ]} cards={parts.data && <>
+        <InsightCard title="القطع حسب الحالة" meta="اضغط لفتح القطع"><Donut unit="قطعة" onPick={k => nav(`/custody?tab=parts${k ? '&status=' + k : ''}`)} empty="لا قطع مسجّلة بعد." data={partSlices(count, bad)} /></InsightCard>
+        <InsightCard title="أصناف تحت الحد الأدنى" meta="النقص عن الحد"><RankBars tone="crit" fmtValue={v => v.toLocaleString('en-US')} unit="وحدة"
+          points={(cat.data ?? []).filter(c => c.belowMin && c.isActive).map(c => ({ key: c.id, label: c.name, value: Math.max(0, (c.minQty ?? 0) - c.inStock), title: `${c.name}: الرصيد ${c.inStock} من حد ${c.minQty ?? 0}` })).sort((a, b) => b.value - a.value)}
+          onPick={() => nav('/custody?tab=stock')} empty="كل الأصناف فوق الحد الأدنى." /></InsightCard>
+        <InsightCard title="تحتاج انتباهك" className="cus-todo" meta={todo.length > 0 && <span className="ds-count num">{todo.length}</span>}>
           {todo.length === 0 ? <div className="cus-todo-ok"><CircleCheck size={18} aria-hidden />لا شيء متأخر: كل التسليمات مقبولة والمخزون فوق الحد الأدنى.</div>
             : <ul>{todo.map(([l, n, to, I, t]) => <li key={l}><Link to={to} className={t ? 't-' + t : undefined}><I size={16} aria-hidden /><span>{l}</span><b className="num">{n}</b><ChevronLeft size={15} aria-hidden className="cus-todo-c" /></Link></li>)}</ul>}
-        </section>
-      </div>
+        </InsightCard>
+      </>} />
       {(pending.data?.length ?? 0) > 0 && <Card flush className="ds-list" title="تسليمات بانتظار قبول المستلم" icon={Hourglass} actions={<span className="ds-count num">{pending.data?.length}</span>}><TransfersTable rows={pending.data ?? []} canDecide={!!meta.data?.canEdit} /></Card>}
       <ListCard className="cus-trucks"
         toolbar={<Toolbar end={<span className="sub"><b className="num">{trucks?.length ?? 0}</b> شاحنة</span>}>

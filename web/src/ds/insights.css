@@ -73,12 +73,12 @@
 .ins-legend b { color: var(--ink); font-weight: 700 } .ins-legend small { color: var(--ink-3); text-align: end; font-size: var(--fs-xs) }
 
 /* ranked bars */
-.ins-rank { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; justify-content: space-evenly; flex: 1; min-height: 0; gap: 2px }
+.ins-rank { list-style: none; margin: 0; padding: 4px 0 0; display: flex; flex-direction: column; justify-content: flex-start; flex: 1; min-height: 0; gap: 6px }
 .ins-rank-r { display: grid; grid-template-columns: minmax(84px, 36%) minmax(0, 1fr); align-items: center; gap: 10px; width: 100%; padding: 3px 4px; border-radius: 7px;
   border: 0; background: none; font: inherit; color: inherit; text-align: start }
 button.ins-rank-r { cursor: pointer } button.ins-rank-r:hover { background: var(--surface-2) }
 .ins-rank-n { font-size: var(--fs-sm); color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-.ins-rank-t { display: flex; align-items: center; gap: 8px; min-width: 0; height: 20px }
+.ins-rank-t { display: flex; align-items: center; gap: 8px; min-width: 0; height: 22px }
 .ins-rank-b { height: 100%; min-width: 3px; border-radius: 3px 5px 5px 3px; background: var(--ins-bar-mute); transition: width .3s }
 .ins-rank-r.top .ins-rank-b { background: var(--ins-bar) }
 .ins-rank.t-crit .ins-rank-r.top .ins-rank-b { background: var(--crit) } .ins-rank.t-warn .ins-rank-r.top .ins-rank-b { background: var(--warn) }
@@ -103,3 +103,5 @@ button.ins-rank-r { cursor: pointer } button.ins-rank-r:hover { background: var(
   .ins-scope { max-width: 46vw }
 }
 @media print { .ins-toggle { display: none } }
+.ins-link { border: 0; background: none; font: inherit; color: var(--ink-3); cursor: pointer; padding: 1px 6px; border-radius: var(--r-pill) } .ins-link:hover { color: var(--brand); background: var(--brand-soft) }
+.ins-link b { color: var(--ink-2) }

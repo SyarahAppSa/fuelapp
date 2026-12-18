@@ -10,6 +10,7 @@ import { fromLocalInput } from '../orders'
 import { CheckNotice, PhaseChip, RefusalView } from '../readiness'
 import { PHASES, useReadinessCheck } from '../readinessData'
 import { DEF, TERMS } from '../glossary'
+import { DayChart, Donut, InsightBand, InsightCard, RankBars, TrendKey, compact, daysText, type Slice } from '../ds'
 import { Alert, Badge, Button, Card, CellText, DataTable, Drawer, Field, Hint, ListCard, PageHeader, Pager, PersonCell, QtyFlow, Skeleton, StatStrip, StatTile, StatusCell, StatusChip, StatusTabs, fullDate, shortDate, type Column } from '../ds'
 
 const STATUS_LABEL: Record<TripStatus, string> = {
@@ -43,6 +44,10 @@ export default function Trips() {
   if (driverId) filter.set('driverId', driverId)
   const fq = filter.toString()
   const { data, isLoading, error } = useQuery({ queryKey: ['trips', fq, page], queryFn: () => api<Paged<TripView>>(`/api/trips?page=${page}&size=20${fq ? '&' + fq : ''}`) })
+  // the summary band: the same filters without the phase (the phase split stays whole)
+  const bq = new URLSearchParams(filter); bq.delete('phase')
+  const band = useQuery({ queryKey: ['trips', 'insights', bq.toString()], queryFn: () => api<{ insights: TripInsights }>(`/api/trips?page=1&size=1&insights=true${bq.toString() ? '&' + bq : ''}`), placeholderData: p => p })
+  const ins = band.data?.insights
   const chips = [
     params.get('scope') === 'open' && 'المفتوحة الآن (لم تُعتمد ولم تُلغَ)',
     (params.get('from') || params.get('to')) && `${params.get('dateBy') === 'created' ? 'أُنشئت' : 'حُمّلت'} من ${params.get('from') ?? '…'} إلى ${params.get('to') ?? '…'} (توقيت السعودية)`,
@@ -71,6 +76,25 @@ export default function Trips() {
         actions={can(me, 'Ops', 'Edit') && <Button variant={creating ? 'secondary' : 'primary'} icon={creating ? X : Plus} onClick={() => setCreating(!creating)}>{creating ? 'إغلاق' : 'طلب نقل جديد'}</Button>} />
       {creating && <Card title="طلب نقل جديد" icon={Plus} className="tr-new"><NewTrip onDone={() => setCreating(false)} /></Card>}
 
+      <InsightBand id="trips" loading={band.isLoading} error={band.error}
+        scope={params.get('from') || params.get('to') ? `${params.get('from') ?? '…'} — ${params.get('to') ?? '…'}` : chips.length || vehicleId ? 'بالتصفية الحالية' : 'كل الرحلات'} kpis={[
+          { key: 'running', label: 'جارية', icon: Route, value: ins?.phases.running, sub: 'محمّلة، في الطريق أو تفرّغ', active: phase === 'running', onClick: () => setPhase(phase === 'running' ? '' : 'running') },
+          { key: 'awaiting', label: 'بانتظار الاعتماد', icon: CircleCheck, value: ins?.phases.awaiting, tone: 'warn', sub: 'اكتمل التفريغ، تنتظر المعتمد',
+            active: phase === 'awaiting', onClick: () => setPhase(phase === 'awaiting' ? '' : 'awaiting') },
+          { key: 'review', label: 'تحت المراجعة', icon: Scale, value: ins?.underReview, tone: 'crit', sub: 'تحتاج قرارًا قبل الاعتماد', active: status === 'UnderReview',
+            onClick: () => { edit({ status: status === 'UnderReview' ? null : 'UnderReview', phase: null, open: null }); setPage(1) } },
+          { key: 'stale', label: 'رحلات قديمة', icon: History, value: ins?.phases.stale, tone: 'crit', sub: 'تحتاج إغلاقًا بسبب مسجّل', active: phase === 'stale', onClick: () => setPhase(phase === 'stale' ? '' : 'stale') },
+          { key: 'diff', label: 'فروقات خارج السماحية', icon: TriangleExclamationPoint, value: ins?.flagged, tone: 'crit', sub: 'المسلّم عن المحمّل', title: 'رحلات فرق المسلّم عن المحمّل فيها أكبر من الحد المسموح' },
+        ]} cards={ins && <>
+          <InsightCard title="المفتوحة حسب التصنيف" meta={<button type="button" className="ins-link" onClick={() => setPhase(phase === 'closed' ? '' : 'closed')}>مغلقة <b className="num">{fmt(ins.closed)}</b></button>}>
+            <Donut unit="مفتوحة" sel={phase || undefined} onPick={k => setPhase(phase === k ? '' : k as TripPhase)} empty="لا رحلات مفتوحة في هذه التصفية."
+              data={PHASES.filter(([k]) => k !== 'closed').map(([k, l]) => ({ key: k, label: l, value: ins.phases[k] ?? 0, color: PHASE_COLOR[k] }))} /></InsightCard>
+          <InsightCard title={`اللترات يوميًا · ${daysText(ins.days)}`} meta={<TrendKey a={TERMS.loaded} b={TERMS.delivered} />}>
+            <DayChart kind="area" points={ins.days.points} unit="لتر" names={[TERMS.loaded, TERMS.delivered]} empty="لا عمليات تحميل في هذه الأيام."
+              onPick={d => { edit({ from: d, to: d, dateBy: null, open: null }); setPage(1) }} /></InsightCard>
+          <InsightCard title="أكثر السائقين رحلات" meta="عدد الرحلات"><RankBars points={ins.topDrivers.map(d => ({ key: d.id, label: d.label, value: d.value }))} unit="رحلة" fmtValue={compact}
+            sel={driverId ?? undefined} onPick={id => { edit({ driver: driverId === id ? null : id, open: null }); setPage(1) }} empty="لا رحلات في هذه التصفية." /></InsightCard>
+        </>} />
       <ListCard className="tr-list"
         tabs={<StatusTabs label="تصنيف الرحلات" value={phase} onChange={k => setPhase(k as TripPhase | '')} items={[
           { key: '', label: 'الكل', count: phase === '' && data ? fmt(data.total) : undefined },
@@ -92,6 +116,12 @@ export default function Trips() {
     </>
   )
 }
+
+interface TripInsights {
+  total: number; phases: Partial<Record<TripPhase, number>>; closed: number; underReview: number; awaitingApproval: number; flagged: number
+  topDrivers: { id: string; label: string; value: number }[]; days: { from: string; to: string; points: { key: string; value: number; value2: number }[] }
+}
+const PHASE_COLOR: Record<TripPhase, Slice['color']> = { running: 'b1', upcoming: 'b3', awaiting: 'warn', stale: 'crit', closed: 'ok' }
 
 /** A dispatcher creates a transport order; with no driver chosen, the customer's default driver gets it (server rule).
  * The readiness pre-check shows what would block it (truck status, leave, time conflict, workshop, documents) before sending. */

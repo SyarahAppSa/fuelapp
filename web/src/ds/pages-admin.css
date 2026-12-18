@@ -373,3 +373,6 @@
   .ds-stabs, .ds-toolbar, .ds-pager, .adm-pagetabs, .ds-amenu { display: none }
   .perm-matrix thead th { position: static }
 }
+/* «تحتاج انتباهك» inside the custody summary band (one card of the row) */
+.ins-card.cus-todo ul { overflow: auto; scrollbar-width: thin; min-height: 0 } .ins-card.cus-todo a { padding: 4px 4px } .ins-card.cus-todo .ins-card-b { overflow: hidden }
+.ins-card.cus-todo .cus-todo-ok { display: flex; align-items: center; gap: 8px; color: var(--ok); font-size: var(--fs-sm); margin: auto 0 }

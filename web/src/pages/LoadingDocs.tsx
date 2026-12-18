@@ -1,14 +1,14 @@
 import { useState, type FormEvent, type ReactNode } from "react"
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router-dom'
-import { Camera, CloudUpload, Download, ExternalLink, FileImage, FileSpreadsheet, FileText, History, MapPin, MapPinOff, RefreshCw, Send, TriangleExclamationPoint, Truck, UserRound } from 'lucide-react'
+import { Camera, CircleCheck, CloudUpload, Download, ExternalLink, FileImage, FileSpreadsheet, FileText, History, MapPin, MapPinOff, RefreshCw, Send, TriangleExclamationPoint, Truck, UserRound } from 'lucide-react'
 import { api, can, download, fmt, ksa, post } from '../api'
 import { useMe } from '../App'
 import { useAction, useBlobs } from '../ui'
 import {
   ActionMenu, Alert, AsidePanel, Badge, Button, CellText, Collapsible, DataTable, DateCell, DateFilter, DetailLayout, Drawer, EmptyState, FactList, Field, ListCard, Meta, Modal,
   PageHeader, Pager, PersonCell, PhotoGallery, PhotoProgress, PhotoTile, PhotoTool, QtyChain, SearchInput, Skeleton, StatusCell, StatusTabs, Toolbar, shortDate, fullDate, useDebounced, useLightbox, useToast,
-  type Column, type LightboxItem, type Tone,
+  type Column, type LightboxItem, type Tone, DayChart, Donut, InsightBand, InsightCard, RankBars, daysText,
 } from '../ds'
 
 // «توثيق التعبئة»: the four mandatory tank photos of every operation (start of filling, after filling, before unloading, after unloading)
@@ -27,7 +27,8 @@ interface Row {
   stages: { order: number; kind: string; stage: string; photo?: PhotoInfo }[]; missing: string[]
 }
 interface Totals { all: number; incomplete: number; needsReview: number; complete: number }
-interface ListResp { totals: Totals; total: number; page: number; size: number; items: Row[] }
+interface Insights { missingPhotos: number; noGps: number; issues: { id: string; label: string; value: number }[]; days: { from: string; to: string; points: { key: string; value: number }[] } }
+interface ListResp { totals: Totals; total: number; page: number; size: number; items: Row[]; insights?: Insights }
 interface Version { id: string; version: number; current: boolean; capturedAt?: string; uploadedAt: string; lat?: number; lng?: number; locationNote?: string; fromGallery: boolean; lateMinutes?: number; by?: string; retakeNote?: string }
 interface Slot { kind: string; stage: string; label: string; loading: boolean; openRetake?: { id: string; note: string; requestedAt: string; by?: string }; versions: Version[] }
 interface DetailResp {
@@ -67,9 +68,11 @@ function LoadingList() {
   const [preview, setPreview] = useState<Row | null>(null)
   const dq = useDebounced(q.trim(), 300)
   const f = { q: dq, from: range.from, to: range.to, source, status }
-  const qs = new URLSearchParams(Object.entries({ ...f, page: String(page) }).filter(([, v]) => v)).toString()
+  const qs = new URLSearchParams(Object.entries({ ...f, page: String(page), insights: 'true' }).filter(([, v]) => v)).toString()
   const list = useQuery({ queryKey: ['loading-docs', qs], queryFn: () => api<ListResp>(`/api/fill-reports/loading?${qs}`), placeholderData: p => p })
   const t = list.data?.totals
+  const ins = list.data?.insights
+  const pick = (k: string) => { setStatus(status === k ? '' : k); setPage(1) }
   const xlsxQs = new URLSearchParams(Object.entries(f).filter(([, v]) => v)).toString()
   const reset = <T,>(set: (v: T) => void) => (v: T) => { set(v); setPage(1) }
 
@@ -89,6 +92,18 @@ function LoadingList() {
       <PageHeader title="توثيق التعبئة" icon={Camera} subtitle="الصور الأربع الإلزامية وسند التحميل لكل عملية، مرتبطة بالطلب والرحلة."
         actions={can(me, 'Export', 'Edit') && <Button variant="quiet" icon={FileSpreadsheet} onClick={() => act.run(() => download(`/api/fill-reports/loading?format=xlsx&${xlsxQs}`, 'توثيق-التعبئة.xlsx'), 'نُزّل ملف Excel.')}>تصدير Excel</Button>} />
       {act.banner}
+      <InsightBand id="loading-docs" loading={list.isLoading} error={list.error} scope={range.from || range.to ? `${range.from || '…'} — ${range.to || '…'}` : dq || source ? 'بالتصفية الحالية' : 'كل العمليات'} kpis={[
+        { key: 'done', label: 'مكتملة', icon: CircleCheck, value: t?.complete, tone: 'ok', sub: t && t.all ? <><b className="num">{Math.round(t.complete / t.all * 100)}%</b> من العمليات</> : '—', active: status === 'Complete', onClick: () => pick('Complete') },
+        { key: 'review', label: 'تحتاج مراجعة', icon: TriangleExclamationPoint, value: t?.needsReview, tone: 'crit', sub: 'سبب مذكور في السجل', active: status === 'NeedsReview', onClick: () => pick('NeedsReview') },
+        { key: 'waiting', label: 'بانتظار صور', icon: Camera, value: t?.incomplete, tone: 'warn', sub: 'صور ما زالت مطلوبة من السائق', active: status === 'Incomplete', onClick: () => pick('Incomplete') },
+        { key: 'gps', label: 'بلا موقع GPS', icon: MapPinOff, value: ins?.noGps, tone: 'warn', sub: 'صورة واحدة على الأقل' },
+      ]} cards={ins && t && <>
+        <InsightCard title="حالة التوثيق" meta="اضغط للتصفية"><Donut unit="عملية" sel={status || undefined} onPick={pick} empty="لا عمليات في هذه التصفية."
+          data={[{ key: 'Complete', label: 'مكتملة', value: t.complete, color: 'ok' }, { key: 'Incomplete', label: 'غير مكتملة', value: t.incomplete, color: 'warn' }, { key: 'NeedsReview', label: 'يحتاج مراجعة', value: t.needsReview, color: 'crit' }]} /></InsightCard>
+        <InsightCard title="المشكلات حسب السبب" meta="عدد العمليات"><RankBars tone="warn" points={ins.issues.map(x => ({ key: x.id, label: x.label, value: x.value }))} unit="عملية" fmtValue={v => String(v)} empty="لا مشكلات توثيق في هذه التصفية." /></InsightCard>
+        <InsightCard title="العمليات يوميًا" meta={daysText(ins.days)}><DayChart points={ins.days.points} unit="عملية" names={['عمليات بدأ توثيقها']}
+          sel={range.from && range.from === range.to ? range.from : undefined} onPick={d => reset(setRange)(range.from === d && range.to === d ? { from: '', to: '' } : { from: d, to: d })} /></InsightCard>
+      </>} />
       <ListCard className="ld-list"
         tabs={<StatusTabs label="حالة التوثيق (اضغط للتصفية)" value={status} onChange={reset(setStatus)} items={[
           { key: '', label: 'الكل', count: <span data-total="all">{fmt(t?.all)}</span>, className: 'stat' },
