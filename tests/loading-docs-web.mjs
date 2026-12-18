@@ -1,6 +1,7 @@
 // Browser check (Chromium) of «توثيق التعبئة»: totals that filter, filters and search, before/after photos side by side, lightbox,
 // photo download, «طلب إعادة التصوير». Needs the dashboard served by the API (web build copied to backend/src/FuelUp.Api/wwwroot).
 //   PHOTO=/path/to/real.jpg OUT_DIR=/tmp/shots API=http://127.0.0.1:5005 node tests/loading-docs-web.mjs
+import { clickNav } from './nav.mjs';
 import { createRequire } from 'node:module';
 import { randomUUID } from 'node:crypto';
 import { readFileSync, existsSync } from 'node:fs';
@@ -47,9 +48,9 @@ const errors = []; page.on('pageerror', e => errors.push(e.message));
 await page.goto(B + '/login');
 await page.fill('#u', 'supervisor'); await page.fill('#p', PASS); await page.click('button.pri');
 await page.waitForSelector('#code'); await page.fill('#code', await nextCode('supervisor')); await page.click('button.pri');
-await page.waitForSelector('nav a[href="/loading-docs"]', { timeout: 15000 });
-ok(await page.locator('nav a[href="/loading-docs"]').innerText() === 'توثيق التعبئة', 'nav item «توثيق التعبئة»');
-await page.click('nav a[href="/loading-docs"]');
+await page.waitForSelector('nav a[href="/loading-docs"]', { timeout: 15000, state: 'attached' });
+ok((await page.locator('nav a[href="/loading-docs"]').textContent()).trim() === 'توثيق التعبئة', 'nav item «توثيق التعبئة»');
+await clickNav(page, 'nav a[href="/loading-docs"]');
 await page.waitForSelector('table.ld-table tbody tr');
 const num = async (k) => Number((await page.locator(`[data-total="${k}"]`).innerText()).replace(/,/g, ''));
 ok(await num('all') === totals.all && await num('awaiting') === totals.incomplete && await num('review') === totals.needsReview, `totals on top: all ${await num('all')}, awaiting ${await num('awaiting')}, needs review ${await num('review')}`);

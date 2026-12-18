@@ -37,7 +37,7 @@ const errors = []; page.on('pageerror', e => errors.push(e.message));
 await page.goto(B + '/login');
 await page.fill('#u', 'supervisor'); await page.fill('#p', PASS); await page.click('button.pri');
 await page.waitForSelector('#code'); await page.fill('#code', await nextCode('supervisor')); await page.click('button.pri');
-await page.waitForSelector('nav a[href="/trips"]', { timeout: 15000 });
+await page.waitForSelector('nav a[href="/trips"]', { timeout: 15000, state: 'attached' });
 
 // trips: phase filter + close stale
 await page.goto(B + '/trips');

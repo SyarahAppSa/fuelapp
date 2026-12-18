@@ -23,7 +23,7 @@ async function session(username, password, mfa = false) {
   await page.goto(B + '/login');
   await page.fill('#u', username); await page.fill('#p', password); await page.click('button.pri');
   if (mfa) { await page.waitForSelector('#code'); await page.fill('#code', await nextCode(username)); await page.click('button.pri'); }
-  await page.waitForSelector('aside.side nav a', { timeout: 15000 });
+  await page.waitForSelector('aside.side nav a', { timeout: 15000, state: 'attached' });
   await page.waitForTimeout(1200);
   return { page, errors };
 }

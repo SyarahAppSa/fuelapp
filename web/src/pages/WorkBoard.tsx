@@ -1,17 +1,18 @@
-// «لوحة عملي»: the landing page of office users. Brand hero (greeting, Gregorian + Hijri dates, how many actions wait, search,
-// shortcuts of my role), a compact strip of counts, «يحتاج إجراء» as a list tabbed by kind, and «جاهزية الإسناد».
+// «لوحة عملي»: the landing page of office users. A calm page head (greeting, Gregorian + Hijri dates, how many actions wait, the main
+// action), the shortcuts of my role, the KPI tiles and three small charts of the day (same look as the list pages' «ملخص»),
+// then «يحتاج إجراء» as a list tabbed by kind, and «جاهزية الإسناد».
 // Everything comes from the server and is filtered by my permissions there; the analytics dashboard stays one click away.
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import {
-  CalendarDays, ChartColumn, CircleCheck, ClipboardList, Clock, Eye, FileCheck, IdCard, Inbox as InboxIcon, Package, PackageCheck, Plus, Search, Siren,
+  CalendarDays, ChartColumn, CircleCheck, ClipboardList, Clock, Eye, FileCheck, IdCard, Inbox as InboxIcon, Package, PackageCheck, Plus, Siren,
   Building, Truck, UserRound, UserRoundCheck, Workflow, type LucideIcon,
 } from 'lucide-react'
 import { api, ApiError, can, type Me } from '../api'
 import { useMe } from '../App'
 import { WorkItemCard, type FleetRow, type Inbox, type Readiness } from '../work'
-import { Card, EmptyState, Progress, Skeleton, StatStrip, StatTile, Tabs } from '../ds'
+import { Card, Donut, EmptyState, InsightCard, KpiRow, RankBars, Skeleton, Tabs, type KpiTile } from '../ds'
 
 const fmtDate = (d: Date, cal: 'gregory' | 'islamic-umalqura') =>
   new Intl.DateTimeFormat(`ar-SA-u-ca-${cal}-nu-latn`, { timeZone: 'Asia/Riyadh', weekday: cal === 'gregory' ? 'long' : undefined, day: 'numeric', month: 'long', year: 'numeric' }).format(d)
@@ -97,36 +98,68 @@ export default function WorkBoard() {
   const fleet = r ? (fleetTab === 'trucks' ? r.trucks : r.drivers).filter(x => !onlyBlocked || !x.ready) : []
   const kinds = b ? Object.entries(b.counts) : []
   const inViewCount = (k: string) => inView.filter(i => i.kind === k).length
+  const all = b?.items ?? []
+  const lateN = all.filter(i => i.overdue).length
+  const actOnTime = all.filter(i => i.relation === 'act' && !i.overdue).length
+  const followOnTime = all.filter(i => i.relation === 'follow' && !i.overdue).length
+  // the first shortcut (a new order, when I may create one) is the page's main button; the rest are the shortcut row
+  const q = quick(me)
+  const main = q[0]?.to === '/orders?new=1' ? q[0] : undefined
+  const shortcuts = (main ? q.slice(1) : q).slice(0, 7)   // one row; every page stays in the menu
+  const kpis: KpiTile[] = b ? [
+    { key: 'act', icon: InboxIcon, label: 'بانتظار إجرائي', value: b.act, sub: 'عناصر عليك أنت', onClick: () => set({ view: 'act', late: null }), active: view === 'act' && !late },
+    { key: 'overdue', icon: Clock, tone: 'crit', label: 'متأخرة', value: b.overdue, sub: b.overdue ? 'تجاوزت موعدها' : 'لا تأخير', onClick: () => set({ late: late ? null : '1', view: 'all' }), active: late },
+    { key: 'follow', icon: Eye, label: 'أتابعها', value: b.follow, sub: 'بانتظار غيري', onClick: () => set({ view: 'follow', late: null }), active: view === 'follow' && !late },
+    ...(r ? [
+      { key: 'trucks', icon: Truck, tone: (r.summary.trucksBlocked ? 'warn' : 'ok') as KpiTile['tone'], label: 'شاحنات جاهزة', value: r.summary.trucksReady, unit: `/ ${r.summary.trucks}`, sub: r.summary.trucksBlocked ? `غير جاهزة ${r.summary.trucksBlocked}` : 'كلها جاهزة', onClick: () => setFleetTab('trucks') },
+      { key: 'drivers', icon: UserRound, tone: (r.summary.driversBlocked ? 'warn' : 'ok') as KpiTile['tone'], label: 'سائقون جاهزون', value: r.summary.driversReady, unit: `/ ${r.summary.drivers}`, sub: r.summary.driversBlocked ? `غير جاهزين ${r.summary.driversBlocked}` : 'كلهم جاهزون', onClick: () => setFleetTab('drivers') },
+    ] : []),
+  ] : [{ key: 'a', label: 'بانتظار إجرائي', value: null }, { key: 'b', label: 'متأخرة', value: null }, { key: 'c', label: 'أتابعها', value: null }, { key: 'd', label: 'شاحنات جاهزة', value: null }, { key: 'e', label: 'سائقون جاهزون', value: null }]
 
   return (
-    <div className="wb">
-      <section className="ds-hero wb-hero" aria-label="ملخص اليوم">
-        <div>
+    <div className="wb ins-vars">
+      <header className="wb-top" aria-label="ملخص اليوم">
+        <div className="wb-hi">
           <h1>{greeting(now)}، {me?.displayName}</h1>
           <div className="wb-dates"><CalendarDays size={15} aria-hidden /><span>{fmtDate(now, 'gregory')}</span><span aria-hidden="true">·</span><span>{fmtDate(now, 'islamic-umalqura')}</span></div>
           {b ? (
             <div className="wb-head" data-headline>
               {b.act === 0 ? <b>لا شيء ينتظرك الآن ✓</b> : <b>لديك <span className="num">{b.act}</span> {actions(b.act)}{b.overdue > 0 ? <>، منها <span className="num">{b.overdue}</span> متأخرة</> : ''}</b>}
-              {b.overdue > 0 && <button type="button" className="chip" style={{ border: 0, cursor: 'pointer' }} onClick={() => set({ late: late ? null : '1', view: 'all' })}>متأخر <span className="num">{b.overdue}</span></button>}
-              {b.follow > 0 && <span className="chip wb-follow">تتابع <span className="num">{b.follow}</span></span>}
-            </div>) : <div className="wb-head"><Skeleton w={260} h={22} /></div>}
+              {b.overdue > 0 && <button type="button" className="chip tone-crit" onClick={() => set({ late: late ? null : '1', view: 'all' })}>متأخر <span className="num">{b.overdue}</span></button>}
+              {b.follow > 0 && <span className="chip tone-info">تتابع <span className="num">{b.follow}</span></span>}
+            </div>) : <div className="wb-head"><Skeleton w={260} h={20} /></div>}
         </div>
-        <button type="button" className="wb-search" onClick={() => dispatchEvent(new CustomEvent('fuelup:palette'))}>
-          <Search size={18} aria-hidden /><span>ابحث عن طلب، رحلة، شاحنة، سائق، قطعة…</span><kbd>Ctrl K</kbd>
-        </button>
+        {main && <Link className="btn pri wb-main" to={main.to}><main.icon size={16} aria-hidden />{main.label}</Link>}
+      </header>
+
+      {shortcuts.length > 0 && (
         <div className="wb-quick" role="group" aria-label="اختصارات">
-          {quick(me).map(q => <Link key={q.to} className="ds-hero-chip" to={q.to}><q.icon size={15} aria-hidden />{q.label}</Link>)}
-        </div>
-      </section>
+          {shortcuts.map(q => <Link key={q.to} to={q.to}><span className="wb-q-i"><q.icon size={17} aria-hidden /></span><span>{q.label}</span></Link>)}
+        </div>)}
+
+      <KpiRow loading={!b} items={kpis} />
 
       {b && (
-        <StatStrip label="ملخص الإجراءات" min={170}>
-          <StatTile compact icon={InboxIcon} label="بانتظار إجرائي" value={b.act} sub="عناصر عليك أنت" onClick={() => set({ view: 'act', late: null })} active={view === 'act' && !late} data-sum="act" />
-          <StatTile compact icon={Clock} tone={b.overdue ? 'crit' : ''} label="متأخرة" value={b.overdue} sub={b.overdue ? 'تجاوزت موعدها' : 'لا تأخير'} onClick={() => set({ late: late ? null : '1', view: 'all' })} active={late} data-sum="overdue" />
-          <StatTile compact icon={Eye} tone="info" label="أتابعها" value={b.follow} sub="بانتظار غيري" onClick={() => set({ view: 'follow', late: null })} active={view === 'follow' && !late} data-sum="follow" />
-          {r && <StatTile compact icon={Truck} tone={r.summary.trucksBlocked ? 'warn' : 'ok'} label="شاحنات جاهزة للإسناد" value={`${r.summary.trucksReady}/${r.summary.trucks}`} sub={r.summary.trucksBlocked ? `غير جاهزة ${r.summary.trucksBlocked}` : 'كلها جاهزة'} onClick={() => setFleetTab('trucks')} data-sum="trucks" />}
-          {r && <StatTile compact icon={UserRound} tone={r.summary.driversBlocked ? 'warn' : 'ok'} label="سائقون جاهزون" value={`${r.summary.driversReady}/${r.summary.drivers}`} sub={r.summary.driversBlocked ? `غير جاهزين ${r.summary.driversBlocked}` : 'كلهم جاهزون'} onClick={() => setFleetTab('drivers')} data-sum="drivers" />}
-        </StatStrip>)}
+        <div className="ins-cards wb-charts">
+          <InsightCard title="الإجراءات حسب النوع" meta={<span className="num">{b.total}</span>}>
+            <RankBars max={5} unit="إجراء" empty="لا إجراءات مفتوحة ✓" sel={kind || undefined}
+              points={kinds.map(([k, c]) => ({ key: k, label: c.label, value: c.total })).sort((x, y) => y.value - x.value)}
+              onPick={k => set(k === kind ? { kind: null } : { kind: k, view: 'all', late: null })} />
+          </InsightCard>
+          <InsightCard title="حالة الإجراءات" meta="المتأخر أولًا">
+            <Donut unit="إجراء" empty="لا إجراءات مفتوحة ✓" data={[
+              { key: 'late', label: 'متأخرة', value: lateN, color: 'crit' },
+              { key: 'act', label: 'عليّ في موعدها', value: actOnTime, color: 'b1' },
+              { key: 'follow', label: 'أتابعها في موعدها', value: followOnTime, color: 'b3' },
+            ]} onPick={k => set(k === 'late' ? { late: '1', view: 'all', kind: null } : { view: k, late: null, kind: null })} />
+          </InsightCard>
+          {r && <InsightCard title="جاهزية الشاحنات" meta={<>السائقون الجاهزون <span className="num">{r.summary.driversReady}/{r.summary.drivers}</span></>}>
+            <Donut unit="شاحنة" data={[
+              { key: 'ready', label: 'جاهزة للإسناد', value: r.summary.trucksReady, color: 'ok' },
+              { key: 'blocked', label: 'غير جاهزة', value: r.summary.trucksBlocked, color: 'crit' },
+            ]} onPick={() => { setFleetTab('trucks'); setOnlyBlocked(true); document.querySelector('.wb-ready')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }} />
+          </InsightCard>}
+        </div>)}
 
       <div className="wb-grid">
         <Card className="wb-inbox" title="يحتاج إجراء" icon={ClipboardList} flush
@@ -150,12 +183,6 @@ export default function WorkBoard() {
           <Card className="wb-ready" title="جاهزية الإسناد" icon={UserRoundCheck}>
             {!r && <div style={{ padding: 16 }}><Skeleton lines={4} h={16} gap={12} /></div>}
             {r && <>
-              <div className="wb-meter">
-                <div><span className="sub">الشاحنات الجاهزة</span><div><b className="num">{r.summary.trucksReady}</b> <span className="sub num">/ {r.summary.trucks}</span></div>
-                  <Progress total={r.summary.trucks} label={`الشاحنات الجاهزة ${r.summary.trucksReady} من ${r.summary.trucks}`} parts={[{ value: r.summary.trucksReady, color: 'var(--ok)', label: 'جاهزة' }, { value: r.summary.trucksBlocked, color: 'var(--crit)', label: 'غير جاهزة' }]} /></div>
-                <div><span className="sub">السائقون الجاهزون</span><div><b className="num">{r.summary.driversReady}</b> <span className="sub num">/ {r.summary.drivers}</span></div>
-                  <Progress total={r.summary.drivers} label={`السائقون الجاهزون ${r.summary.driversReady} من ${r.summary.drivers}`} parts={[{ value: r.summary.driversReady, color: 'var(--ok)', label: 'جاهزون' }, { value: r.summary.driversBlocked, color: 'var(--crit)', label: 'غير جاهزين' }]} /></div>
-              </div>
               <div className="wb-ready-tools">
                 <Tabs variant="seg" label="الأسطول" value={fleetTab} onChange={k => setFleetTab(k as 'trucks' | 'drivers')}
                   items={[{ key: 'trucks', label: `الشاحنات (غير جاهزة ${r.summary.trucksBlocked})` }, { key: 'drivers', label: `السائقون (غير جاهزين ${r.summary.driversBlocked})` }]} />

@@ -1,19 +1,22 @@
 /* Insight band («الملخص», ds/insights.tsx): KPI tiles + small chart cards above a list, in the dashboard's visual language.
    Colours are tokens only; one hue per chart (--ins-bar), semantic colours (--ok/--warn/--crit) only for status. Classes are scoped (ins-*)
    so list tests that count .chip / .stat / rows never see the band. */
-.ins-band {
+.ins-band, .ins-vars {
   --ins-b1: var(--brand); --ins-b2: color-mix(in srgb, var(--brand) 62%, var(--surface)); --ins-b3: color-mix(in srgb, var(--brand) 38%, var(--surface));
   --ins-b4: var(--s2); --ins-muted: var(--line-strong);
   --ins-bar: var(--brand); --ins-bar-mute: color-mix(in srgb, var(--brand) 34%, var(--surface)); --ins-b2nd: var(--s2);
   --ins-track: color-mix(in srgb, var(--surface-3) 70%, transparent); --ins-grid: var(--line); --ins-line: var(--line);
-  --ins-card: var(--surface); --ins-card-solid: var(--surface); --ins-gap: 12px;
+  --ins-card: var(--surface); --ins-card-solid: var(--surface); --ins-gap: 12px
+}
+/* .ins-vars: the band's chart tokens for a page that places KPI tiles and chart cards itself («لوحة عملي») */
+.ins-band {
   display: flex; flex-direction: column; gap: var(--ins-gap); margin-bottom: 16px; min-width: 0
 }
-:root[data-theme="dark"] .ins-band {
+:root[data-theme="dark"] .ins-band, :root[data-theme="dark"] .ins-vars {
   --ins-card: linear-gradient(180deg, color-mix(in srgb, var(--ink) 5%, var(--surface)) 0%, var(--surface) 100%);
   --ins-bar-mute: color-mix(in srgb, var(--brand) 40%, var(--surface)); --ins-grid: color-mix(in srgb, var(--line) 60%, transparent)
 }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .ins-band {
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .ins-band, :root:not([data-theme="light"]) .ins-vars {
   --ins-card: linear-gradient(180deg, color-mix(in srgb, var(--ink) 5%, var(--surface)) 0%, var(--surface) 100%);
   --ins-bar-mute: color-mix(in srgb, var(--brand) 40%, var(--surface)); --ins-grid: color-mix(in srgb, var(--line) 60%, transparent) } }
 
