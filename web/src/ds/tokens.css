@@ -1,7 +1,7 @@
 /* FuelUp design tokens («فيول آب»). Brand from the logo: deep navy/royal blue, red hose accent (used sparingly: alerts, brand mark).
    Every colour, radius, shadow, space and font size of the app comes from here. Legacy names (--bg, --surface, --ink…, --brand…)
    are the tokens themselves, so old pages pick up the new look without code changes.
-   Theme: light by default, dark by the OS (prefers-color-scheme) unless the user picked one (html[data-theme], see ds/theme.ts). */
+   Theme: light by default (html[data-theme="light"]); dark when the user picks «داكن», or follows the OS when they pick «حسب الجهاز» (see ds/theme.ts). */
 :root {
   /* neutrals */
   --bg: #f4f5fa; --surface: #ffffff; --surface-2: #f6f7fb; --surface-3: #eceef6; --line: #e3e6f0; --line-strong: #cfd3e3;
