@@ -80,6 +80,13 @@ export default function OrderHub() {
     { k: 'الإيراد التقديري (المسلّم)', v: <><span className="num">{sar(h.money.revenueEstimate)} ريال</span><span className="sub num">{sar(h.money.ratePerLiter)} للتر</span></> },
   ] : []
   const toggle = (m: typeof mode) => setMode(mode === m ? '' : m)
+  const pr = h.pricing
+  const priceFacts = pr && (pr.quoteId || pr.carrierId || pr.contractId) ? [
+    pr.quoteId && { k: 'عرض السعر', v: can(me, 'Sales') ? <Link className="num" to={`/quotes/${pr.quoteId}`}>{pr.quoteNo}</Link> : <span className="num">{pr.quoteNo}</span> },
+    pr.contractNo && { k: 'العقد', v: <span className="num">{pr.contractNo}</span> },
+    { k: 'أساس السعر', v: pr.rateBasis === 'PerTrip' ? 'للرحلة' : 'للتر' },
+    { k: 'المنفّذ', v: pr.carrierName ? <>{pr.carrierName}{pr.carrierRate != null && <span className="sub num">شراء {sar(pr.carrierRate)} {pr.rateBasis === 'PerTrip' ? 'للرحلة' : 'للتر'}</span>}</> : 'أسطول الشركة' },
+  ] : []
 
   const main = <>
     <NextActorChip next={h.nextActor} />
@@ -135,6 +142,7 @@ export default function OrderHub() {
   const aside = <>
     <AsidePanel title="تفاصيل الطلب"><FactList items={facts} />{o.notes && <div className="hub-notes"><b>ملاحظات:</b> {o.notes}</div>}</AsidePanel>
     {moneyFacts.length > 0 && <AsidePanel title="القيمة (ريال)"><FactList items={moneyFacts} /></AsidePanel>}
+    {priceFacts.length > 0 && <AsidePanel title="مصدر السعر والمنفّذ" data-price-trail><FactList items={priceFacts} />{pr?.priceNote && <div className="hub-notes" data-price-note>{pr.priceNote}</div>}</AsidePanel>}
     <OrderDocsPanel orderId={o.id} me={me} open={o.status !== 'Closed' && o.status !== 'Cancelled'} />
   </>
 

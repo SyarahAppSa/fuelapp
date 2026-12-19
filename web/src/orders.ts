@@ -20,6 +20,8 @@ export interface HubTrip {
 export interface History { at: string; action: string; detail?: string; oldValue?: string; newValue?: string; by?: string }
 export interface Hub {
   order: OrderRow; createdBy?: string; trips: HubTrip[]; history: History[]
+  /** price trail of an order made from a quote, and the chosen carrier (priceNote / carrierRate only with «التكاليف») */
+  pricing?: { quoteId?: string; quoteNo?: string; contractId?: string; contractNo?: string; rateBasis?: 'PerLiter' | 'PerTrip'; priceNote?: string; carrierId?: string; carrierName?: string; carrierRate?: number }
   photos: { reportId: string; reportNo: string; tripNo: string; items: { id: string; kind: string; label: string }[] } | null
   money: { transportRatePerLiter?: number; fuelPricePerLiter?: number; ratePerLiter: number; revenueEstimate: number; orderValue: number } | null
   /** who acts next on the order (same rule as «لوحة عملي») and the required documents still missing */

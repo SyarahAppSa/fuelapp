@@ -118,8 +118,13 @@ public class OrdersController(FuelUpDb db, ActorAccessor actor, OrderService svc
         var money = a.Can(Section.Costs);
         var rate = (o.TransportRatePerLiter ?? 0) + (o.Type == OrderType.TransportAndSupply ? o.FuelPricePerLiter ?? 0 : 0);
         var missingDocs = await OrderDocs.MissingAsync(db, o);
+        // the price trail of an order made from a quote (quote, contract, tariff note) and the chosen carrier — read-only view data
+        var quoteNo = o.QuoteId is { } qid ? await db.Quotes.Where(q => q.Id == qid).Select(q => q.No).FirstOrDefaultAsync() : null;
+        var contractNo = o.ContractId is { } kid ? await db.Contracts.Where(c => c.Id == kid).Select(c => c.No).FirstOrDefaultAsync() : null;
+        var carrierName = o.CarrierId is { } crid ? await db.Carriers.Where(c => c.Id == crid).Select(c => c.Name).FirstOrDefaultAsync() : null;
         return new
         {
+            pricing = new { o.QuoteId, quoteNo, o.ContractId, contractNo, rateBasis = o.RateBasis, priceNote = money ? o.PriceNote : null, o.CarrierId, carrierName, carrierRate = money ? o.CarrierRate : null },
             order = Row(o, totals, money),
             createdBy = names.GetValueOrDefault(o.CreatedBy),
             // «المسؤول عن الخطوة التالية» and the required documents still missing (they block the dispatch)
