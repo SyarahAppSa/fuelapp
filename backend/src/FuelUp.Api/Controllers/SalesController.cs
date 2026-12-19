@@ -23,7 +23,9 @@ public record QuoteInput(Guid CustomerId, Guid? StationId, OrderType Type, [Requ
     [Range(1, 1000)] int EstTrips, DateTimeOffset? RequestedFrom, DateTimeOffset? RequestedTo, DateOnly? ValidUntil,
     /// <summary>Manual price (with a reason) when no tariff applies or the agreed price differs from it.</summary>
     RateBasis? Basis, [Range(typeof(decimal), "0.0001", "1000000")] decimal? Rate, [StringLength(300)] string? ManualReason,
-    [Range(typeof(decimal), "0", "100")] decimal? FuelPricePerLiter, Guid? CarrierId, [StringLength(1000)] string? Notes);
+    [Range(typeof(decimal), "0", "100")] decimal? FuelPricePerLiter, Guid? CarrierId, [StringLength(1000)] string? Notes,
+    [MaxLength(20)] List<QuoteSiteInput>? Sites = null);
+public record QuoteSiteInput(Guid SiteId, [Range(typeof(decimal), "1", "10000000")] decimal Qty);
 public record QuoteDecision([StringLength(500)] string? Note);
 
 /// <summary>Document numbers PREFIX-yyMM-0001 per company and month, from one atomic UPSERT (same scheme as invoices).</summary>
@@ -298,7 +300,7 @@ public class QuotesController(FuelUpDb db, ActorAccessor actor, AuditWriter audi
     {
         var uids = rows.SelectMany(r => new[] { (Guid?)r.CreatedBy, r.DecidedBy }).Where(x => x != null).Select(x => x!.Value).Distinct().ToList();
         var names = await db.Users.Where(u => uids.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.DisplayName);
-        var oids = rows.Where(r => r.OrderId != null).Select(r => r.OrderId!.Value).ToList();
+        var oids = rows.Where(r => r.OrderId != null).Select(r => r.OrderId!.Value).Concat(rows.SelectMany(r => r.Sites).Where(s => s.OrderId != null).Select(s => s.OrderId!.Value)).ToList();
         var orderNos = await db.Orders.Where(o => oids.Contains(o.Id)).ToDictionaryAsync(o => o.Id, o => o.No);
         var cids = rows.Where(r => r.ContractId != null).Select(r => r.ContractId!.Value).ToList();
         var contracts = await db.Contracts.Where(c => cids.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.No);
@@ -311,6 +313,7 @@ public class QuotesController(FuelUpDb db, ActorAccessor actor, AuditWriter audi
             carrierCost = r.CarrierRate is { } cr ? TariffMatch.Price(r.Basis, cr, r.Qty, r.EstTrips) : (decimal?)null,
             margin = r.CarrierRate is { } cr2 ? r.Amount - TariffMatch.Price(r.Basis, cr2, r.Qty, r.EstTrips) : (decimal?)null,
             estimate = est.For(r),
+            sites = r.Sites.Select(s => new { s.SiteId, s.SiteName, s.Address, s.Qty, s.OrderId, orderNo = s.OrderId is { } so ? orderNos.GetValueOrDefault(so) : null }),
             status = r.Status, statusLabel = LogisticsLabels.Quote(r.Status), r.Notes, r.CreatedAt, createdBy = names.GetValueOrDefault(r.CreatedBy),
             r.DecidedAt, decidedBy = r.DecidedBy is { } d ? names.GetValueOrDefault(d) : null, r.DecisionNote, r.OrderId, orderNo = r.OrderId is { } o ? orderNos.GetValueOrDefault(o) : null, r.ConvertedAt,
         }).ToList();
@@ -360,6 +363,20 @@ public class QuotesController(FuelUpDb db, ActorAccessor actor, AuditWriter audi
         if (i.Type == OrderType.TransportAndSupply && i.FuelPricePerLiter is null) throw new DomainException("حدّد سعر الوقود للتر في عرض «نقل وتوريد».");
         if (i.RequestedFrom is { } rf && i.RequestedTo is { } rt && rt < rf) throw new DomainException("نهاية فترة التنفيذ قبل بدايتها.");
 
+        var sites = new List<QuoteSite>();
+        if (i.Sites is { Count: > 0 } split)
+        {
+            if (split.Select(s => s.SiteId).Distinct().Count() != split.Count) throw new DomainException("الموقع مكرر في التوزيع.");
+            if (split.Sum(s => s.Qty) != i.Qty) throw new DomainException($"مجموع كميات المواقع ({split.Sum(s => s.Qty):#,0}) لا يساوي كمية العرض ({i.Qty:#,0}).");
+            var siteIds = split.Select(s => s.SiteId).ToList();
+            var rows = await db.Customers.Where(c => siteIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id);
+            foreach (var s in split)
+            {
+                var c = rows.GetValueOrDefault(s.SiteId) ?? throw new NotFoundException("موقع التسليم");
+                sites.Add(new QuoteSite { SiteId = c.Id, SiteName = c.Name, Address = c.Site, Qty = s.Qty });
+            }
+            if (i.EstTrips < sites.Count) throw new DomainException("عدد الرحلات أقل من عدد المواقع (رحلة واحدة على الأقل لكل موقع).");
+        }
         var hit = await Pricing.FindAsync(db, TariffSide.Sell, cust.Id, null, station?.Id, i.Product, null, null);
         var manualRate = i.Rate;
         if (manualRate is null && hit is null) throw new DomainException("لا توجد تعرفة بيع سارية لهذا العميل والمسار؛ أدخل السعر يدويًا مع السبب، أو أضف تعرفة للعقد.");
@@ -384,6 +401,7 @@ public class QuotesController(FuelUpDb db, ActorAccessor actor, AuditWriter audi
         (q.Basis, q.Rate, q.TariffId, q.RateSource, q.ManualReason, q.FuelPricePerLiter, q.CarrierId, q.CarrierName, q.CarrierRate, q.Notes) =
             (basis, rate, manualRate is null || (hit is not null && manualRate == hit.Value.Tariff.Rate) ? hit?.Tariff.Id : null, manualRate is null || (hit is not null && manualRate == hit.Value.Tariff.Rate) ? "tariff" : "manual",
              i.ManualReason?.Trim(), i.Type == OrderType.TransportAndSupply ? i.FuelPricePerLiter : null, carrier?.Id, carrier?.Name, carrierRate, i.Notes?.Trim());
+        q.Sites = sites;
         q.Amount = TariffMatch.Price(basis, rate, i.Qty, i.EstTrips, q.TariffId is not null ? hit?.Tariff.MinCharge : null)
                    + (q.FuelPricePerLiter is { } fp ? Math.Round(fp * i.Qty, 2, MidpointRounding.AwayFromZero) : 0);
         q.ValidUntil = i.ValidUntil ?? ContractsController.Today().AddDays(14);
@@ -422,18 +440,28 @@ public class QuotesController(FuelUpDb db, ActorAccessor actor, AuditWriter audi
         var q = await db.Quotes.FirstOrDefaultAsync(x => x.Id == id) ?? throw new NotFoundException("عرض السعر");
         if (q.Status == QuoteStatus.Converted) throw new DomainException("حُوِّل هذا العرض إلى طلب من قبل.");
         if (q.Status != QuoteStatus.Approved) throw new DomainException("اعتمد العرض قبل تحويله إلى طلب.");
-        var o = await orders.CreateAsync(a, new CreateOrderInput(q.CustomerId, q.Type, q.Product, q.Qty, OrderPriority.Scheduled, q.RequestedFrom, q.RequestedTo, q.No,
-            q.Notes, q.Rate, q.FuelPricePerLiter));
-        o.QuoteId = q.Id; o.ContractId = q.ContractId; o.TariffId = q.TariffId; o.RateBasis = q.Basis; o.CarrierId = q.CarrierId; o.CarrierRate = q.CarrierRate;
         var contractNo = q.ContractId is { } cid ? await db.Contracts.Where(c => c.Id == cid).Select(c => c.No).FirstOrDefaultAsync() : null;
         var tariff = q.TariffId is { } tid ? await db.Tariffs.FirstOrDefaultAsync(t => t.Id == tid) : null;
-        o.PriceNote = $"من عرض السعر {q.No}" + (contractNo is null ? "" : $" · العقد {contractNo}") + (tariff is null ? $" · سعر يدوي: {q.ManualReason}" : $" · التعرفة {TariffMatch.Describe(tariff)}");
-        (q.Status, q.OrderId, q.ConvertedAt) = (QuoteStatus.Converted, o.Id, DateTimeOffset.UtcNow);
-        audit.Write(a, "quote", q.Id, "تحويل العرض إلى طلب", o.No);
-        audit.Write(a, "order", o.Id, "من عرض السعر", o.PriceNote);
+        var note = $"من عرض السعر {q.No}" + (contractNo is null ? "" : $" · العقد {contractNo}") + (tariff is null ? $" · سعر يدوي: {q.ManualReason}" : $" · التعرفة {TariffMatch.Describe(tariff)}");
+        // one order per delivery site (or one order for the quote's customer); each carries the quote's price and pricing trail
+        var lines = q.Sites.Count > 0 ? q.Sites.Select(s => (s.SiteId, s.Qty, Site: s)).ToList() : [(q.CustomerId, q.Qty, Site: (QuoteSite?)null)];
+        var made = new List<CustomerOrder>();
+        foreach (var (siteId, qty, site) in lines)
+        {
+            var o = await orders.CreateAsync(a, new CreateOrderInput(siteId, q.Type, q.Product, qty, OrderPriority.Scheduled, q.RequestedFrom, q.RequestedTo, q.No,
+                q.Notes, q.Rate, q.FuelPricePerLiter));
+            o.QuoteId = q.Id; o.ContractId = q.ContractId; o.TariffId = q.TariffId; o.RateBasis = q.Basis; o.CarrierId = q.CarrierId; o.CarrierRate = q.CarrierRate;
+            o.PriceNote = note + (lines.Count > 1 ? $" · موقع {lines.IndexOf((siteId, qty, site)) + 1} من {lines.Count}" : "");
+            if (site != null) site.OrderId = o.Id;
+            audit.Write(a, "order", o.Id, "من عرض السعر", o.PriceNote);
+            made.Add(o);
+        }
+        if (q.Sites.Count > 0) q.Sites = q.Sites.Select(s => new QuoteSite { SiteId = s.SiteId, SiteName = s.SiteName, Address = s.Address, Qty = s.Qty, OrderId = s.OrderId }).ToList();   // new list → EF sees the change
+        (q.Status, q.OrderId, q.ConvertedAt) = (QuoteStatus.Converted, made[0].Id, DateTimeOffset.UtcNow);
+        audit.Write(a, "quote", q.Id, "تحويل العرض إلى طلب", string.Join("، ", made.Select(o => $"{o.No} ({o.CustomerName} · {o.QtyRequested:#,0} لتر)")));
         await db.SaveChangesAsync();
         if (tx != null) await tx.CommitAsync();
-        return Ok(new { orderId = o.Id, orderNo = o.No, quote = (await Views([q]))[0] });
+        return Ok(new { orderId = made[0].Id, orderNo = made[0].No, orders = made.Select(o => new { orderId = o.Id, orderNo = o.No, o.CustomerId, o.CustomerName, qty = o.QtyRequested }), quote = (await Views([q]))[0] });
     }
 }
 

@@ -258,7 +258,8 @@ public class FuelUpDb(DbContextOptions<FuelUpDb> options, TenantContext? tenant 
         b.Entity<Quote>(e =>
         {
             e.ToTable("quotes"); e.HasIndex(x => new { x.CompanyId, x.No }).IsUnique(); e.HasIndex(x => x.CustomerId);
-            e.HasIndex(x => x.OrderId).IsUnique().HasFilter("order_id IS NOT NULL");   // a quote becomes one order, once
+            e.HasIndex(x => x.OrderId).IsUnique().HasFilter("order_id IS NOT NULL");   // a quote is converted once
+            Json(e.Property(x => x.Sites));
             e.Property(x => x.Status).HasConversion<string>(); e.Property(x => x.Basis).HasConversion<string>(); e.Property(x => x.Type).HasConversion<string>();
         });
         b.Entity<DriverAllowance>(e => { e.ToTable("driver_allowances"); e.HasIndex(x => x.TripId).IsUnique(); e.HasIndex(x => x.DriverId); e.Property(x => x.Status).HasConversion<string>(); });

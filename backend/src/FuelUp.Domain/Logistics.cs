@@ -116,6 +116,9 @@ public class Quote : Entity
     public string? DecisionNote { get; set; }
     public Guid? OrderId { get; set; }
     public DateTimeOffset? ConvertedAt { get; set; }
+    /// <summary>«توزيع على المواقع»: the quantity split between delivery sites of the same customer (each a <see cref="Customer"/> row).
+    /// Empty = one site (the quote's customer). On conversion each line becomes its own order, at the quote's price.</summary>
+    public List<QuoteSite> Sites { get; set; } = [];
 }
 
 /// <summary>«رد السائق»: what a driver earns for one trip. Created from the allowance tariff (or by hand), approved, then paid (once or in parts).</summary>
@@ -210,6 +213,15 @@ public class Payment : Entity
     public Guid? ClientId { get; set; }
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
     public Guid CreatedBy { get; set; }
+}
+
+public class QuoteSite
+{
+    public Guid SiteId { get; set; }
+    public string SiteName { get; set; } = "";
+    public string? Address { get; set; }
+    public decimal Qty { get; set; }
+    public Guid? OrderId { get; set; }
 }
 
 /// <summary>Per-company, per-month, per-prefix document counter (QT-, CT-, CB-).</summary>
