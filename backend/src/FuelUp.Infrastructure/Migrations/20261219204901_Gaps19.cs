@@ -864,8 +864,14 @@ namespace FuelUp.Infrastructure.Migrations
                 unique: true);
         
             // existing contracts that were already signed / in force are version 1 in force (their version-1 row is created from their live
-            // terms on first read, ContractService.VersionsAsync); drafts stay at version 0 until signed — the same as a fresh database
-            migrationBuilder.Sql("UPDATE contracts SET current_version = 1 WHERE status <> 'Draft' AND current_version = 0;");
+            // terms on first read, ContractService.VersionsAsync); drafts stay at version 0 until signed — the same as a fresh database.
+            // contracts has FORCE row-level security (no company bound on the migration connection): lifted for this one statement only;
+            // DbHardening re-applies it at start-up in any case.
+            migrationBuilder.Sql("""
+                ALTER TABLE contracts NO FORCE ROW LEVEL SECURITY;
+                UPDATE contracts SET current_version = 1 WHERE status <> 'Draft' AND current_version = 0;
+                ALTER TABLE contracts FORCE ROW LEVEL SECURITY;
+                """);
         }
 
 
