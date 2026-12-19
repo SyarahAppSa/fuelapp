@@ -17,6 +17,9 @@ export default function Carriers() {
   const [q, setQ] = useState('')
   const [filter, setFilter] = useState<Filter>('')
   const [open, setOpen] = useState<Carrier | 'new' | null>(null)
+  // The panel keeps its key when a new carrier is saved, so its confirmation and the fleet section stay in place.
+  const [pk, setPk] = useState('')
+  const show = (c: Carrier | 'new' | null) => { setOpen(c); setPk(c === 'new' ? 'new' : c?.id ?? '') }
   const edit = can(me, 'Sales', 'Edit')
   const rows = list.data ?? []
   const by = (f: Filter) => rows.filter(c => f === '' ? true : f === 'approved' ? c.approved && c.isActive : f === 'pending' ? !c.approved && c.isActive : !c.isActive)
@@ -37,7 +40,7 @@ export default function Carriers() {
   return (
     <>
       <PageHeader title="الناقلون" icon={Handshake} subtitle="شركات النقل الخارجية: الاعتماد والخدمات وشروط السداد وأسطول كل ناقل. يظهر في عروض الأسعار الناقل المعتمد فقط."
-        actions={edit && <Button variant="primary" icon={Plus} onClick={() => setOpen('new')}>ناقل جديد</Button>} />
+        actions={edit && <Button variant="primary" icon={Plus} onClick={() => show('new')}>ناقل جديد</Button>} />
       <InsightBand id="carriers" loading={list.isLoading} error={list.error} scope="الآن" kpis={[
         { key: 'ap', label: 'ناقلون معتمدون', icon: BadgeCheck, value: approved.length, sub: <>من <b className="num">{rows.length}</b> مسجّل</>, active: filter === 'approved', onClick: () => setFilter(filter === 'approved' ? '' : 'approved') },
         { key: 'pe', label: 'بانتظار الاعتماد', icon: Building2, value: by('pending').length, tone: 'warn', sub: 'لا يظهرون في العروض', active: filter === 'pending', onClick: () => setFilter(filter === 'pending' ? '' : 'pending') },
@@ -46,9 +49,9 @@ export default function Carriers() {
         { key: 'op', label: 'رحلات مفتوحة', icon: Route, value: rows.reduce((s, c) => s + c.openTrips, 0), sub: 'لدى الناقلين الآن' },
       ]} cards={rows.length > 0 && <>
         <InsightCard title="السعة حسب الناقل" meta="لتر"><RankBars points={rows.filter(c => c.capacity > 0).map(c => ({ key: c.id, label: c.name, value: c.capacity }))} unit="لتر"
-          onPick={id => setOpen(rows.find(c => c.id === id) ?? null)} empty="لم تُربط شاحنات بالناقلين بعد." /></InsightCard>
+          onPick={id => show(rows.find(c => c.id === id) ?? null)} empty="لم تُربط شاحنات بالناقلين بعد." /></InsightCard>
         <InsightCard title="الرحلات المفتوحة" meta="الآن"><RankBars points={rows.filter(c => c.openTrips > 0).map(c => ({ key: c.id, label: c.name, value: c.openTrips }))} unit="رحلة"
-          onPick={id => setOpen(rows.find(c => c.id === id) ?? null)} empty="لا رحلات مفتوحة لدى الناقلين." /></InsightCard>
+          onPick={id => show(rows.find(c => c.id === id) ?? null)} empty="لا رحلات مفتوحة لدى الناقلين." /></InsightCard>
       </>} />
       <ListCard className="sl-carriers"
         tabs={<StatusTabs label="حالة الناقل" value={filter} onChange={k => setFilter(k as Filter)} items={[
@@ -57,12 +60,12 @@ export default function Carriers() {
         toolbar={<Toolbar end={<span className="sub"><b className="num">{shown.length}</b> ناقل</span>}>
           <SearchInput value={q} onChange={e => setQ(e.target.value)} placeholder="ابحث بالاسم أو الخدمة أو الجوال" aria-label="بحث في الناقلين" maxLength={60} />
         </Toolbar>}>
-        <DataTable columns={cols} rows={list.data ? shown : undefined} rowKey={c => c.id} loading={list.isLoading} error={list.error} onRowClick={c => setOpen(c)}
+        <DataTable columns={cols} rows={list.data ? shown : undefined} rowKey={c => c.id} loading={list.isLoading} error={list.error} onRowClick={c => show(c)}
           rowAttrs={c => ({ 'data-id': c.id })} rowClass={c => !c.isActive ? 'sl-old' : undefined}
           empty={rows.length ? 'لا ناقلين مطابقين.' : 'لم يُسجَّل ناقل بعد. أضف أول ناقل ثم اعتمده واربط شاحناته.'} />
       </ListCard>
       <Drawer open={!!open} onClose={() => setOpen(null)} width={760} title={open === 'new' ? 'ناقل جديد' : open?.name ?? ''}>
-        {open && <CarrierPanel key={open === 'new' ? 'new' : open.id} carrier={open === 'new' ? null : open} edit={edit} fleet={can(me, 'Master', 'Edit')} onSaved={c => setOpen(c)} />}
+        {open && <CarrierPanel key={pk} carrier={open === 'new' ? null : open} edit={edit} fleet={can(me, 'Master', 'Edit')} onSaved={c => setOpen(c)} />}
       </Drawer>
     </>
   )
