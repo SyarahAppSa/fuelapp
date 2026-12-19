@@ -243,6 +243,8 @@ public static class Returnables
             movements = moves.Select(m => new { m.Id, m.BatchId, code = codes.GetValueOrDefault(m.BatchId), kind = m.Kind, kindLabel = ReturnableRules.KindLabel(m.Kind), type = m.Type,
                 typeLabel = ReturnableRules.TypeLabel(m.Type), m.Qty, m.At, m.TripId, tripNo = m.TripId is { } t ? trips.GetValueOrDefault(t) : null, m.Note }),
             can = new { edit = canEdit, charge = canCharge },
+            // recent trips to the site, to link a new delivery or a return to one (office editors only)
+            trips = canEdit ? await db.Trips.Where(t => t.CustomerId == site.Id && t.Status != TripStatus.Cancelled).OrderByDescending(t => t.CreatedAt).Take(30).Select(t => new { t.Id, t.No }).ToListAsync() : null,
         };
     }
 }

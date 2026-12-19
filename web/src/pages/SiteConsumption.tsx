@@ -3,13 +3,16 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Cog, Fuel } from 'lucide-react'
+import { Cog, Fuel, TriangleExclamationPoint } from 'lucide-react'
 import { api, fmt } from '../api'
 import { CellText, Collapsible, DataTable, DateFilter, Tabs, type Column } from '../ds'
 import { monthStart, today } from '../sales'
+import '../ds/pages-sitegaps.css'
 
 interface Issue { id: string; tankId: string; at: string; liters: number; equipmentMeter?: number; receivedBy?: string; ref?: string; note?: string }
-interface Equip { equipment: string; liters: number; times: number; last: string; meterFrom?: number; meterTo?: number; meterSpan?: number; litersPerUnit?: number; issues: Issue[] }
+interface Registered { id: string; code: string; type: string; meterType: 'Hours' | 'Km'; rateUnit: string; norm?: number | null; rate?: number | null; anomalies: number
+  anomalyList: { issueId: string; at: string; anomaly: string; code: string }[] }
+interface Equip { registered?: Registered | null; equipment: string; liters: number; times: number; last: string; meterFrom?: number; meterTo?: number; meterSpan?: number; litersPerUnit?: number; issues: Issue[] }
 interface Receipt { at: string; qty: number; tripId?: string; tripNo?: string; orderNo?: string; meterDelivered?: number; receiptQty?: number; receiptNo?: string }
 interface TankC { id: string; name: string; product?: string; opening: number; received: number; issued: number; transfers: number; counts: number; closing: number; balanceNow: number; receipts: Receipt[] }
 interface Data { totals: { received: number; issued: number; closing: number; withoutEquipment: number }; tanks: TankC[]; equipment: Equip[] }
@@ -25,10 +28,16 @@ export default function SiteConsumption({ siteId }: { siteId: string }) {
   const q = useQuery({ queryKey: ['site', siteId, 'consumption', qs], queryFn: () => api<Data>(`/api/sites/${siteId}/consumption?${qs}`), placeholderData: p => p })
   const d = q.data
   const eqCols: Column<Equip>[] = [
-    { key: 'e', header: 'المعدة', sm: 'lead', render: e => <CellText main={e.equipment} sub={`${e.times} صرف · آخرها ${day(e.last)}`} strong /> },
+    { key: 'e', header: 'المعدة', sm: 'lead', render: e => <CellText main={e.registered ? <Link to={`/equipment/${e.registered.id}`} onClick={ev => ev.stopPropagation()}>{e.equipment}</Link> : e.equipment}
+      sub={<>{e.registered && <span className="num">{e.registered.code} · {e.registered.type} · </span>}{`${e.times} صرف · آخرها ${day(e.last)}`}</>} strong /> },
     { key: 'l', header: 'اللترات', num: true, render: e => <b className="num">{fmt(e.liters)}</b> },
     { key: 'm', header: 'العداد (من ← إلى)', num: true, render: e => e.meterFrom != null ? <CellText main={`${q2(e.meterFrom)} ← ${q2(e.meterTo)}`} sub={e.meterSpan != null ? `الفرق ${q2(e.meterSpan)}` : 'قراءة واحدة'} mainNum subNum /> : <span className="sub">بلا قراءة</span> },
-    { key: 'r', header: 'لتر لكل وحدة عداد', num: true, render: e => e.litersPerUnit != null ? <b className="num">{q2(e.litersPerUnit)}</b> : <span className="sub" title="يحتاج قراءتين على الأقل">—</span> },
+    { key: 'r', header: 'لتر لكل وحدة عداد', num: true, render: e => {
+      const r = e.registered
+      if (r?.rate != null) return <span className={`sg-rate${r.norm != null && r.rate > r.norm * 1.15 ? ' bad' : ''}`} data-rate={r.rate}><b className="num">{q2(r.rate)}</b><small>{r.rateUnit}{r.norm != null && <> · معيار <span className="num">{q2(r.norm)}</span></>}</small></span>
+      return e.litersPerUnit != null ? <b className="num">{q2(e.litersPerUnit)}</b> : <span className="sub" title="يحتاج قراءتين على الأقل">—</span>
+    } },
+    { key: 'a', header: 'الشذوذ', render: e => e.registered ? (e.registered.anomalies ? <span className="sg-anom" title={e.registered.anomalyList.map(x => x.anomaly).join('\n')} data-anomalies={e.registered.anomalies}><TriangleExclamationPoint size={14} aria-hidden />{e.registered.anomalies}</span> : <span className="sub">لا يوجد</span>) : <span className="sub" title="غير مسجّلة في سجل المعدات">—</span> },
   ]
   return (
     <Collapsible title="الاستهلاك حسب المعدة" icon={Cog} count={d?.equipment.length} className="so-consumption">
@@ -48,6 +57,7 @@ export default function SiteConsumption({ siteId }: { siteId: string }) {
             { key: 't', header: 'الخزان', render: i => d.tanks.find(t => t.id === i.tankId)?.name ?? '—' },
             { key: 'l', header: 'اللترات', num: true, render: i => <b className="num">{fmt(i.liters)}</b> },
             { key: 'm', header: 'عداد المعدة', num: true, render: i => q2(i.equipmentMeter) },
+            { key: 'x', header: 'ملاحظة', render: i => { const an = d.equipment.find(e => e.equipment === open)?.registered?.anomalyList.find(x => x.issueId === i.id); return an ? <span className="sg-anom">{an.anomaly}</span> : '' } },
             { key: 'r', header: 'المستلم', render: i => i.receivedBy ?? '—' },
             { key: 'f', header: 'المرجع', render: i => <span className="sub">{[i.ref, i.note].filter(Boolean).join(' · ')}</span> },
           ]} />

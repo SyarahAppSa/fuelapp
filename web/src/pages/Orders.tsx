@@ -2,11 +2,11 @@
 import { useState, type FormEvent } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { api, can, fmt, post } from '../api'
+import { api, can, fmt, moduleOn, post } from '../api'
 import { useMe } from '../App'
 import { Field, formData, useAction, useCustomers } from '../ui'
 import { dateOnly, fromLocalInput, orderStatuses, priorityLabels, sar, toLocalInput, typeLabels, type OrderRow, type OrderType } from '../orders'
-import { CircleCheck, ClipboardList, Droplets, Hourglass, Plus, Siren, TimerOff, X } from 'lucide-react'
+import { CircleCheck, ClipboardList, Droplets, FileSpreadsheet, Hourglass, Plus, Siren, TimerOff, X } from 'lucide-react'
 import { Button, Card, CellText, compact, DayChart, Donut, InsightBand, InsightCard, RankBars, daysText, type Slice, DataTable, DateFilter, FilterPopover, ListCard, PageHeader, Pager, Progress, SearchInput, StatusChip, StatusTabs, Toolbar, useDebounced, type Column } from '../ds'
 
 export default function Orders() {
@@ -61,7 +61,7 @@ export default function Orders() {
   return (
     <>
       <PageHeader title="طلبات العملاء" icon={ClipboardList} subtitle="كل طلب هو مركز عملياته: الشاحنات والكميات والمستندات والمطابقة."
-        actions={can(me, 'Ops', 'Edit') && <Button variant={creating ? 'secondary' : 'primary'} icon={creating ? X : Plus} onClick={() => setCreating(!creating)}>{creating ? 'إغلاق النموذج' : 'طلب عميل جديد'}</Button>} />
+        actions={can(me, 'Ops', 'Edit') && <>{moduleOn(me, 'orderImport') && <Button variant="quiet" icon={FileSpreadsheet} to="/orders/import">استيراد من Excel</Button>}<Button variant={creating ? 'secondary' : 'primary'} icon={creating ? X : Plus} onClick={() => setCreating(!creating)}>{creating ? 'إغلاق النموذج' : 'طلب عميل جديد'}</Button></>} />
       {creating && <Card title="طلب عميل جديد" icon={Plus} className="ord-new"><OrderForm prefill={prefill} onDone={(id) => { setCreating(false); nav(`/orders/${id}`) }} /></Card>}
       <InsightBand id="orders" loading={band.isLoading} error={band.error} scope={`${period}${dq || nExtra ? ' · بالتصفية الحالية' : ''}`} kpis={[
         { key: 'open', label: 'مفتوحة', icon: Hourglass, value: ins?.open, sub: ins && <>جديد <b className="num">{ins.byStatus.New}</b> · مخطط <b className="num">{ins.byStatus.Planned}</b> · قيد التنفيذ <b className="num">{ins.byStatus.InProgress}</b></> },

@@ -6,7 +6,9 @@ import { useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowLeftRight, Banknote, Building,  ChevronLeft, CircleCheck, ClipboardCheck, ClipboardList, Clock, Coins, Fuel, History, Info, Minus, Radio, Scale, Siren, TriangleExclamationPoint, Truck, UsersRound, Wallet } from 'lucide-react'
-import { api, post } from '../api'
+import { api, moduleOn, post } from '../api'
+import { useMe } from '../App'
+import { SiteReturnables } from './Returnables'
 import { useAction } from '../ui'
 import { DEFAULT_SETTINGS, formatters, type CompanySettings } from '../company'
 import { DayChart, Donut, InsightBand, InsightCard, RankBars } from '../ds'
@@ -157,6 +159,11 @@ export default function SiteOps() {
   const [ledgerTab, setLedgerTab] = useState<string>('')
   const [allRows, setAllRows] = useState(false)
   const q = useQuery({ queryKey: ['site', id, 'overview'], queryFn: () => api<Overview>(`/api/sites/${id}/overview`), refetchInterval: 120_000 })
+  const { data: me } = useMe()
+  const eqOn = moduleOn(me, 'equipment')
+  // «سجل المعدات»: the site's registered equipment fills the issue picker (the name stays the key; free text is still allowed)
+  const reg = useQuery({ queryKey: ['equipment', 'list', id], queryFn: () => api<{ rows: { id: string; code: string; name: string; type: string; isActive: boolean; meterLabel: string }[] }>(`/api/equipment?siteId=${id}`),
+    enabled: eqOn && !!id, retry: false })
   if (q.isError) return <div className="err" role="alert">{(q.error as Error).message}</div>
   const o = q.data
   if (!o) return <div className="ds-stack"><Skeleton w={260} h={28} /><Skeleton h={80} /><div className="ds-grid-2"><Skeleton lines={6} h={16} gap={12} /><Skeleton lines={6} h={16} gap={12} /></div></div>
@@ -290,6 +297,7 @@ export default function SiteOps() {
               <div className="ds-list"><DataTable className="ds-table stack" columns={moveCols} rows={allRows ? ledger.movements : ledger.movements.slice(0, 12)} rowKey={m => m.id} rowClass={m => m.kind === 'Count' && m.qty !== 0 ? 'flag' : undefined} empty="لا توجد حركات." /></div>
             </Collapsible>)}
           <SiteConsumption siteId={o.site.id} />
+          {moduleOn(me, 'returnables') && <SiteReturnables siteId={o.site.id} />}
         </>}
         aside={<>
           <AsidePanel title="الموقع">
@@ -329,10 +337,13 @@ export default function SiteOps() {
             <Field label={form.kind === 'Count' ? 'الكمية المقاسة' : 'الكمية'} required><input name="qty" type="number" min={0} step="any" required /></Field>
             {form.kind === 'Transfer' && <Field label="إلى خزان" required><select name="toTankId" required>{o.tanks.filter(x => x.id !== form.tankId && x.isActive).map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Field>}
             {form.kind === 'Issue' && <>
-              <Field label="المعدة" hint="مولد، حفار، رافعة… لتتبع الاستهلاك حسب المعدة"><input name="equipment" maxLength={80} list="so-equipment" /></Field>
+              <Field label="المعدة" hint={reg.data?.rows.length ? 'اختر من سجل المعدات أو اكتب اسمًا؛ المسجّلة تُحسب لها المعدلات والشذوذ' : 'مولد، حفار، رافعة… لتتبع الاستهلاك حسب المعدة'}><input name="equipment" maxLength={80} list="so-equipment" /></Field>
               <Field label="عداد المعدة" hint="ساعات التشغيل أو الكيلومترات"><input name="equipmentMeter" type="number" min={0} step="any" /></Field>
               <Field label="المستلم"><input name="receivedBy" maxLength={100} /></Field>
-              <datalist id="so-equipment">{[...new Set(o.ledgers.flatMap(l => l.movements.map(m => m.equipment).filter(Boolean)))].map(e => <option key={e} value={e} />)}</datalist>
+              <datalist id="so-equipment">
+                {reg.data?.rows.filter(r => r.isActive).map(r => <option key={r.id} value={r.name}>{`${r.code} · ${r.type} (${r.meterLabel})`}</option>)}
+                {[...new Set(o.ledgers.flatMap(l => l.movements.map(m => m.equipment).filter(Boolean)))].filter(e => !reg.data?.rows.some(r => r.name === e)).map(e => <option key={e} value={e} />)}
+              </datalist>
             </>}
             <Field label="المرجع" hint="سند الصرف، رقم التحويل…"><input name="ref" maxLength={60} /></Field>
             <Field label={form.kind === 'Count' ? 'من قاس ومتى' : 'ملاحظة'} required={form.kind === 'Count'}><input name="note" maxLength={500} required={form.kind === 'Count'} /></Field>

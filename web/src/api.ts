@@ -21,7 +21,10 @@ export interface TripView { trip: Trip; reconciliation: Reconciliation; statusLa
 export interface Paged<T> { items: T[]; total: number; page: number; size: number; phases?: Partial<Record<TripPhase, number>> }
 /** One cause of a readiness refusal (truck status, leave, time conflict, workshop, expired document), as returned by the server. */
 export interface ReadinessBlock { code: string; text: string; overridable: boolean; ref?: string; refId?: string }
-export interface Me { id: string; username: string; displayName: string; role: string; driverId?: string; permissions: Record<string, 'None' | 'View' | 'Edit'> }
+export interface Me { id: string; username: string; displayName: string; role: string; driverId?: string; permissions: Record<string, 'None' | 'View' | 'Edit'>; modules?: Record<string, boolean> }
+
+/** «وحدات النظام»: is this optional module on for the user's company (on when the server did not say). */
+export const moduleOn = (me: Me | undefined, key: string) => me?.modules?.[key] !== false
 
 export class ApiError extends Error {
   constructor(public status: number, message: string, public blocks?: ReadinessBlock[], public overridable?: boolean) { super(message) }

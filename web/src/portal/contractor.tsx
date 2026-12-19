@@ -2,7 +2,7 @@
 // (meter vs. customer receipt) and «الاستهلاك حسب المعدة», «التوريدات», and «تكلفة المواقع» (invoiced, paid, due, cost per litre, Excel).
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Building, Cog, Container, Droplets, Fuel, PackageCheck, Receipt, TriangleExclamationPoint } from 'lucide-react'
+import { Boxes, Building, Cog, Container, Droplets, Fuel, PackageCheck, Receipt, TriangleExclamationPoint } from 'lucide-react'
 import { api } from '../api'
 import {
   Badge, Card, CellText, DataTable, DateCell, EmptyState, ListCard, PageHeader, Progress, Skeleton, StatStrip, StatTile, Toolbar, type Column,
@@ -219,6 +219,45 @@ export function SiteCosts() {
       <Card title="الفواتير الصادرة" icon={Receipt} flush className="pt-gap">
         <DataTable columns={icols} rows={q.data?.invoices} rowKey={r => r.id} rowAttrs={r => ({ 'data-invoice': r.no })} empty="لا فواتير صادرة في هذه الفترة." />
       </Card>
+    </>
+  )
+}
+
+// ── «القابلة للإرجاع»: pallets, IBC containers and drums at the contractor's sites (no values or charges) ─────────
+interface RtBatch { id: string; code: string; kindLabel: string; description?: string | null; qty: number; returned: number; lost: number; damaged: number; outstanding: number
+  dueBack?: string | null; daysLate: number; state: string; stateLabel: string; deliveredAt: string; tripNo?: string | null }
+interface RtSite { site: { id: string; name: string; site: string }; summary: { outstanding: number; overdue: number; overdueItems: number }
+  balances: { kind: string; label: string; delivered: number; returned: number; lost: number; damaged: number; outstanding: number; overdue: number }[]; batches: RtBatch[] }
+const rtDay = (iso?: string | null) => iso ? iso.slice(0, 10).split('-').reverse().join('/') : '—'
+
+export function ContractorReturnables() {
+  const q = useQuery({ queryKey: ['portal', 'returnables'], queryFn: () => api<RtSite[]>('/api/portal/returnables') })
+  const all = q.data ?? []
+  const out = all.reduce((a, s) => a + s.summary.outstanding, 0)
+  const late = all.reduce((a, s) => a + s.summary.overdueItems, 0)
+  const cols: Column<RtBatch>[] = [
+    { key: 'c', header: 'الدفعة', sm: 'lead', render: b => <CellText strong mainNum main={b.code} sub={`${b.kindLabel}${b.description ? ` · ${b.description}` : ''}`} /> },
+    { key: 'd', header: 'التسليم', render: b => <CellText main={<DateCell iso={b.deliveredAt} time={false} />} sub={b.tripNo ?? undefined} subNum /> },
+    { key: 'q', header: 'سُلّم', num: true, render: b => b.qty },
+    { key: 'r', header: 'أُرجع', num: true, render: b => b.returned },
+    { key: 'o', header: 'لديكم', num: true, render: b => <b>{b.outstanding}</b> },
+    { key: 'due', header: 'موعد الإرجاع', render: b => <span className="num">{rtDay(b.dueBack)}</span> },
+    { key: 's', header: 'الحالة', render: b => <Badge tone={b.state === 'overdue' ? 'crit' : b.state === 'closed' ? 'muted' : 'info'} dot>{b.stateLabel}</Badge> },
+  ]
+  return (
+    <>
+      <PageHeader title="القابلة للإرجاع" icon={Boxes} subtitle="الطبالي وحاويات IBC والبراميل الموجودة في مواقعك ومواعيد إرجاعها. أرجِعها في موعدها لتجنّب رسوم التأخير." />
+      {q.error && <div className="err" role="alert">{(q.error as Error).message}</div>}
+      {q.isLoading && <Card><Skeleton lines={4} h={16} gap={12} /></Card>}
+      {q.data && <StatStrip label="الملخص" min={150}>
+        <StatTile label="لديكم الآن" value={out} icon={Boxes} data-k="outstanding" />
+        <StatTile label="متأخر عن موعده" value={late} tone={late ? 'crit' : ''} data-k="overdue" />
+      </StatStrip>}
+      {all.filter(s => s.batches.length > 0).map(s => (
+        <ListCard key={s.site.id} data-rt-site={s.site.name} toolbar={<div className="ds-toolbar"><b>{s.site.name}</b><span className="sub">{s.balances.map(k => `${k.label}: ${k.outstanding}`).join(' · ')}</span></div>}>
+          <DataTable className="ds-table stack" columns={cols} rows={s.batches} rowKey={b => b.id} rowClass={b => b.state === 'overdue' ? 'flag' : undefined} rowAttrs={b => ({ 'data-code': b.code })} />
+        </ListCard>))}
+      {q.data && all.every(s => s.batches.length === 0) && <Card><EmptyState icon={Boxes} title="لا طبالي ولا حاويات مسجلة على مواقعك." /></Card>}
     </>
   )
 }

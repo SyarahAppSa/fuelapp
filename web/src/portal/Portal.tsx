@@ -3,12 +3,12 @@
 // Every number comes from /api/portal/*, which the server filters by the carrier or the sites bound to the account.
 import { NavLink, Navigate, Route, Routes, useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Building, ClipboardCheck, ClipboardList, LogOut, Receipt, Truck, Wallet, PackageCheck, type LucideIcon } from 'lucide-react'
-import { api, logout, type Me } from '../api'
+import { Boxes, Building, ClipboardCheck, ClipboardList, LogOut, Receipt, Truck, Wallet, PackageCheck, type LucideIcon } from 'lucide-react'
+import { api, logout, moduleOn, type Me } from '../api'
 import { ThemeToggle } from '../shell'
 import { Alert } from '../ds'
 import { CarrierBills, CarrierOrders, CarrierTrips } from './carrier'
-import { ContractorDeliveries, ContractorSite, ContractorSites, SiteCosts } from './contractor'
+import { ContractorDeliveries, ContractorReturnables, ContractorSite, ContractorSites, SiteCosts } from './contractor'
 import { PortalCertificate, PortalCertificates } from './certificates'
 import './portal.css'
 
@@ -25,6 +25,7 @@ const CONTRACTOR: Item[] = [
   { to: '/portal/deliveries', label: 'التوريدات', icon: PackageCheck },
   { to: '/portal/costs', label: 'تكلفة المواقع', icon: Receipt },
   { to: '/portal/certificates', label: 'المستخلصات', icon: ClipboardCheck },
+  { to: '/portal/returnables', label: 'القابلة للإرجاع', icon: Boxes },
 ]
 
 export const usePortalMe = () => useQuery({ queryKey: ['portal', 'me'], queryFn: () => api<PortalMe>('/api/portal/me'), staleTime: 300_000 })
@@ -34,7 +35,7 @@ export default function Portal({ me }: { me: Me }) {
   const pm = usePortalMe()
   const nav = useNavigate()
   const qc = useQueryClient()
-  const items = carrier ? CARRIER : CONTRACTOR
+  const items = carrier ? CARRIER : CONTRACTOR.filter(i => i.to !== '/portal/returnables' || moduleOn(me, 'returnables'))
   const sites = pm.data?.sites ?? []
   const account = carrier ? pm.data?.carrier?.name
     : sites.length === 0 ? undefined : sites.length <= 2 ? sites.map(s => s.name).join('، ') : `${sites[0].name} و${sites.length - 1} مواقع أخرى`
@@ -68,6 +69,7 @@ export default function Portal({ me }: { me: Me }) {
               <Route path="/portal/sites/:id" element={<ContractorSite />} />
               <Route path="/portal/deliveries" element={<ContractorDeliveries />} />
               <Route path="/portal/costs" element={<SiteCosts />} />
+              {moduleOn(me, 'returnables') && <Route path="/portal/returnables" element={<ContractorReturnables />} />}
               <Route path="/portal/certificates" element={<PortalCertificates />} />
               <Route path="/portal/certificates/:id" element={<PortalCertificate />} />
             </>}
