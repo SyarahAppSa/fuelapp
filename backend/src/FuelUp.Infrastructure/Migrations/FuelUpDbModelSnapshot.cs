@@ -2747,6 +2747,10 @@ namespace FuelUp.Infrastructure.Migrations
                         .HasColumnType("numeric(14,2)")
                         .HasColumnName("amount");
 
+                    b.Property<Guid?>("ClientId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("client_id");
+
                     b.Property<Guid>("CompanyId")
                         .HasColumnType("uuid")
                         .HasColumnName("company_id");
@@ -2791,6 +2795,11 @@ namespace FuelUp.Infrastructure.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_payments");
+
+                    b.HasIndex("CompanyId", "ClientId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_payments_company_id_client_id")
+                        .HasFilter("client_id IS NOT NULL");
 
                     b.HasIndex("Kind", "DocId")
                         .HasDatabaseName("ix_payments_kind_doc_id");
@@ -2921,6 +2930,11 @@ namespace FuelUp.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("site");
+
+                    b.Property<string>("Sites")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("sites");
 
                     b.Property<Guid?>("StationId")
                         .HasColumnType("uuid")
@@ -3326,6 +3340,14 @@ namespace FuelUp.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("company_id");
 
+                    b.Property<string>("Equipment")
+                        .HasColumnType("text")
+                        .HasColumnName("equipment");
+
+                    b.Property<decimal?>("EquipmentMeter")
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("equipment_meter");
+
                     b.Property<string>("Kind")
                         .IsRequired()
                         .HasColumnType("text")
@@ -3346,6 +3368,10 @@ namespace FuelUp.Infrastructure.Migrations
                     b.Property<decimal>("Qty")
                         .HasColumnType("numeric(14,2)")
                         .HasColumnName("qty");
+
+                    b.Property<string>("ReceivedBy")
+                        .HasColumnType("text")
+                        .HasColumnName("received_by");
 
                     b.Property<DateTimeOffset>("RecordedAt")
                         .HasColumnType("timestamp with time zone")

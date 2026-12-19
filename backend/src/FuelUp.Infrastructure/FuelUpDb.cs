@@ -258,7 +258,8 @@ public class FuelUpDb(DbContextOptions<FuelUpDb> options, TenantContext? tenant 
         b.Entity<Quote>(e =>
         {
             e.ToTable("quotes"); e.HasIndex(x => new { x.CompanyId, x.No }).IsUnique(); e.HasIndex(x => x.CustomerId);
-            e.HasIndex(x => x.OrderId).IsUnique().HasFilter("order_id IS NOT NULL");   // a quote becomes one order, once
+            e.HasIndex(x => x.OrderId).IsUnique().HasFilter("order_id IS NOT NULL");   // a quote is converted once
+            Json(e.Property(x => x.Sites));
             e.Property(x => x.Status).HasConversion<string>(); e.Property(x => x.Basis).HasConversion<string>(); e.Property(x => x.Type).HasConversion<string>();
         });
         b.Entity<DriverAllowance>(e => { e.ToTable("driver_allowances"); e.HasIndex(x => x.TripId).IsUnique(); e.HasIndex(x => x.DriverId); e.Property(x => x.Status).HasConversion<string>(); });
@@ -274,7 +275,7 @@ public class FuelUpDb(DbContextOptions<FuelUpDb> options, TenantContext? tenant 
             e.ToTable("operating_costs"); e.HasIndex(x => new { x.VehicleId, x.At }); e.HasIndex(x => x.TripId); e.Property(x => x.Kind).HasConversion<string>();
             e.HasIndex(x => new { x.CompanyId, x.Source, x.ExternalRef }).IsUnique().HasFilter("external_ref IS NOT NULL").HasDatabaseName("ux_operating_costs_external");
         });
-        b.Entity<Payment>(e => { e.ToTable("payments"); e.HasIndex(x => new { x.Kind, x.DocId }); });
+        b.Entity<Payment>(e => { e.ToTable("payments"); e.HasIndex(x => new { x.Kind, x.DocId }); e.HasIndex(x => new { x.CompanyId, x.ClientId }).IsUnique().HasFilter("client_id IS NOT NULL"); });
         b.Entity<DocCounter>(e => { e.ToTable("doc_counters"); e.HasKey(x => new { x.CompanyId, x.Prefix, x.Period }); });
         b.Entity<CustomerOrder>(e => { e.Property(x => x.RateBasis).HasConversion<string>(); e.HasIndex(x => x.QuoteId); });
         b.Entity<Trip>().HasIndex(x => x.CarrierId);

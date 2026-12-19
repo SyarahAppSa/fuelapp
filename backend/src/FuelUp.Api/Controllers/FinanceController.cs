@@ -12,7 +12,7 @@ namespace FuelUp.Api.Controllers;
 public record AllowanceGenerate(DateOnly? From, DateOnly? To);
 public record AllowanceInput(Guid TripId, [Range(typeof(decimal), "0.01", "100000")] decimal Amount, [Required, StringLength(300, MinimumLength = 3)] string Note);
 public record DecisionNote([StringLength(500)] string? Note);
-public record PayInput([Range(typeof(decimal), "0.01", "100000000")] decimal Amount, DateOnly? Date, [StringLength(40)] string? Method, [StringLength(60)] string? Ref, [StringLength(300)] string? Note);
+public record PayInput([Range(typeof(decimal), "0.01", "100000000")] decimal Amount, DateOnly? Date, [StringLength(40)] string? Method, [StringLength(60)] string? Ref, [StringLength(300)] string? Note, Guid? ClientId = null);
 public record BillLineInput(Guid? TripId, Guid? VehicleId, [StringLength(300)] string? Description, [Range(typeof(decimal), "0.01", "100000000")] decimal Amount);
 public record BillInput(Guid? CarrierId, [StringLength(150)] string? PartyName, [Required, StringLength(60)] string SupplierInvoiceNo, DateOnly Date, DateOnly? DueDate,
     [Range(typeof(decimal), "0", "1")] decimal? VatRate, [Required, MinLength(1), MaxLength(200)] List<BillLineInput> Lines, [StringLength(500)] string? Note);
@@ -25,13 +25,21 @@ public class PaymentService(FuelUpDb db, AuditWriter audit)
     public async Task<decimal> PayAsync(Actor a, string kind, Guid docId, string docNo, decimal due, decimal paid, PayInput i, string entity, CancellationToken ct = default)
     {
         a.Require(Section.Costs, PermissionLevel.Edit);
+        if (i.ClientId is { } cid)
+        {
+            var same = await db.Payments.FirstOrDefaultAsync(x => x.ClientId == cid, ct);
+            if (same != null)
+            {
+                if (same.DocId != docId || same.Amount != InvoiceMath.Round(i.Amount)) throw new DomainException("رقم العملية مستخدم لدفعة أخرى.");
+                return paid;   // already recorded: the retry changes nothing
+            }
+        }
         var left = due - paid;
         if (left <= 0) throw new DomainException("سُدِّد المبلغ بالكامل.");
         if (i.Amount > left) throw new DomainException($"المبلغ أكبر من المتبقي ({left:#,0.00}).");
-        var p = new Payment { Kind = kind, DocId = docId, DocNo = docNo, Amount = InvoiceMath.Round(i.Amount), Date = i.Date ?? ContractsController.Today(), Method = i.Method?.Trim(), Ref = i.Ref?.Trim(), Note = i.Note?.Trim(), CreatedBy = a.UserId };
+        var p = new Payment { Kind = kind, DocId = docId, DocNo = docNo, Amount = InvoiceMath.Round(i.Amount), Date = i.Date ?? ContractsController.Today(), Method = i.Method?.Trim(), Ref = i.Ref?.Trim(), Note = i.Note?.Trim(), ClientId = i.ClientId, CreatedBy = a.UserId };
         db.Payments.Add(p);
         audit.Write(a, entity, docId, kind == "invoice" ? "تحصيل" : "سداد", $"{docNo} · {p.Amount:#,0.00}" + (p.Ref is null ? "" : $" · مرجع {p.Ref}") + $" · المتبقي {left - p.Amount:#,0.00}");
-        await Task.CompletedTask;
         return paid + p.Amount;
     }
 }

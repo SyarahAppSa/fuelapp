@@ -54,6 +54,11 @@ public class TankMovement : Entity
     /// <summary>Receipt number, issue voucher, transfer reference…</summary>
     public string? Ref { get; set; }
     public string? Note { get; set; }
+    /// <summary>Issue only: the equipment that took the fuel (generator, excavator, plate…), its hour/km meter at the time and who received it,
+    /// so a site's consumption is traceable per equipment.</summary>
+    public string? Equipment { get; set; }
+    public decimal? EquipmentMeter { get; set; }
+    public string? ReceivedBy { get; set; }
     /// <summary>When it happened (business time); <see cref="RecordedAt"/> is when it was written.</summary>
     public DateTimeOffset At { get; set; }
     public DateTimeOffset RecordedAt { get; set; } = DateTimeOffset.UtcNow;

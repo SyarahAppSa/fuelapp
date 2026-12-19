@@ -47,7 +47,7 @@ const stage = (tok, id, st, body = {}) => P(tok, `/api/fill-reports/${id}/stages
  * photograph the full tank and the secret meter, check seals, unload and record the delivery with the customer's receipt,
  * photograph the empty tank and the meter, confirm the last stage and send the report.
  */
-async function runTrip(tok, tripId, v, { loaded, reportLoaded = loaded, delivered, received = delivered, left = 0, outcome = 'Full', outcomeReason, tankState = 'فارغ', photoOpts = {}, docNo }) {
+async function runTrip(tok, tripId, v, { site, loaded, reportLoaded = loaded, delivered, received = delivered, left = 0, outcome = 'Full', outcomeReason, tankState = 'فارغ', photoOpts = {}, docNo }) {
   const out = { photos: {} };
   const rep = (await P(tok, '/api/fill-reports/start', { tripId })).j;
   out.rep = rep;
@@ -59,7 +59,7 @@ async function runTrip(tok, tripId, v, { loaded, reportLoaded = loaded, delivere
   await shot('tank-post-fill'); await shot('loading-doc');
   out.postFill = await stage(tok, rep.id, 'post-fill', { loadedQty: reportLoaded, loadingDocNo: docNo ?? `ARM-${tag}-${tripId.slice(0, 4)}` });
   out.depart = await P(tok, `/api/trips/${tripId}/depart`);
-  out.arrive = await P(tok, `/api/trips/${tripId}/arrive`, { location: C1.site, lat: 26.95, lng: 49.57 });
+  out.arrive = await P(tok, `/api/trips/${tripId}/arrive`, { location: site ?? C1.site, lat: 26.95, lng: 49.57 });
   await shot('tank-arrival'); await shot('meter-before');
   const mb = meter[v.id], ma = mb + delivered;
   await stage(tok, rep.id, 'arrival', { meterBefore: mb });
@@ -84,11 +84,18 @@ const buy = await P(admin, '/api/tariffs', { side: 'Buy', carrierId: cr.j.id, st
 const allow = await P(admin, '/api/tariffs', { side: 'Allowance', customerId: C1.id, product: 'ديزل', basis: 'PerTrip', rate: 250, from: today });
 ok(sell.s === 200 && cr.s === 200 && fleet.s === 200 && buy.s === 200 && allow.s === 200, `sell tariff 0.12/L, carrier «${cr.j.name}» (approved, ${V2.plate} in its fleet) with buy tariff 0.07/L, allowance 250/trip`);
 
+const S2 = (await P(admin, '/api/master/customers', { name: `${C1.name} — موقع الميناء ${tag}`, project: 'مشروع الميناء', site: 'ميناء الجبيل التجاري، البوابة 4', recipient: 'مشرف الموقع' })).j;
+ok(S2?.id, `second delivery site of the same contractor: «${S2?.name}»`);
+
 // ════ 2. Quote 20,000 L: own fleet vs carrier compared, expected margin seen before approving the price ════════════
 const opts = (await G(admin, `/api/quotes/carrier-options?customerId=${C1.id}&stationId=${aramco.id}&product=${encodeURIComponent('ديزل')}&qty=20000&trips=2&basis=PerLiter`)).j;
 const optCarrier = (opts.options ?? opts).find?.(o => o.carrierId === cr.j.id);
 ok(optCarrier && near(optCarrier.cost, 1400), `carrier options list «${cr.j.name}» at 1,400 SAR for 20,000 L (0.07 × 20,000)`);
-const q = await P(admin, '/api/quotes', { customerId: C1.id, stationId: aramco.id, type: 'Transport', product: 'ديزل', qty: 20000, estTrips: 2, carrierId: cr.j.id, notes: `عرض ${tag}` });
+const bad = await P(admin, '/api/quotes', { customerId: C1.id, stationId: aramco.id, type: 'Transport', product: 'ديزل', qty: 20000, estTrips: 2, carrierId: cr.j.id, sites: [{ siteId: C1.id, qty: 12000 }, { siteId: S2.id, qty: 7000 }] });
+ok(bad.s === 400, 'a site split that does not add up to the quote quantity is refused');
+const q = await P(admin, '/api/quotes', { customerId: C1.id, stationId: aramco.id, type: 'Transport', product: 'ديزل', qty: 20000, estTrips: 2, carrierId: cr.j.id, notes: `عرض ${tag}`,
+  sites: [{ siteId: C1.id, qty: 12000 }, { siteId: S2.id, qty: 8000 }] });
+ok(q.j.sites?.length === 2, `quote split between two sites: ${q.j.sites?.map(x => `${x.siteName} ${x.qty}`).join(' + ')}`);
 ok(q.s === 200 && q.j.rateSource === 'tariff' && near(q.j.amount, 2400) && near(q.j.margin, 1000), `quote ${q.j.no}: 20,000 L × 0.12 = ${q.j.amount} from the contract tariff; carrier cost 1,400 → expected margin ${q.j.margin}`);
 ok(q.j.estimate?.complete && near(q.j.estimate.margin, 1000) && q.j.estimate.lines.length === 1, `profitability before approval: ${q.j.estimate?.lines.map(l => `${l.label} ${l.amount} (${l.source})`).join('، ')} → margin ${q.j.estimate?.margin} (${q.j.estimate?.marginPct}%)`);
 const own = await P(admin, '/api/quotes', { customerId: C1.id, stationId: aramco.id, type: 'Transport', product: 'ديزل', qty: 20000, estTrips: 2, notes: `أسطول ذاتي ${tag}` });
@@ -97,28 +104,50 @@ const noApprove = await P(sup, `/api/quotes/${q.j.id}/approve`, {});
 ok(noApprove.s === 403, 'operations supervisor cannot approve a price (403)');
 const appr = await P(admin, `/api/quotes/${q.j.id}/approve`, { note: 'هامش مقبول' });
 const conv = await P(admin, `/api/quotes/${q.j.id}/convert`);
-ok(appr.j.status === 'Approved' && conv.s === 200 && /^SO-/.test(conv.j.orderNo), `quote approved → converted to order ${conv.j.orderNo}`);
+ok(appr.j.status === 'Approved' && conv.s === 200 && conv.j.orders?.length === 2, `quote approved → converted to one order per site: ${conv.j.orders?.map(o => `${o.orderNo} (${o.qty})`).join('، ')}`);
+const oA = conv.j.orders.find(o => o.customerId === C1.id), oB = conv.j.orders.find(o => o.customerId === S2.id);
 const conv2 = await P(admin, `/api/quotes/${q.j.id}/convert`);
 ok(conv2.s >= 400, 'converting the same quote twice is refused');
-const hub = (await G(admin, `/api/orders/${conv.j.orderId}`)).j, order = hub.order;
-ok(order.qtyRequested === 20000 && hub.pricing?.quoteNo === q.j.no && hub.pricing?.carrierId === cr.j.id && (hub.pricing?.priceNote ?? '').includes(q.j.no), `order keeps the price trail: «${hub.pricing?.priceNote}»`);
-await attachRequiredDocs(sup, order.id);
+const hub = (await G(admin, `/api/orders/${oA.orderId}`)).j, order = hub.order, orderB = (await G(admin, `/api/orders/${oB.orderId}`)).j.order;
+ok(order.qtyRequested === 12000 && orderB.qtyRequested === 8000 && orderB.customerId === S2.id && hub.pricing?.quoteNo === q.j.no && hub.pricing?.carrierId === cr.j.id && (hub.pricing?.priceNote ?? '').includes(q.j.no), `order keeps the price trail: «${hub.pricing?.priceNote}»`);
+await attachRequiredDocs(sup, order.id); await attachRequiredDocs(sup, orderB.id);
+const tank = await P(admin, `/api/sites/${C1.id}/tanks`, { name: `خزان المشروع ${tag}`, product: 'ديزل', capacity: 50000, safetyLevel: 2000, dailyUsage: 1500, isActive: true });
+const setTank = await PUT(admin, `/api/orders/${order.id}/tank`, { tankId: tank.j.id });
+ok(tank.s === 200 && setTank.s === 200, `the order's deliveries go to tank «${tank.j.name}» at ${C1.name}`);
 
 // ════ 3. Dispatch: own truck 12,000 L, carrier truck 8,000 L ════════════════════════════════════════════════════════
-const disp = (v, qty) => P(sup, `/api/orders/${order.id}/trips`, { vehicleId: v.id, stationId: aramco.id, sourceRef: `AR-${tag}-${qty}`, qty });
-const a1 = (await disp(V1, 12000)).j, a2 = (await disp(V2, 8000)).j;
-ok(a1.tripId && a2.tripId, `two trips: ${a1.tripNo} (${V1.plate}, own) and ${a2.tripNo} (${V2.plate}, carrier)`);
+const disp = (o, v, qty) => P(sup, `/api/orders/${o.id}/trips`, { vehicleId: v.id, stationId: aramco.id, sourceRef: `AR-${tag}-${qty}`, qty });
+const a1 = (await disp(order, V1, 12000)).j, a2 = (await disp(orderB, V2, 8000)).j;
+ok(a1.tripId && a2.tripId, `two trips, one per site: ${a1.tripNo} (${V1.plate}, own) and ${a2.tripNo} (${V2.plate}, carrier)`);
 const t2 = (await G(sup, `/api/trips/${a2.tripId}`)).j.view.trip;
 ok(t2.carrierId === cr.j.id && near(t2.carrierCost, 560), `carrier trip priced at the quoted carrier rate: ${t2.carrierCost} (0.07 × 8,000, source ${t2.carrierCostSource})`);
 
 // ════ 4. Delivery by the drivers, operations approval ═══════════════════════════════════════════════════════════════
 const r1 = await runTrip(d1, a1.tripId, V1, { loaded: 12000, delivered: 11995 });
-const r2 = await runTrip(d2, a2.tripId, V2, { loaded: 8000, delivered: 7998 });
+const r2 = await runTrip(d2, a2.tripId, V2, { site: S2.site, loaded: 8000, delivered: 7998 });
 ok(r1.deliver.s === 200 && r2.deliver.s === 200 && r1.submit.s === 200 && r2.submit.s === 200, 'both deliveries recorded through the driver flow (load → depart → arrive → unload → deliver, fill report sent)');
 const ap1 = await P(sup, `/api/trips/${a1.tripId}/approve`, { note: 'مطابق' }), ap2 = await P(sup, `/api/trips/${a2.tripId}/approve`, { note: 'مطابق' });
 ok(ap1.j.trip?.status === 'Approved' && ap2.j.trip?.status === 'Approved', 'operations approve both trips');
 const rec = (await G(sup, `/api/orders/${order.id}/reconciliation`)).j;
 ok(rec && rec.s !== 404, 'shipment reconciliation available for the order');
+
+// ════ 4b. Site balance and consumption traced to equipment ═════════════════════════════════════════════════════════
+let cons = (await G(admin, `/api/sites/${C1.id}/consumption?from=${today}&to=${today}`)).j;
+let ct1 = cons.tanks.find(x => x.id === tank.j.id);
+const rc1 = ct1?.receipts.find(x => x.tripId === a1.tripId), rc2 = ct1?.receipts.find(x => x.tripId === a2.tripId);
+ok(ct1 && near(ct1.received, 11995) && near(ct1.closing, ct1.balanceNow), `site tank received ${ct1?.received} L from its approved trip; closing = book balance ${ct1?.balanceNow}`);
+ok(rc1 && near(rc1.qty, 11995) && near(rc1.meterDelivered, 11995) && near(rc1.receiptQty, 11995) && rc1.orderNo === order.no && rc1.receiptNo, `${a1.tripNo}: tank receipt ${rc1?.qty} = meter ${rc1?.meterDelivered} = receipt ${rc1?.receiptQty} (${rc1?.receiptNo}), order ${rc1?.orderNo}`);
+ok(!rc2, `${a2.tripNo} went to the other site, so it is not in this site's tank`);
+const issue = (qty, equipment, equipmentMeter, ref) => P(admin, `/api/sites/${C1.id}/tanks/${tank.j.id}/movements`, { kind: 'Issue', qty, equipment, equipmentMeter, receivedBy: 'مشغل المعدة', ref });
+const i1 = await issue(600, 'مولد 3', 1200, 'SR-1'), i2 = await issue(450, 'مولد 3', 1215, 'SR-2'), i3 = await issue(900, 'حفار 12', 5400, 'SR-3');
+const back = await issue(100, 'مولد 3', 1100, 'SR-4');
+ok(i1.s === 200 && i2.s === 200 && i3.s === 200 && back.s >= 400, 'issues to «مولد 3» (twice, hour meter 1,200 → 1,215) and «حفار 12»; a meter reading lower than the last is refused');
+cons = (await G(admin, `/api/sites/${C1.id}/consumption?from=${today}&to=${today}`)).j;
+ct1 = cons.tanks.find(x => x.id === tank.j.id);
+const gen3 = cons.equipment.find(x => x.equipment === 'مولد 3');
+ok(near(ct1.issued, 1950) && near(ct1.closing, ct1.opening + ct1.received - 1950) && near(ct1.closing, ct1.balanceNow), `tank: opening ${ct1.opening} + received ${ct1.received} − issued ${ct1.issued} = closing ${ct1.closing} = book balance`);
+ok(gen3 && near(gen3.liters, 1050) && gen3.times === 2 && near(gen3.meterSpan, 15) && near(gen3.litersPerUnit, 30), `«مولد 3»: 1,050 L in 2 issues, 15 hours → ${gen3?.litersPerUnit} L/hour; each issue traceable to its voucher and receiver`);
+
 
 // ════ 5. Dues and costs: driver allowance, diesel, carrier bill ═════════════════════════════════════════════════════
 const gen = await P(admin, '/api/allowances/generate', {});
@@ -137,13 +166,13 @@ ok(bill.s === 200 && billDup.s >= 400, `carrier bill ${bill.j.no} for the trip (
 ok((await P(admin, `/api/carrier-bills/${bill.j.id}/approve`, { note: 'مطابق' })).s === 200, 'carrier bill approved');
 
 // ════ 6. Customer invoice ═══════════════════════════════════════════════════════════════════════════════════════════
-const inv = await P(admin, `/api/orders/${order.id}/invoice`);
-const iss = await P(admin, `/api/invoices/${inv.j.id}/issue`);
-ok(inv.s === 200 && iss.s === 200, `invoice ${iss.j?.no ?? inv.j?.no} drafted from the delivered quantities and issued (subtotal ${iss.j?.subtotal ?? inv.j?.subtotal})`);
-const subtotal = Number(iss.j?.subtotal ?? inv.j?.subtotal);
+const inv = await P(admin, `/api/orders/${order.id}/invoice`), invB = await P(admin, `/api/orders/${orderB.id}/invoice`);
+const iss = await P(admin, `/api/invoices/${inv.j.id}/issue`), issB = await P(admin, `/api/invoices/${invB.j.id}/issue`);
+ok(inv.s === 200 && iss.s === 200 && issB.s === 200, `invoices ${iss.j?.no} (${iss.j?.subtotal}) and ${issB.j?.no} (${issB.j?.subtotal}) drafted from the delivered quantities of each site and issued`);
+const subtotal = Number(iss.j?.subtotal) + Number(issB.j?.subtotal);
 
 // ════ 7. Profit: trip report, truck report, Excel matches the screen ════════════════════════════════════════════════
-const tp = (await G(admin, `/api/reports/trip-profit?orderId=${order.id}`)).j;
+const tp = (await G(admin, `/api/reports/trip-profit`)).j;
 const p1 = tp.rows.find(r => r.tripId === a1.tripId), p2 = tp.rows.find(r => r.tripId === a2.tripId);
 ok(p1 && p2 && near(p1.revenue.amount + p2.revenue.amount, subtotal), `trip revenues ${p1?.revenue.amount} + ${p2?.revenue.amount} = invoice subtotal ${subtotal}`);
 ok(p1.revenue.basis === 'recorded' && p1.fuel.basis === 'recorded' && near(p1.fuel.amount, 297) && near(p1.allowance.amount, 250) && p1.allowance.basis === 'recorded', `own trip: revenue ${p1.revenue.amount}, diesel 297, allowance 250 — all recorded`);
@@ -173,6 +202,11 @@ const pay = await P(admin, `/api/allowances/${al1.id}/pay`, { amount: 250, metho
 const pb = await P(admin, `/api/carrier-bills/${bill.j.id}/pay`, { amount: 300, method: 'تحويل' });
 const col = await P(admin, `/api/invoices/${inv.j.id}/collect`, { amount: 1000, method: 'تحويل' });
 ok(pay.s === 200 && pb.s === 200 && col.s === 200, 'allowance paid, carrier bill partly paid (300 of 644), customer invoice partly collected');
+const key = randomUUID();
+const k1 = await P(admin, `/api/carrier-bills/${bill.j.id}/pay`, { amount: 100, method: 'تحويل', clientId: key });
+const k2 = await P(admin, `/api/carrier-bills/${bill.j.id}/pay`, { amount: 100, method: 'تحويل', clientId: key });
+const billNow = (await G(admin, `/api/carrier-bills/${bill.j.id}`)).j;
+ok(k1.s === 200 && k2.s === 200 && near(billNow.paid ?? billNow.bill?.paid, 400), `the same payment sent twice (same key) is recorded once: paid ${billNow.paid ?? billNow.bill?.paid} of 644`);
 const over = await P(admin, `/api/allowances/${al1.id}/pay`, { amount: 1, method: 'تحويل' });
 ok(over.s >= 400, 'paying an allowance beyond its amount is refused');
 console.log(process.exitCode ? '\nlogistics-e2e: FAILURES' : '\nlogistics-e2e: all passed');
