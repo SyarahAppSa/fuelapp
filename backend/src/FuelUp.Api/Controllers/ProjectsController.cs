@@ -157,7 +157,7 @@ public class ContractItemsController(FuelUpDb db, ActorAccessor actor, AuditWrit
 
 /// <summary>Links a customer order to a project contract (and optionally one of its items): its approved trips become executed work of the contract.</summary>
 [ApiController, Route("api/orders/{orderId:guid}/contract")]
-public class OrderContractController(FuelUpDb db, ActorAccessor actor, AuditWriter audit) : ControllerBase
+public class OrderContractController(FuelUpDb db, ActorAccessor actor, AuditWriter audit, ContractService contracts) : ControllerBase
 {
     [HttpPut]
     public async Task<IActionResult> Link(Guid orderId, OrderContractLink i)
@@ -176,10 +176,13 @@ public class OrderContractController(FuelUpDb db, ActorAccessor actor, AuditWrit
         var certified = await db.Trips.Where(t => t.OrderId == orderId).Join(db.CertificateLines, t => t.Id, l => l.TripId, (t, l) => l.Id).AnyAsync();
         if (certified && (o.ContractId != i.ContractId || o.ContractItemId != i.ContractItemId)) throw new DomainException("رحلات هذا الطلب مدرجة في مستخلص؛ لا يتغير عقده أو بنده.");
         var before = o.ContractId is { } oc ? await db.Contracts.Where(x => x.Id == oc).Select(x => x.No).FirstOrDefaultAsync() : null;
+        var linking = i.ContractId is not null && o.ContractId != i.ContractId;
+        var tripCount = linking ? await db.Trips.CountAsync(t => t.OrderId == orderId && t.Status != TripStatus.Cancelled) : 0;
+        var warning = linking ? await contracts.BundleWarningAsync(i.ContractId, Math.Max(1, tripCount), o.QtyRequested, orderId) : null;
         (o.ContractId, o.ContractItemId) = (i.ContractId, i.ContractId is null ? null : i.ContractItemId);
         audit.Write(a, "order", o.Id, "ربط الطلب بعقد المشروع", c is null ? "إلغاء الربط" : $"العقد {c.No}" + (i.ContractItemId is null ? "" : " · بند محدد"), before, c?.No);
         await db.SaveChangesAsync();
-        return Ok(new { o.Id, o.No, o.ContractId, o.ContractItemId });
+        return Ok(new { o.Id, o.No, o.ContractId, o.ContractItemId, warnings = warning is null ? Array.Empty<string>() : [warning] });
     }
 }
 

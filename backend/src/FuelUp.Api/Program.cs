@@ -59,6 +59,8 @@ builder.Services.AddScoped<ReadinessService>();
 builder.Services.AddScoped<TankLedger>();
 builder.Services.AddScoped<InvoiceService>();
 builder.Services.AddScoped<PaymentService>();
+builder.Services.AddScoped<ContractService>();
+builder.Services.AddScoped<IContractSignature, ManualContractSignature>();   // e-signature hook: manual until a provider is connected (ContractSupport.cs)
 builder.Services.AddScoped<ProfitService>();
 builder.Services.AddScoped<ReconciliationBuilder>();
 builder.Services.AddScoped<DisruptionService>();
@@ -110,8 +112,17 @@ builder.Services.AddRateLimiter(o =>
         _ => new FixedWindowRateLimiterOptions { PermitLimit = cfg.GetValue("RateLimits:AuthPerMinute", 20), Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     o.AddPolicy("upload", c => RateLimitPartition.GetFixedWindowLimiter(Partition(c),
         _ => new FixedWindowRateLimiterOptions { PermitLimit = cfg.GetValue("RateLimits:UploadsPerMinute", 30), Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
-    o.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(c => RateLimitPartition.GetTokenBucketLimiter(Partition(c),
-        _ => new TokenBucketRateLimiterOptions { TokenLimit = cfg.GetValue("RateLimits:ApiBurst", 120), TokensPerPeriod = cfg.GetValue("RateLimits:ApiPerMinute", 300), ReplenishmentPeriod = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+    // Reads of a signed-in user (GET/HEAD with a valid token) get their own, larger bucket: a busy page (dashboard, order hub, contract) opens with a burst
+    // of parallel reads that are cheap and idempotent. Writes, anonymous calls and everything else keep the stricter bucket; sign-in keeps its per-IP «auth» policy.
+    o.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(c =>
+    {
+        var read = (HttpMethods.IsGet(c.Request.Method) || HttpMethods.IsHead(c.Request.Method)) && c.User.FindFirstValue("sub") is not null;
+        return read
+            ? RateLimitPartition.GetTokenBucketLimiter("r:" + Partition(c), _ => new TokenBucketRateLimiterOptions
+                { TokenLimit = cfg.GetValue("RateLimits:ReadBurst", 240), TokensPerPeriod = cfg.GetValue("RateLimits:ReadPerMinute", 600), ReplenishmentPeriod = TimeSpan.FromMinutes(1), QueueLimit = 0 })
+            : RateLimitPartition.GetTokenBucketLimiter(Partition(c), _ => new TokenBucketRateLimiterOptions
+                { TokenLimit = cfg.GetValue("RateLimits:ApiBurst", 120), TokensPerPeriod = cfg.GetValue("RateLimits:ApiPerMinute", 300), ReplenishmentPeriod = TimeSpan.FromMinutes(1), QueueLimit = 0 });
+    });
 });
 
 // X-Forwarded-For is honoured ONLY from configured proxy networks. With an empty list ASP.NET would trust every client,

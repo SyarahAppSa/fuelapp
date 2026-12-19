@@ -69,17 +69,21 @@ const kf = page.locator('form[data-contract-form]').first();
 const cust1 = await optVal('form[data-contract-form] select[name=customerId]', 1);
 await kf.locator('select[name=customerId]').selectOption(cust1);
 await kf.locator('input[name=title]').fill('نقل ديزل للمشاريع 2027');
+// a contract already signed on paper, registered directly (status «ساري», needs Approve: Edit); the flow draft → signed is in finance-gaps-web.mjs
+await kf.locator('select[name=status]').selectOption('Active');
 await kf.getByRole('button', { name: 'إنشاء العقد' }).click();
-await page.locator('.ds-drawer').waitFor();
-check(await page.locator('.ds-drawer').getByText('نافذ اليوم').first().isVisible(), 'contract in force, drawer opened');
-await page.locator('.ds-drawer').getByRole('button', { name: 'سطر سعر جديد' }).click();
-const tf = page.locator('.ds-drawer form[data-tariff-form=Sell]');
+await page.waitForURL(u => /^\/contracts\/[0-9a-f-]{36}$/.test(u.pathname), { timeout: 15000 });
+await page.locator('[data-contract]').waitFor();
+check(await page.locator('.ds-ph').getByText('نافذ اليوم').first().isVisible(), 'contract in force, contract page opened');
+await page.getByRole('tab', { name: /التعرفة/ }).click();
+await page.getByRole('button', { name: 'سطر سعر جديد' }).click();
+const tf = page.locator('[data-contract-tariffs] form[data-tariff-form=Sell]');
 await tf.locator('input[name=rate]').fill('0.12');
 await tf.locator('input[name=product]').fill('ديزل');
 await tf.getByRole('button', { name: 'إضافة السطر' }).click();
-await page.locator('.ds-drawer tr', { hasText: '0.12' }).first().waitFor({ timeout: 15000 });
+await page.locator('[data-contract-tariffs] tr', { hasText: '0.12' }).first().waitFor({ timeout: 15000 });
 check(true, 'sell tariff line on contract');
-await page.keyboard.press('Escape');
+await go('/contracts');
 await page.getByRole('tab', { name: 'التعرفة' }).click();
 await page.getByRole('button', { name: /شراء من ناقل/ }).click();
 const bf = page.locator('form[data-tariff-form=Buy]');
@@ -101,6 +105,7 @@ await page.locator('tr', { hasText: '150' }).first().getByRole('button', { name:
 await page.locator('.ds-modal input[type=date]').fill('2027-12-31');
 await page.locator('.ds-modal').getByRole('button', { name: 'إنهاء السريان' }).click();
 await page.locator('.ds-modal').waitFor({ state: 'detached' });
+await page.locator('tr', { hasText: '2027-12-31' }).first().waitFor({ timeout: 10000 }).catch(() => {});   // the list refreshes after the dialog closes
 check((await page.locator('tr', { hasText: '150' }).first().textContent()).includes('2027-12-31'), 'tariff line end date set');
 
 // 3. quote

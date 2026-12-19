@@ -100,6 +100,7 @@ public class InvoiceService(FuelUpDb db, AuditWriter audit)
         var inv = new Invoice
         {
             No = await NextNoAsync(company, ct), OrderId = o.Id, CustomerId = o.CustomerId, CustomerName = o.CustomerName, Currency = company.Currency, VatRate = company.VatRate, CreatedBy = a.UserId,
+            ContractId = o.ContractId,
         };
         var n = 0;
         foreach (var t in trips)
@@ -137,7 +138,13 @@ public class InvoiceService(FuelUpDb db, AuditWriter audit)
         var inv = await db.Invoices.Include(x => x.Lines).FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw new NotFoundException("الفاتورة");
         if (inv.Status == InvoiceStatus.Issued) throw new DomainException($"الفاتورة {inv.No} صادرة ولا تُعدَّل.");
         inv.Status = InvoiceStatus.Issued; inv.IssuedAt = DateTimeOffset.UtcNow; inv.IssuedBy = a.UserId;
-        audit.Write(a, "invoice", inv.Id, "إصدار الفاتورة", $"{inv.No} · {inv.Total.ToString("#,0.00", CultureInfo.InvariantCulture)} {inv.Currency}");
+        // «تاريخ الاستحقاق»: issue day (KSA) + the payment days of the order's contract; no contract = due on issue
+        inv.ContractId ??= await db.Orders.Where(o => o.Id == inv.OrderId).Select(o => o.ContractId).FirstOrDefaultAsync(ct);
+        inv.PaymentDays = inv.ContractId is { } cid ? await db.Contracts.Where(c => c.Id == cid).Select(c => c.PaymentDays).FirstOrDefaultAsync(ct) : 0;
+        inv.IssueDate = Ksa.Day(inv.IssuedAt.Value);
+        inv.DueDate = Aging.Due(inv.IssueDate.Value, inv.PaymentDays);
+        audit.Write(a, "invoice", inv.Id, "إصدار الفاتورة", $"{inv.No} · {inv.Total.ToString("#,0.00", CultureInfo.InvariantCulture)} {inv.Currency} · يستحق {inv.DueDate:yyyy-MM-dd}"
+            + (inv.PaymentDays == 0 ? " (عند الإصدار)" : $" ({inv.PaymentDays} يومًا)"));
         audit.Write(a, "order", inv.OrderId, "إصدار الفاتورة", inv.No);
         await db.SaveChangesAsync(ct);
         if (tx != null) await tx.CommitAsync(ct);
@@ -148,6 +155,7 @@ public class InvoiceService(FuelUpDb db, AuditWriter audit)
     {
         i.Id, i.No, i.OrderId, orderNo, i.CustomerId, i.CustomerName, status = i.Status, statusLabel = i.Status == InvoiceStatus.Issued ? "صادرة" : "مسودة",
         i.Currency, i.VatRate, i.Subtotal, i.Vat, i.Total, i.CreatedAt, createdBy = names.GetValueOrDefault(i.CreatedBy), i.IssuedAt,
+        i.ContractId, i.IssueDate, i.PaymentDays, dueDate = InvoiceBook.DueOf(i),
         issuedBy = i.IssuedBy is { } u ? names.GetValueOrDefault(u) : null,
         lines = i.Lines.OrderBy(l => l.LineNo).Select(l => new { l.Id, l.LineNo, l.Kind, l.TripId, l.ChargeId, l.Description, l.Qty, l.UnitPrice, l.Amount }),
     };

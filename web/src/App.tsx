@@ -1,10 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Navigate, Route, Routes, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { Navigate, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import qrcode from 'qrcode-generator'
 import {
   Building, Camera, ChartColumn, CircleX, ClipboardList, Clock, Database, Eye, EyeOff, FileChartColumn, FileCheck, Gauge, IdCard, KeyRound, ListTodo, LoaderCircle,
-  Lock, LogIn, Package, FileText, FileSignature, Handshake, Wallet, Receipt, CircleDollarSign, ChartNoAxesCombined, PackageCheck, Scale, ShieldCheck, Siren, Truck, User, UserRoundCheck, Users as UsersIcon, Workflow, type LucideIcon,
+  Lock, LogIn, Package, FileText, ReceiptText, FileSignature, Handshake, Wallet, Receipt, CircleDollarSign, ChartNoAxesCombined, PackageCheck, Scale, ShieldCheck, Siren, Truck, User, UserRoundCheck, Users as UsersIcon, Workflow, type LucideIcon,
   ClipboardCheck, GitCompareArrows, HardHat,
 } from 'lucide-react'
 import { api, can, enrollMfa, login, verifyMfa, type LoginStep, type Me } from './api'
@@ -36,6 +36,9 @@ import Disruptions from './pages/Disruptions'
 import WorkBoard from './pages/WorkBoard'
 import Carriers from './pages/Carriers'
 import Contracts from './pages/Contracts'
+import ContractView from './pages/ContractView'
+import Invoices, { InvoiceView } from './pages/Invoices'
+import AgingPage from './pages/Aging'
 import Quotes, { QuoteNew, QuoteView } from './pages/Quotes'
 import Allowances from './pages/Allowances'
 import CarrierBills from './pages/CarrierBills'
@@ -44,7 +47,7 @@ import Profit from './pages/Profit'
 import Palette from './Palette'
 import Portal from './portal/Portal'
 import { isPortalRole } from './portal/common'
-import { CertificatesList, CertificateView, ChangeOrderForm, ChangeOrderView, ChangeOrdersList, ContractItems, ProjectContracts } from './pages/Projects'
+import { CertificatesList, CertificateView, ChangeOrderForm, ChangeOrderView, ChangeOrdersList } from './pages/Projects'
 
 export function useMe() {
   return useQuery({ queryKey: ['me'], queryFn: () => api<Me>('/api/me'), staleTime: 60_000, retry: false })
@@ -178,13 +181,15 @@ function Layout() {
     // «المشاريع»: progress certificates, change orders, contract items (contractor = Sales, reviewer = Approve)
     { to: '/projects/certificates', label: 'المستخلصات', icon: ClipboardCheck, group: 'المشاريع', show: can(me, 'Sales') || can(me, 'Approve') },
     { to: '/projects/change-orders', label: 'أوامر التغيير', icon: GitCompareArrows, group: 'المشاريع', show: can(me, 'Sales') || can(me, 'Approve') || can(me, 'Ops', 'Edit') },
-    { to: '/projects/contracts', label: 'بنود عقود المشاريع', icon: HardHat, group: 'المشاريع', show: can(me, 'Sales') || can(me, 'Approve') },
+    { to: '/contracts?type=project', label: 'عقود المشاريع وبنودها', icon: HardHat, group: 'المشاريع', show: can(me, 'Sales') },
     { to: '/assign', label: 'الإسناد', icon: UserRoundCheck, group: 'الأسطول والعهد', show: can(me, 'Assign') },
     // same rule as the server (DocumentService.CanSeeDates): office roles with «ملف المركبة» too, never the driver
     { to: '/documents', label: 'وثائق المركبات والسائقين', icon: IdCard, group: 'الأسطول والعهد', show: can(me, 'Documents') || can(me, 'Ops') || can(me, 'Master') || (can(me, 'VehicleFile') && me?.role !== 'Driver') },
     { to: '/meters', label: 'العدادات', icon: Gauge, group: 'الأسطول والعهد', show: can(me, 'Meters') },
     { to: '/custody', label: 'العُهد وقطع الغيار', icon: Package, group: 'الأسطول والعهد', show: can(me, 'Custody') },
     { to: '/my-custody', label: 'عهدتي', icon: PackageCheck, group: 'الأسطول والعهد', show: !!me?.driverId },
+    { to: '/invoices', label: 'الفواتير', icon: ReceiptText, group: 'المالية', show: can(me, 'Costs') },
+    { to: '/aging', label: 'أعمار الديون', icon: Scale, group: 'المالية', show: can(me, 'Costs') },
     { to: '/allowances', label: 'ردود السائقين', icon: Wallet, group: 'المالية', show: can(me, 'Costs') },
     { to: '/carrier-bills', label: 'فواتير الناقلين', icon: Receipt, group: 'المالية', show: can(me, 'Costs') },
     { to: '/costs', label: 'تكاليف التشغيل', icon: CircleDollarSign, group: 'المالية', show: can(me, 'Costs') },
@@ -240,13 +245,18 @@ function Layout() {
             <Route path="/projects/change-orders" element={<ChangeOrdersList />} />
             <Route path="/projects/change-orders/new" element={<ChangeOrderForm />} />
             <Route path="/projects/change-orders/:id" element={<ChangeOrderView />} />
-            <Route path="/projects/contracts" element={<ProjectContracts />} />
-            <Route path="/projects/contracts/:id/items" element={<ContractItems />} />
+            {/* one contract page for sales and project contracts: the old project URLs redirect to it */}
+            <Route path="/projects/contracts" element={<Navigate to="/contracts?type=project" replace />} />
+            <Route path="/projects/contracts/:id/items" element={<ToContractItems />} />
             <Route path="/quotes" element={<Quotes />} />
             <Route path="/quotes/new" element={<QuoteNew />} />
             <Route path="/quotes/:id" element={<QuoteView />} />
             <Route path="/quotes/:id/edit" element={<QuoteNew />} />
             <Route path="/contracts" element={<Contracts />} />
+            <Route path="/contracts/:id" element={<ContractView />} />
+            <Route path="/invoices" element={<Invoices />} />
+            <Route path="/invoices/:id" element={<InvoiceView />} />
+            <Route path="/aging" element={<AgingPage />} />
             <Route path="/carriers" element={<Carriers />} />
             <Route path="/allowances" element={<Allowances />} />
             <Route path="/carrier-bills" element={<CarrierBills />} />
@@ -273,4 +283,10 @@ export default function App() {
       <Route path="/*" element={<Layout />} />
     </Routes>
   )
+}
+
+/** Old project-contract URL → the items tab of the one contract page. */
+function ToContractItems() {
+  const { id = '' } = useParams()
+  return <Navigate to={`/contracts/${id}?tab=items`} replace />
 }

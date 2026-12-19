@@ -51,6 +51,8 @@ services:
       RateLimits__AuthPerMinute: ${AUTH_PER_MINUTE:-20}
       RateLimits__ApiPerMinute: ${API_PER_MINUTE:-300}
       RateLimits__ApiBurst: ${API_BURST:-120}
+      RateLimits__ReadPerMinute: ${READ_PER_MINUTE:-600}
+      RateLimits__ReadBurst: ${READ_BURST:-240}
     volumes:
       - files:/data/files
       - keys:/data/keys

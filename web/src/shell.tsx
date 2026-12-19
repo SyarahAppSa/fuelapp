@@ -13,7 +13,7 @@ export const NAV_GROUPS = ['يومي', 'التقارير', 'التشغيل', 'ا
  *  current page's group opens by itself) — the menu stays a short list of sections, like the CRM. */
 const GROUP_ICON: Partial<Record<string, LucideIcon>> = { 'المبيعات والعقود': Handshake, 'المشاريع': HardHat, 'المالية': Landmark, 'التشغيل': Truck, 'التوثيق والمطابقة': FileCheck, 'الأسطول والعهد': Package, 'الإدارة': Settings }
 /** links whose sub-pages keep them active (/orders/123 keeps «طلبات العملاء» lit) */
-const PREFIX = ['/projects/certificates', '/projects/change-orders', '/projects/contracts', '/custody', '/orders', '/documents', '/fill-reports', '/loading-docs', '/sites', '/quotes']
+const PREFIX = ['/projects/certificates', '/projects/change-orders', '/projects/contracts', '/custody', '/orders', '/documents', '/fill-reports', '/loading-docs', '/sites', '/quotes', '/contracts', '/invoices']
 
 const ROLE_LABEL: Record<string, string> = { Admin: 'مدير النظام', OpsSupervisor: 'مشرف تشغيل', Driver: 'سائق', Storekeeper: 'أمين مستودع', Viewer: 'اطلاع', Carrier: 'ناقل (بوابة)', Contractor: 'مقاول (بوابة)' }
 export const roleLabel = (r?: string) => (r ? ROLE_LABEL[r] ?? r : '')
@@ -35,8 +35,13 @@ function InboxBadge() {
 export function Sidebar({ links, open, onNavigate, rail, setRail }: { links: NavItem[]; open: boolean; onNavigate: () => void; rail: boolean; setRail: (v: boolean) => void }) {
   const groups = NAV_GROUPS.map(g => ({ g, items: links.filter(l => l.group === g) })).filter(x => x.items.length > 0)
   const navRef = useRef<HTMLElement>(null)
-  const { pathname } = useLocation()
-  const isActive = (l: NavItem) => (PREFIX.includes(l.to) ? pathname === l.to || pathname.startsWith(l.to + '/') : pathname === l.to)
+  const { pathname, search } = useLocation()
+  // an entry with a query (e.g. /contracts?type=project) is active only with that query; its plain page then is not
+  const withQuery = links.filter(l => l.to.includes('?'))
+  const queryHit = (l: NavItem) => { const [p, qs] = l.to.split('?'); return pathname === p && new URLSearchParams(search).toString() === new URLSearchParams(qs).toString() }
+  const isActive = (l: NavItem) => l.to.includes('?') ? queryHit(l)
+    : withQuery.some(queryHit) && withQuery.some(w => w.to.split('?')[0] === l.to) ? false
+    : (PREFIX.includes(l.to) ? pathname === l.to || pathname.startsWith(l.to + '/') : pathname === l.to)
   const activeGroup = groups.find(x => x.items.some(isActive))?.g ?? null
   const [openGroup, setOpenGroup] = useState<string | null>(activeGroup)
   useEffect(() => { if (activeGroup) setOpenGroup(activeGroup) }, [activeGroup])
@@ -63,7 +68,7 @@ export function Sidebar({ links, open, onNavigate, rail, setRail }: { links: Nav
         {groups.map(({ g, items }) => {
           const id = `nav-g-${NAV_GROUPS.indexOf(g as typeof NAV_GROUPS[number])}`
           const link = (l: NavItem) => (
-            <NavLink key={l.to} to={l.to} end={!PREFIX.includes(l.to)} title={rail ? l.label : undefined}>
+            <NavLink key={l.to} to={l.to} end={!PREFIX.includes(l.to)} title={rail ? l.label : undefined} className={() => isActive(l) ? 'active' : ''} aria-current={isActive(l) ? 'page' : undefined}>
               <l.icon size={17} aria-hidden /><span className="nav-l">{l.label}</span>
               {l.badge === 'disruptions' && <DisruptionBadge />}{l.badge === 'inbox' && <InboxBadge />}
             </NavLink>)

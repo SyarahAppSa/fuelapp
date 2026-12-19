@@ -278,11 +278,22 @@ public class InvoicesController(FuelUpDb db, ActorAccessor actor, InvoiceService
     }
 
     [HttpGet("{id:guid}")]
-    public async Task<IActionResult> Get(Guid id)
+    public async Task<IActionResult> Get(Guid id, [FromQuery] bool detail = false)
     {
         var a = await actor.GetAsync(); a.Require(Section.Costs, PermissionLevel.View);
         var inv = await db.Invoices.Include(i => i.Lines).FirstOrDefaultAsync(i => i.Id == id) ?? throw new NotFoundException("الفاتورة");
-        return Ok((await Views([inv]))[0]);
+        if (!detail) return Ok((await Views([inv]))[0]);
+        // «تفاصيل الفاتورة»: the invoice with its collections, due date and outstanding — one call for the invoice page
+        var row = (await InvoiceBook.RowsAsync(db, db.Invoices.Include(i => i.Lines).Where(i => i.Id == id)))[0];
+        var pays = await db.Payments.Where(p => p.Kind == "invoice" && p.DocId == id).OrderBy(p => p.Date).ThenBy(p => p.CreatedAt).ToListAsync();
+        var names = await db.Users.Where(u => pays.Select(p => p.CreatedBy).Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.DisplayName);
+        var company = await CompanySettings.GetAsync(db);
+        return Ok(new
+        {
+            invoice = (await Views([inv]))[0], money = InvoiceBook.View(row),
+            collections = pays.Select(p => new { p.Id, p.Amount, p.Date, p.Method, p.Ref, p.Note, p.CreatedAt, by = names.GetValueOrDefault(p.CreatedBy) }),
+            company = new { company.Name, company.Currency, company.VatRate },
+        });
     }
 
     [HttpPost("{id:guid}/issue")]

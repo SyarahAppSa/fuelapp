@@ -19,7 +19,9 @@ import { ToastProvider, applyTheme, readTheme } from './ds'
 
 applyTheme(readTheme())
 
-const qc = new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: true } } })
+// staleTime: a list read a few seconds ago is not re-read when another page or widget mounts it (fewer requests against the
+// per-account rate limit); every change invalidates the queries, so edits still show at once.
+const qc = new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: true, staleTime: 5_000 } } })
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

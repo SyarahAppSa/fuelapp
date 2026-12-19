@@ -36,7 +36,8 @@ const contractorApi = (await login(contractorUser, pass, 'web')).token; await lo
 const drv = (await login(driverUser, pass, 'mobile')).token;
 const siteA = (await P(admin, '/api/master/customers', { name: `مشروع الدمام ${tag}`, project: 'محطة الدمام', site: 'الموقع أ — البوابة 1' })).j;
 const siteB = (await P(admin, '/api/master/customers', { name: `مشروع الدمام ${tag}`, project: 'محطة الدمام', site: 'الموقع ب — الساحة الجنوبية' })).j;
-const contract = (await P(contractorApi, '/api/contracts', { customerId: siteA.id, title: `نقل ديزل محطة الدمام ${tag}`, from: monthStart, paymentDays: 30, status: 'Active' })).j;
+// registered directly as signed (status Active skips the approval flow, so it needs Approve: Edit, i.e. the admin)
+const contract = (await P(admin, '/api/contracts', { customerId: siteA.id, title: `نقل ديزل محطة الدمام ${tag}`, from: monthStart, paymentDays: 30, status: 'Active' })).j;
 await P(contractorApi, `/api/contracts/${contract.id}/items`, { code: '1.1', description: 'نقل ديزل بالصهريج إلى الموقع أ', unit: 'Trip', unitPrice: 1500, qty: 20, siteId: siteA.id, product: 'ديزل' });
 await P(contractorApi, '/api/tariffs', { side: 'Sell', contractId: contract.id, customerId: siteA.id, product: 'ديزل', basis: 'PerTrip', rate: 1500, from: monthStart });
 const station = (await G(admin, '/api/master/stations')).j.find(s => s.type === 'Aramco');
@@ -79,6 +80,8 @@ const C = await session(contractorUser), R = await session(consultantUser);
 const navText = await C.locator('nav').innerText();
 ok(/المشاريع/.test(navText), 'the contractor sees the «المشاريع» section in the sidebar');
 await C.goto(B + '/projects/contracts'); await C.locator(`text=${contract.no}`).first().click();
+// /projects/contracts opens the one contract page (/contracts?type=project → /contracts/:id); the items are its «البنود» tab
+await C.getByRole('tab', { name: /البنود/ }).click();
 await C.waitForSelector('tr[data-code="1.1"]');
 ok(/20/.test(await C.locator('tr[data-code="1.1"]').innerText()), 'contract items page lists item 1.1 (20 trips)');
 await shot(C, 'pc-01-contract-items.png');

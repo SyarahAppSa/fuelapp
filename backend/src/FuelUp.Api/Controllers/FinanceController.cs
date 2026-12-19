@@ -318,7 +318,15 @@ public class InvoiceCollectionsController(FuelUpDb db, ActorAccessor actor, Paym
         if (inv.Status != InvoiceStatus.Issued) throw new DomainException("أصدر الفاتورة قبل تسجيل التحصيل.");
         var paid = await db.Payments.Where(p => p.Kind == "invoice" && p.DocId == id).SumAsync(p => (decimal?)p.Amount) ?? 0;
         var total = await pay.PayAsync(a, "invoice", inv.Id, inv.No, inv.Total, paid, i, "invoice");
-        await db.SaveChangesAsync();
+        try { await db.SaveChangesAsync(); }
+        catch (DbUpdateException e) when (i.ClientId is { } cid && e.InnerException is Npgsql.PostgresException { SqlState: "23505" })
+        {
+            // the same payment sent twice at once (double click, retry): the other request recorded it; answer as a retry would
+            db.ChangeTracker.Clear();
+            var same = await db.Payments.AsNoTracking().FirstOrDefaultAsync(x => x.ClientId == cid);
+            if (same is null || same.DocId != inv.Id) throw;
+            total = await db.Payments.Where(p => p.Kind == "invoice" && p.DocId == id).SumAsync(p => (decimal?)p.Amount) ?? 0;
+        }
         return Ok(new { inv.Id, inv.No, inv.Total, collected = total, remaining = inv.Total - total });
     }
 
