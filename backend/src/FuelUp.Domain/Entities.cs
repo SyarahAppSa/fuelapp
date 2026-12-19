@@ -741,6 +741,8 @@ public class CustomerOrder : Entity
     /// <summary>Carrier chosen on the quote (dispatch suggests its trucks) and its buy price per the basis.</summary>
     public Guid? CarrierId { get; set; }
     public decimal? CarrierRate { get; set; }
+    /// <summary>«بند عقد المشروع» the order's trips execute (progress certificates); null = matched by site / product.</summary>
+    public Guid? ContractItemId { get; set; }
 }
 
 /// <summary>Per-company, per-month counter for customer order numbers SO-yyMM-0001.</summary>

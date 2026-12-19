@@ -5,6 +5,7 @@ import qrcode from 'qrcode-generator'
 import {
   Building, Camera, ChartColumn, CircleX, ClipboardList, Clock, Database, Eye, EyeOff, FileChartColumn, FileCheck, Gauge, IdCard, KeyRound, ListTodo, LoaderCircle,
   Lock, LogIn, Package, PackageCheck, Scale, ShieldCheck, Siren, Truck, User, UserRoundCheck, Users as UsersIcon, Workflow, type LucideIcon,
+  ClipboardCheck, GitCompareArrows, HardHat,
 } from 'lucide-react'
 import { api, can, enrollMfa, login, verifyMfa, type LoginStep, type Me } from './api'
 import { Sidebar, Topbar, type NavItem } from './shell'
@@ -34,6 +35,7 @@ import SiteOps, { SitesList } from './pages/Sites'
 import Disruptions from './pages/Disruptions'
 import WorkBoard from './pages/WorkBoard'
 import Palette from './Palette'
+import { CertificatesList, CertificateView, ChangeOrderForm, ChangeOrderView, ChangeOrdersList, ContractItems, ProjectContracts } from './pages/Projects'
 
 export function useMe() {
   return useQuery({ queryKey: ['me'], queryFn: () => api<Me>('/api/me'), staleTime: 60_000, retry: false })
@@ -159,6 +161,10 @@ function Layout() {
     { to: '/fill-reports', label: 'تقارير التعبئة', icon: FileCheck, group: 'التوثيق والمطابقة', show: can(me, 'FillReports') },
     { to: '/loading-docs', label: 'توثيق التعبئة', icon: Camera, group: 'التوثيق والمطابقة', show: can(me, 'FillReports') },
     { to: '/fill-report', label: 'تقرير الكميات والعمليات', icon: FileChartColumn, group: 'التوثيق والمطابقة', show: can(me, 'Moves') },
+    // «المشاريع»: progress certificates, change orders, contract items (contractor = Sales, reviewer = Approve)
+    { to: '/projects/certificates', label: 'المستخلصات', icon: ClipboardCheck, group: 'المشاريع', show: can(me, 'Sales') || can(me, 'Approve') },
+    { to: '/projects/change-orders', label: 'أوامر التغيير', icon: GitCompareArrows, group: 'المشاريع', show: can(me, 'Sales') || can(me, 'Approve') || can(me, 'Ops', 'Edit') },
+    { to: '/projects/contracts', label: 'بنود عقود المشاريع', icon: HardHat, group: 'المشاريع', show: can(me, 'Sales') || can(me, 'Approve') },
     { to: '/assign', label: 'الإسناد', icon: UserRoundCheck, group: 'الأسطول والعهد', show: can(me, 'Assign') },
     // same rule as the server (DocumentService.CanSeeDates): office roles with «ملف المركبة» too, never the driver
     { to: '/documents', label: 'وثائق المركبات والسائقين', icon: IdCard, group: 'الأسطول والعهد', show: can(me, 'Documents') || can(me, 'Ops') || can(me, 'Master') || (can(me, 'VehicleFile') && me?.role !== 'Driver') },
@@ -211,6 +217,13 @@ function Layout() {
             <Route path="/custody/truck/:id" element={<TruckFile />} />
             <Route path="/custody/labels" element={<PartLabels />} />
             <Route path="/my-custody" element={<MyCustody />} />
+            <Route path="/projects/certificates" element={<CertificatesList />} />
+            <Route path="/projects/certificates/:id" element={<CertificateView />} />
+            <Route path="/projects/change-orders" element={<ChangeOrdersList />} />
+            <Route path="/projects/change-orders/new" element={<ChangeOrderForm />} />
+            <Route path="/projects/change-orders/:id" element={<ChangeOrderView />} />
+            <Route path="/projects/contracts" element={<ProjectContracts />} />
+            <Route path="/projects/contracts/:id/items" element={<ContractItems />} />
           </Routes>
         </main>
       </div>
