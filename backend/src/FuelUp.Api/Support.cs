@@ -19,6 +19,13 @@ namespace FuelUp.Api;
 public class ActorAccessor(IHttpContextAccessor http, FuelUpDb db, TenantContext tenant)
 {
     private Actor? _actor;
+
+    /// <summary>
+    /// A server-side scenario (Seed__LogisticsScenario) running the same controller code a signed-in user runs: the acting user is fixed by the
+    /// caller, there is no request and no token. Never reachable from HTTP (internal, used only by the start-up seeding).
+    /// </summary>
+    internal static ActorAccessor Fixed(Actor a, FuelUpDb db, TenantContext tenant) => new(new HttpContextAccessor(), db, tenant) { _actor = a };
+
     public async Task<Actor> GetAsync()
     {
         if (_actor != null) return _actor;

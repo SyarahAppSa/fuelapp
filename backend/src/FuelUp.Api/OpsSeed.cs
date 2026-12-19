@@ -295,14 +295,14 @@ public static class OpsScenario
         return true;
     }
 
-    private static async Task<string> FreePlate(FuelUpDb db, string plate)
+    internal static async Task<string> FreePlate(FuelUpDb db, string plate)
     {
         var p = plate; var n = 1;
         while (await db.Vehicles.AnyAsync(v => v.Plate == p)) p = $"{plate}-{++n}";
         return p;
     }
 
-    private static async Task<string> FreeSerial(FuelUpDb db, string serial)
+    internal static async Task<string> FreeSerial(FuelUpDb db, string serial)
     {
         var s = serial; var n = 1;
         while (await db.Meters.AnyAsync(m => m.Serial == s)) s = $"{serial}-{++n}";
@@ -310,7 +310,7 @@ public static class OpsScenario
     }
 
     /// <summary>A photo of a paper voucher (loading document or receipt) showing its quantity, as evidence attached like the driver app does.</summary>
-    private static async Task Paper(FuelUpDb db, FileStore store, string ownerType, Guid ownerId, string kind, string label, decimal qty, DateTimeOffset at, Guid by, double? lat, double? lng)
+    internal static async Task Paper(FuelUpDb db, FileStore store, string ownerType, Guid ownerId, string kind, string label, decimal qty, DateTimeOffset at, Guid by, double? lat, double? lng)
     {
         var bytes = MeterPicture.Png(qty, paper: true);
         var (path, sha) = await store.SaveAsync(bytes, ".png", CancellationToken.None);
