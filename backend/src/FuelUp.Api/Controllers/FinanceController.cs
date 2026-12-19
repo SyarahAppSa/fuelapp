@@ -138,7 +138,7 @@ public class AllowancesController(FuelUpDb db, ActorAccessor actor, AuditWriter 
     [HttpPost("{id:guid}/pay")]
     public async Task<IActionResult> Pay(Guid id, PayInput i)
     {
-        var a = await actor.GetAsync();
+        var a = await actor.GetAsync(); a.Require(Section.Costs, PermissionLevel.Edit);   // before the lookup: no existence or state hints without the right
         var x = await db.DriverAllowances.FirstOrDefaultAsync(r => r.Id == id) ?? throw new NotFoundException("رد السائق");
         if (x.Status != ApprovalState.Approved) throw new DomainException("اعتمد الرد قبل سداده.");
         x.Paid = await pay.PayAsync(a, "allowance", x.Id, x.TripNo, x.Amount, x.Paid, i, "trip");
@@ -245,7 +245,7 @@ public class CarrierBillsController(FuelUpDb db, ActorAccessor actor, AuditWrite
     [HttpPost("{id:guid}/pay")]
     public async Task<IActionResult> Pay(Guid id, PayInput i)
     {
-        var a = await actor.GetAsync();
+        var a = await actor.GetAsync(); a.Require(Section.Costs, PermissionLevel.Edit);   // before the lookup: no existence or state hints without the right
         var b = await db.CarrierBills.Include(x => x.Lines).FirstOrDefaultAsync(x => x.Id == id) ?? throw new NotFoundException("فاتورة الناقل");
         if (b.Status != BillStatus.Approved) throw new DomainException("اعتمد الفاتورة قبل سدادها.");
         b.Paid = await pay.PayAsync(a, "bill", b.Id, b.No, b.Total, b.Paid, i, "carrierBill");
@@ -313,7 +313,7 @@ public class InvoiceCollectionsController(FuelUpDb db, ActorAccessor actor, Paym
     [HttpPost("{id:guid}/collect")]
     public async Task<IActionResult> Collect(Guid id, PayInput i)
     {
-        var a = await actor.GetAsync();
+        var a = await actor.GetAsync(); a.Require(Section.Costs, PermissionLevel.Edit);   // before the lookup: no existence or state hints without the right
         var inv = await db.Invoices.FirstOrDefaultAsync(x => x.Id == id) ?? throw new NotFoundException("الفاتورة");
         if (inv.Status != InvoiceStatus.Issued) throw new DomainException("أصدر الفاتورة قبل تسجيل التحصيل.");
         var paid = await db.Payments.Where(p => p.Kind == "invoice" && p.DocId == id).SumAsync(p => (decimal?)p.Amount) ?? 0;
