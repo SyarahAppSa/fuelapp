@@ -5,8 +5,8 @@ import { api, blobUrl } from './api'
 import { DEF } from './glossary'
 
 export interface Station { id: string; name: string; type: 'Station' | 'MaysanYard' | 'Aramco'; city?: string }
-export interface Vehicle { id: string; plate: string; internalNo?: string; make?: string; model?: string; year?: number; capacity: number; meterId?: string; status?: 'Active' | 'Suspended' | 'OutOfService'; statusReason?: string }
-export interface Driver { id: string; name: string; empNo?: string; phone?: string; type: 'Aramco' | 'SmallTruck' }
+export interface Vehicle { id: string; plate: string; internalNo?: string; make?: string; model?: string; year?: number; capacity: number; meterId?: string; status?: 'Active' | 'Suspended' | 'OutOfService'; statusReason?: string; carrierId?: string | null; kind?: string | null; trailerPlate?: string | null }
+export interface Driver { id: string; name: string; empNo?: string; phone?: string; type: 'Aramco' | 'SmallTruck'; carrierId?: string | null }
 export interface Customer { id: string; name: string; project?: string; site: string; recipient?: string }
 export interface Meter { id: string; serial: string; kind?: string; vehicleId?: string }
 

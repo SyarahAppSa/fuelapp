@@ -3,17 +3,17 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Bell as BellIcon, ChevronDown, LogOut, Menu, Moon, PanelRightClose, PanelRightOpen, Search, ShieldCheck, Sun, Monitor, Truck, FileCheck, Package, Settings, HardHat, type LucideIcon } from 'lucide-react'
+import { Bell as BellIcon, ChevronDown, LogOut, Menu, Moon, PanelRightClose, PanelRightOpen, Search, ShieldCheck, Sun, Monitor, Truck, FileCheck, Package, Settings, HardHat, Handshake, Landmark, type LucideIcon } from 'lucide-react'
 import { api, ksa, logout, post, type Me } from './api'
 import { Avatar, useTheme, type ThemeChoice } from './ds'
 
 export interface NavItem { to: string; label: string; icon: LucideIcon; group: string; show: boolean; badge?: 'disruptions' | 'inbox' }
-export const NAV_GROUPS = ['يومي', 'التقارير', 'التشغيل', 'المشاريع', 'التوثيق والمطابقة', 'الأسطول والعهد', 'الموارد', 'الإدارة'] as const
+export const NAV_GROUPS = ['يومي', 'التقارير', 'التشغيل', 'المبيعات والعقود', 'المشاريع', 'التوثيق والمطابقة', 'الأسطول والعهد', 'المالية', 'الموارد', 'الإدارة'] as const
 /** A group with one visible link shows that link at the top level; larger groups fold under a header (one open at a time, the
  *  current page's group opens by itself) — the menu stays a short list of sections, like the CRM. */
-const GROUP_ICON: Partial<Record<string, LucideIcon>> = { 'التشغيل': Truck, 'المشاريع': HardHat, 'التوثيق والمطابقة': FileCheck, 'الأسطول والعهد': Package, 'الإدارة': Settings }
+const GROUP_ICON: Partial<Record<string, LucideIcon>> = { 'المبيعات والعقود': Handshake, 'المشاريع': HardHat, 'المالية': Landmark, 'التشغيل': Truck, 'التوثيق والمطابقة': FileCheck, 'الأسطول والعهد': Package, 'الإدارة': Settings }
 /** links whose sub-pages keep them active (/orders/123 keeps «طلبات العملاء» lit) */
-const PREFIX = ['/projects/certificates', '/projects/change-orders', '/projects/contracts', '/custody', '/orders', '/documents', '/fill-reports', '/loading-docs', '/sites']
+const PREFIX = ['/projects/certificates', '/projects/change-orders', '/projects/contracts', '/custody', '/orders', '/documents', '/fill-reports', '/loading-docs', '/sites', '/quotes']
 
 const ROLE_LABEL: Record<string, string> = { Admin: 'مدير النظام', OpsSupervisor: 'مشرف تشغيل', Driver: 'سائق', Storekeeper: 'أمين مستودع', Viewer: 'اطلاع', Carrier: 'ناقل (بوابة)', Contractor: 'مقاول (بوابة)' }
 export const roleLabel = (r?: string) => (r ? ROLE_LABEL[r] ?? r : '')

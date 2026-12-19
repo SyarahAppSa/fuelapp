@@ -9,6 +9,7 @@ import CompanySettingsForm from './CompanySettings'
 import { driverTypes, formData, stationTypes, useAction, useCustomers, useDrivers, useMeters, useStations, useVehicles, type Customer, type Driver, type Meter, type Station, type Vehicle } from '../ui'
 import { Badge, Button, CellText, DataTable, Drawer, Field, ListCard, PageHeader, SearchInput, SideCard, SplitLayout, Tabs, Toolbar, type Column } from '../ds'
 import { matches } from './adminKit'
+import { useCarriers } from '../sales'
 import type { LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 
@@ -32,6 +33,10 @@ export default function MasterData() {
   const edit = can(me, 'Master', 'Edit')
   const act = useAction()
   const stations = useStations(), vehicles = useVehicles(), drivers = useDrivers(), customers = useCustomers(), meters = useMeters()
+  const carriers = useCarriers(can(me, 'Sales') || can(me, 'Ops'))
+  const carrierName = (id?: string | null) => id ? carriers.data?.find(c => c.id === id)?.name ?? 'ناقل' : null
+  const carrierSelect = (carriers.data?.length ?? 0) > 0 && <Field label="الناقل" hint="فارغ = أسطول الشركة؛ رحلات الناقل تُحسب تكلفتها من تعرفته أو فاتورته.">
+    <select name="carrierId" defaultValue=""><option value="">أسطول الشركة</option>{carriers.data?.filter(c => c.isActive).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
 
   function add(e: FormEvent<HTMLFormElement>, path: string, numeric: string[] = []) {
     e.preventDefault()
@@ -56,7 +61,8 @@ export default function MasterData() {
   const vehicleCols: Column<Vehicle>[] = [
     { key: 'p', header: 'اللوحة', sm: 'lead', render: v => <CellText main={v.plate} sub={v.internalNo} mainNum subNum strong /> },
     { key: 'm', header: 'المركبة', render: v => <CellText main={[v.make, v.model].filter(Boolean).join(' ') || '—'} sub={v.year ? String(v.year) : undefined} subNum /> },
-    { key: 'c', header: 'السعة (لتر)', num: true, render: v => fmt(v.capacity) },
+    { key: 'c', header: 'السعة (لتر)', num: true, render: v => <CellText main={fmt(v.capacity)} sub={v.kind ?? undefined} mainNum /> },
+    { key: 'ow', header: 'التبعية', render: v => v.carrierId ? <Badge tone="info">{carrierName(v.carrierId)}</Badge> : <span className="sub">أسطول الشركة</span> },
     { key: 'mt', header: 'العداد', render: v => { const m = meters.data?.find(x => x.id === v.meterId); return m ? <span className="num">{m.serial}</span> : <span className="sub">بدون عداد</span> } },
     { key: 'f', header: <span className="sr">ملف الشاحنة</span>, smLabel: 'ملف الشاحنة', sm: 'hide', render: v => <Button size="sm" variant="quiet" icon={Truck} to={`/custody/truck/${v.id}`}>ملف الشاحنة</Button> },
   ]
@@ -64,7 +70,7 @@ export default function MasterData() {
     { key: 'n', header: 'الاسم', sm: 'lead', render: d => <b>{d.name}</b> },
     { key: 'e', header: 'الرقم الوظيفي', render: d => <span className="num">{d.empNo ?? '—'}</span> },
     { key: 'p', header: 'الجوال', render: d => <span className="num">{d.phone ?? '—'}</span> },
-    { key: 't', header: 'النوع', render: d => <Badge tone={d.type === 'Aramco' ? 'info' : 'neutral'}>{driverTypes[d.type]}</Badge> },
+    { key: 't', header: 'النوع', render: d => <span className="row" style={{ gap: 4, flexWrap: 'wrap' }}><Badge tone={d.type === 'Aramco' ? 'info' : 'neutral'}>{driverTypes[d.type]}</Badge>{d.carrierId && <Badge tone="info">{carrierName(d.carrierId)}</Badge>}</span> },
     { key: 'd', header: <span className="sr">الوثائق</span>, smLabel: 'الوثائق', render: d => <Button size="sm" variant="ghost" icon={IdCard} onClick={() => setDocsOf(d.id)}>الوثائق</Button> },
   ]
   const customerCols: Column<Customer>[] = [
@@ -104,6 +110,8 @@ export default function MasterData() {
               <Field label="اللوحة *"><input name="plate" required maxLength={20} /></Field>
               <Field label="السعة (لتر) *"><input name="capacity" type="number" min={0} max={100000} required /></Field>
             </div>
+            <Field label="نوع المركبة" hint="يُطابَق مع التعرفة (مثال: صهريج 32 ألف)."><input name="kind" maxLength={40} list="md-kinds" /><datalist id="md-kinds"><option value="صهريج 20 ألف" /><option value="صهريج 32 ألف" /><option value="شاحنة صغيرة" /></datalist></Field>
+            {carrierSelect}
             <Field label="عداد التعبئة" hint="العداد المركّب على الصهريج (من تبويب «العدادات»)."><select name="meterId"><option value="">— بدون —</option>{meters.data?.map(m => <option key={m.id} value={m.id}>{m.serial}</option>)}</select></Field>
             <h4 className="adm-fs">تفاصيل اختيارية</h4>
             <div className="adm-grid two">
@@ -121,7 +129,8 @@ export default function MasterData() {
             <Field label="النوع *" hint="سائقو أرامكو يحتاجون وثائق إضافية."><select name="type" required>{Object.entries(driverTypes).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
             <Field label="الرقم الوظيفي"><input name="empNo" maxLength={30} /></Field>
             <Field label="الجوال"><input name="phone" inputMode="tel" pattern="\+?[0-9 ]{7,20}" maxLength={20} dir="ltr" /></Field>
-            <Field label="رقم الهوية / الإقامة"><input name="nationalId" inputMode="numeric" pattern="[12][0-9]{9}" maxLength={10} dir="ltr" /></Field></>)} />}
+            <Field label="رقم الهوية / الإقامة"><input name="nationalId" inputMode="numeric" pattern="[12][0-9]{9}" maxLength={10} dir="ltr" /></Field>
+            {carrierSelect}</>)} />}
 
         {tab === 'customers' && <Split title="العملاء والوجهات" icon={MapPin} unit="وجهة" q={q} setQ={setQ} count={customers.data?.length} shown={f(customers.data, c => [c.name, c.project, c.site])?.length}
           table={<DataTable columns={customerCols} rows={f(customers.data, c => [c.name, c.project, c.site])} rowKey={c => c.id} loading={customers.isLoading} error={customers.error} empty="لا يوجد عملاء." />}

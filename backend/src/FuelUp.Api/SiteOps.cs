@@ -531,7 +531,7 @@ public class SiteOverviewBuilder(FuelUpDb db, DisruptionService disruptions, Tan
                 movements = rows.Take(30).Select(m => new
                 {
                     m.Id, m.Seq, kind = m.Kind, kindLabel = TankMath.Label(m.Kind), m.Qty, m.BalanceAfter, m.BookBefore, m.Actual, m.At, atText = clock.When(m.At), m.Ref, m.Note,
-                    m.TripId, tripNo = m.TripId is { } x ? nos.GetValueOrDefault(x) : null, m.OrderId, countLink = Link(m),
+                    m.TripId, tripNo = m.TripId is { } x ? nos.GetValueOrDefault(x) : null, m.OrderId, countLink = Link(m), m.Equipment, m.EquipmentMeter, m.ReceivedBy,
                 }),
             });
         }

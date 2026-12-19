@@ -35,7 +35,7 @@ public class MasterDataController(FuelUpDb db, ActorAccessor actor, AuditWriter 
     {
         var a = await Need(PermissionLevel.View);
         var full = a.Can(Section.Master, PermissionLevel.Edit) || a.Can(Section.Users, PermissionLevel.Edit);   // national ID is personal data: not for view-only accounts
-        return Ok(await db.Drivers.OrderBy(x => x.Name).Select(x => new { x.Id, x.Name, x.EmpNo, x.Phone, x.Type, NationalId = full ? x.NationalId : null }).ToListAsync());
+        return Ok(await db.Drivers.OrderBy(x => x.Name).Select(x => new { x.Id, x.Name, x.EmpNo, x.Phone, x.Type, NationalId = full ? x.NationalId : null, x.CarrierId }).ToListAsync());
     }
     [HttpGet("customers")] public async Task<IActionResult> Customers() { await Need(PermissionLevel.View); return Ok(await db.Customers.OrderBy(x => x.Name).ToListAsync()); }
     [HttpGet("meters")] public async Task<IActionResult> Meters() { await Need(PermissionLevel.View); return Ok(await db.Meters.OrderBy(x => x.Serial).ToListAsync()); }
