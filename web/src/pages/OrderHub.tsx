@@ -77,7 +77,7 @@ export default function OrderHub() {
   const moneyFacts = h.money ? [
     { k: 'الأجرة / سعر الوقود', v: <span className="num">{sar(h.money.transportRatePerLiter)}{o.type === 'TransportAndSupply' ? ` / ${sar(h.money.fuelPricePerLiter)}` : ''}</span>, title: 'ريال/لتر' },
     { k: 'قيمة الطلب', v: <span className="num">{sar(h.money.orderValue)} ريال</span> },
-    { k: 'الإيراد التقديري (المسلّم)', v: <><span className="num">{sar(h.money.revenueEstimate)} ريال</span><span className="sub num">{sar(h.money.ratePerLiter)} للتر</span></> },
+    { k: 'الإيراد التقديري (المسلّم)', v: <><span className="num">{sar(h.money.revenueEstimate)} ريال</span><span className="sub num">{h.money.ratePerLiter != null ? `${sar(h.money.ratePerLiter)} للتر` : `${sar(h.money.ratePerTrip ?? 0)} للرحلة`}</span></> },
   ] : []
   const toggle = (m: typeof mode) => setMode(mode === m ? '' : m)
   const pr = h.pricing

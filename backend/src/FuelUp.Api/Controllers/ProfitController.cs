@@ -161,10 +161,12 @@ public class ProfitReportsController(FuelUpDb db, ActorAccessor actor, ProfitSer
         var f = new ProfitFilter(from, to, vehicleId, null, null, null);
         var (rows, unattached) = await svc.BuildAsync(f);
         var plates = await db.Vehicles.ToDictionaryAsync(v => v.Id, v => new { v.Plate, v.CarrierId });
-        var vids = rows.Where(r => r.VehicleId != null).Select(r => r.VehicleId!.Value).Concat(unattached.Select(u => u.VehicleId)).Distinct().ToList();
-        var trucks = vids.Select(v =>
+        // one row per truck; trips without a truck get their own row «بدون شاحنة» so the truck table adds up to the trip report
+        var vids = rows.Select(r => r.VehicleId).Concat(unattached.Select(u => (Guid?)u.VehicleId)).Distinct().ToList();
+        var trucks = vids.Select(vk =>
         {
-            var tr = rows.Where(r => r.VehicleId == v).ToList();
+            var v = vk ?? Guid.Empty;
+            var tr = rows.Where(r => r.VehicleId == vk).ToList();
             var un = unattached.Where(u => u.VehicleId == v).ToList();
             decimal U(CostKind k) => un.Where(x => x.Kind == k).Sum(x => x.Amount);
             var fuel = tr.Sum(r => r.Fuel.Amount) + U(CostKind.Fuel);
@@ -173,7 +175,7 @@ public class ProfitReportsController(FuelUpDb db, ActorAccessor actor, ProfitSer
             var other = tr.Sum(r => r.Other.Amount) + U(CostKind.Other) + U(CostKind.Maintenance);
             var revenue = tr.Sum(r => r.Revenue.Amount);
             var costs = fuel + tr.Sum(r => r.Allowance.Amount) + tr.Sum(r => r.CarrierCost.Amount) + toll + waiting + other;
-            return new TruckRow(v, plates.GetValueOrDefault(v)?.Plate ?? "", plates.GetValueOrDefault(v)?.CarrierId != null, tr.Count, tr.Sum(r => r.Qty), revenue, fuel, tr.Sum(r => r.Allowance.Amount),
+            return new TruckRow(v, vk is null ? "بدون شاحنة" : plates.GetValueOrDefault(v)?.Plate ?? "", plates.GetValueOrDefault(v)?.CarrierId != null, tr.Count, tr.Sum(r => r.Qty), revenue, fuel, tr.Sum(r => r.Allowance.Amount),
                 tr.Sum(r => r.CarrierCost.Amount), toll, waiting, other, un.Sum(x => x.Amount), costs, revenue - costs, revenue == 0 ? null : Math.Round((revenue - costs) / revenue * 100, 1), tr.Count(r => r.Estimated),
                 un.Where(x => x.Kind == CostKind.Fuel).Sum(x => x.Liters ?? 0));
         }).OrderByDescending(x => x.Profit).ToList();

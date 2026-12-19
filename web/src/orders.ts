@@ -23,7 +23,7 @@ export interface Hub {
   /** price trail of an order made from a quote, and the chosen carrier (priceNote / carrierRate only with «التكاليف») */
   pricing?: { quoteId?: string; quoteNo?: string; contractId?: string; contractNo?: string; rateBasis?: 'PerLiter' | 'PerTrip'; priceNote?: string; carrierId?: string; carrierName?: string; carrierRate?: number }
   photos: { reportId: string; reportNo: string; tripNo: string; items: { id: string; kind: string; label: string }[] } | null
-  money: { transportRatePerLiter?: number; fuelPricePerLiter?: number; ratePerLiter: number; revenueEstimate: number; orderValue: number } | null
+  money: { transportRatePerLiter?: number; fuelPricePerLiter?: number; ratePerLiter: number | null; ratePerTrip?: number | null; rateBasis?: string; revenueEstimate: number; orderValue: number } | null
   /** who acts next on the order (same rule as «لوحة عملي») and the required documents still missing */
   nextActor?: { role: string; action: string; user?: string } | null; missingDocuments?: { code: string; name: string }[]
 }

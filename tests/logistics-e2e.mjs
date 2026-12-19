@@ -198,6 +198,7 @@ ok(near(p1.profit, p1.revenue.amount - 297 - 250 - p1.toll.amount - p1.waiting.a
 ok(near(p2.carrierCost.amount, 560) && p2.carrierCost.basis === 'recorded' && near(p2.profit, p2.revenue.amount - 560) && !p2.estimated, `carrier trip: revenue ${p2.revenue.amount} − carrier bill 560 = profit ${p2.profit}`);
 const tk = (await G(admin, `/api/reports/truck-profit`)).j;
 const allTrips = (await G(admin, `/api/reports/trip-profit`)).j;
+ok(tk.trucks.reduce((x, t) => x + t.trips, 0) === tk.summary.trips && tk.summary.trips === allTrips.rows.length, `trips of all truck rows (incl. «بدون شاحنة») = trips in the report (${tk.summary.trips})`);
 ok(near(tk.summary.revenue, allTrips.summary.revenue ?? allTrips.rows.reduce((a, r) => a + r.revenue.amount, 0)) && near(tk.summary.tripProfit, allTrips.rows.reduce((a, r) => a + r.profit, 0)), `truck report totals agree with the trip report (revenue ${tk.summary.revenue}, profit of trips ${tk.summary.tripProfit})`);
 const xr = await fetch(`${B}/api/reports/truck-profit?format=xlsx`, { headers: { authorization: 'Bearer ' + admin } });
 const wb = readXlsx(Buffer.from(await xr.arrayBuffer()));
