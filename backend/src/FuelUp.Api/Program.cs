@@ -51,6 +51,8 @@ builder.Services.AddDbContext<FuelUpDb>(o => o.UseNpgsql(runtimeCs).UseSnakeCase
 builder.Services.AddScoped<AuditWriter>();
 builder.Services.AddScoped<MeterLedger>();
 builder.Services.AddScoped<AssignmentService>();
+builder.Services.AddScoped<WaitingService>();
+builder.Services.AddScoped<FuelUp.Api.Controllers.TripStageService>();
 builder.Services.AddScoped<TripService>();
 builder.Services.AddScoped<CustodyService>();
 builder.Services.AddScoped<DocumentService>();

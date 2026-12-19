@@ -224,13 +224,16 @@ public class ReconciliationBuilder(FuelUpDb db, TankLedger tanks)
             var (tankId, tankReason) = mv is null ? await tanks.ResolveAsync(t, ct) : (mv.TankId, null);
             var tank = siteTanks.FirstOrDefault(x => x.Id == (mv?.TankId ?? tankId));
 
-            decimal?[] q = [t.QtyRequested, t.Loading?.Qty, OrderRules.Delivered(t), OrderRules.Receipt(t), mv?.Qty, tripLine?.Qty];
+            // direct fueling of equipment is consumed at the site, not stocked: it counts at the «tank» stage beside the tank receipt once approved
+            var direct = t.Status == TripStatus.Approved ? DirectFuel.Direct(t) : 0;
+            var toTank = DirectFuel.TankReceipt(t);
+            decimal?[] q = [t.QtyRequested, t.Loading?.Qty, OrderRules.Delivered(t), OrderRules.Receipt(t), mv is null && direct == 0 ? null : (mv?.Qty ?? 0) + direct, tripLine?.Qty];
             var tolerance = tol.For(t.Loading?.Qty ?? t.QtyRequested);
             var diffs = ShipmentChain.Diffs(q, tolerance);
             var first = ShipmentChain.FirstDiff(diffs);
             for (var i = 0; i < 6; i++) if (q[i] is { } v) sums[i] = (sums[i] ?? 0) + v;
 
-            string? tankStatus = mv is not null ? null
+            string? tankStatus = mv is not null || (direct > 0 && toTank is not > 0) ? null
                 : t.Status != TripStatus.Approved ? (OrderRules.Receipt(t) is null ? "لم يُسلَّم بعد" : "يُضاف للمخزون عند اعتماد الرحلة")
                 : OrderRules.Receipt(t) is not > 0 ? "لا توجد كمية في سند الاستلام"
                 : tankReason is not null ? $"لم يُضف للمخزون: {tankReason}"
@@ -283,6 +286,13 @@ public class ReconciliationBuilder(FuelUpDb db, TankLedger tanks)
                             extra = new { movementId = mv.Id, tankId = mv.TankId, tankName = tank?.Name, balanceAfter = mv.BalanceAfter, seq = mv.Seq };
                         }
                         else { status = tankStatus; extra = new { tankId, tankName = tank?.Name, reason = tankReason }; }
+                        if (direct > 0)
+                        {
+                            at ??= lastAt;
+                            var eq = string.Join("، ", t.Deliveries.Where(DirectFuel.IsEquipment).Select(d => d.Equipment!.Trim()).Distinct());
+                            note = $"منها {direct:#,0.##} لتر تزويد مباشر للمعدات ({eq}) خارج رصيد الخزان";
+                            extra = new { movementId = mv?.Id, tankId = mv?.TankId ?? tankId, tankName = tank?.Name, balanceAfter = mv?.BalanceAfter, seq = mv?.Seq, direct, equipment = eq };
+                        }
                         break;
                     case "invoiced":
                         if (tripLine is not null && inv is not null)

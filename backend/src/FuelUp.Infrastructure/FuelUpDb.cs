@@ -66,6 +66,7 @@ public class FuelUpDb(DbContextOptions<FuelUpDb> options, TenantContext? tenant 
     public DbSet<SiteTank> SiteTanks => Set<SiteTank>();
     public DbSet<TankMovement> TankMovements => Set<TankMovement>();
     public DbSet<TripCharge> TripCharges => Set<TripCharge>();
+    public DbSet<TripStage> TripStages => Set<TripStage>();
     public DbSet<Invoice> Invoices => Set<Invoice>();
     public DbSet<InvoiceLine> InvoiceLines => Set<InvoiceLine>();
     public DbSet<InvoiceCounter> InvoiceCounters => Set<InvoiceCounter>();
@@ -127,10 +128,18 @@ public class FuelUpDb(DbContextOptions<FuelUpDb> options, TenantContext? tenant 
             e.HasMany(x => x.Deliveries).WithOne().HasForeignKey(d => d.TripId);
             e.HasMany(x => x.Handovers).WithOne().HasForeignKey(h => h.TripId);
             e.HasMany(x => x.Corrections).WithOne().HasForeignKey(c => c.TripId);
+            e.HasMany(x => x.Stages).WithOne().HasForeignKey(s => s.TripId);
+            e.Property(x => x.DepartedSource).HasConversion<string>(); e.Property(x => x.StationArrivedSource).HasConversion<string>(); e.Property(x => x.LoadStartSource).HasConversion<string>();
         });
         b.Entity<TripLoading>(e => { e.HasKey(x => x.TripId); e.HasIndex(x => x.DocNo); });
-        b.Entity<TripDelivery>(e => { e.HasIndex(x => new { x.TripId, x.Seq }).IsUnique(); e.HasIndex(x => x.ReceiptNo); e.Ignore(x => x.MeterQty); });
-        b.Entity<TripHandover>().Property(x => x.Ack).HasConversion<string>();
+        b.Entity<TripDelivery>(e =>
+        {
+            e.HasIndex(x => new { x.TripId, x.Seq }).IsUnique(); e.HasIndex(x => x.ReceiptNo); e.Ignore(x => x.MeterQty);
+            e.Property(x => x.ArrivedSource).HasConversion<string>(); e.Property(x => x.UnloadStartSource).HasConversion<string>(); e.Property(x => x.DepartedSource).HasConversion<string>();
+            e.Property(x => x.RecipientMethod).HasConversion<string>();
+        });
+        b.Entity<TripHandover>(e => { e.Property(x => x.Ack).HasConversion<string>(); e.Property(x => x.Kind).HasConversion<string>(); e.HasIndex(x => x.ToCarrierId); });
+        b.Entity<TripStage>(e => { e.ToTable("trip_stages"); e.HasIndex(x => new { x.TripId, x.Seq }).IsUnique(); e.HasIndex(x => x.CarrierId); e.Property(x => x.Status).HasConversion<string>(); });
         b.Entity<TripCorrection>().Property(x => x.State).HasConversion<string>();
 
         // append-only meter ledger, ordered per meter
@@ -275,7 +284,13 @@ public class FuelUpDb(DbContextOptions<FuelUpDb> options, TenantContext? tenant 
             e.HasIndex(x => new { x.CompanyId, x.PartyName, x.SupplierInvoiceNo }).IsUnique();   // the same supplier invoice is never entered twice
             e.Property(x => x.Status).HasConversion<string>(); e.HasMany(x => x.Lines).WithOne().HasForeignKey(l => l.BillId);
         });
-        b.Entity<CarrierBillLine>(e => { e.ToTable("carrier_bill_lines"); e.HasIndex(x => x.TripId).IsUnique().HasFilter("trip_id IS NOT NULL").HasDatabaseName("ux_carrier_bill_lines_trip"); });
+        b.Entity<CarrierBillLine>(e =>
+        {
+            e.ToTable("carrier_bill_lines");
+            // a whole trip is billed once; a staged trip is billed per stage, each stage once (by its own carrier)
+            e.HasIndex(x => x.TripId).IsUnique().HasFilter("trip_id IS NOT NULL AND stage_id IS NULL").HasDatabaseName("ux_carrier_bill_lines_trip");
+            e.HasIndex(x => x.StageId).IsUnique().HasFilter("stage_id IS NOT NULL").HasDatabaseName("ux_carrier_bill_lines_stage");
+        });
         b.Entity<OperatingCost>(e =>
         {
             e.ToTable("operating_costs"); e.HasIndex(x => new { x.VehicleId, x.At }); e.HasIndex(x => x.TripId); e.Property(x => x.Kind).HasConversion<string>();

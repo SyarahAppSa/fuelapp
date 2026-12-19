@@ -24,7 +24,7 @@ public record TripProfit(Guid TripId, string TripNo, string Date, string Status,
         [("الإيراد", Revenue), ("الديزل", Fuel), ("مستحق السائق", Allowance), ("تكلفة الناقل", CarrierCost), ("رسوم الطريق", Toll), ("الانتظار", Waiting), ("تكاليف أخرى", Other)];
 }
 
-public record ProfitFilter(DateOnly? From, DateOnly? To, Guid? VehicleId, Guid? CustomerId, Guid? CarrierId, Guid? OrderId);
+public record ProfitFilter(DateOnly? From, DateOnly? To, Guid? VehicleId, Guid? CustomerId, Guid? CarrierId, Guid? OrderId, Guid? TripId = null);
 
 /// <summary>
 /// «ربحية الرحلة والشاحنة»: one row per trip (not cancelled) whose operation date (the loading, else the creation) is in the period, each figure
@@ -39,7 +39,9 @@ public class ProfitService(FuelUpDb db)
         var q = db.Trips.Include(t => t.Loading).Include(t => t.Deliveries).Where(t => t.Status != TripStatus.Cancelled);
         if (f.VehicleId is { } v) q = q.Where(t => t.VehicleId == v);
         if (f.CustomerId is { } c) q = q.Where(t => t.CustomerId == c);
-        if (f.CarrierId is { } ca) q = q.Where(t => t.CarrierId == ca);
+        // a staged trip belongs to every carrier of its stages (and no longer to the carrier of its first truck alone)
+        if (f.CarrierId is { } ca) q = q.Where(t => db.TripStages.Any(s => s.TripId == t.Id && s.CarrierId == ca) || (t.CarrierId == ca && !db.TripStages.Any(s => s.TripId == t.Id)));
+        if (f.TripId is { } tid) q = q.Where(t => t.Id == tid);
         if (f.OrderId is { } o) q = q.Where(t => t.OrderId == o);
         if (fs != null) q = q.Where(t => (t.Loading != null ? t.Loading.At : t.CreatedAt) >= fs);
         if (te != null) q = q.Where(t => (t.Loading != null ? t.Loading.At : t.CreatedAt) < te);
@@ -52,8 +54,10 @@ public class ProfitService(FuelUpDb db)
         var charges = await db.TripCharges.Where(x => ids.Contains(x.TripId) && x.Status == ApprovalState.Approved).ToListAsync(ct);
         var costs = await db.OperatingCosts.Where(x => x.TripId != null && ids.Contains(x.TripId.Value)).ToListAsync(ct);
         var allowances = await db.DriverAllowances.Where(x => ids.Contains(x.TripId) && x.Status != ApprovalState.Rejected).ToDictionaryAsync(x => x.TripId, ct);
-        var billLines = await db.CarrierBillLines.Where(l => l.TripId != null && ids.Contains(l.TripId.Value)).Join(db.CarrierBills, l => l.BillId, b => b.Id, (l, b) => new { TripId = l.TripId!.Value, l.Amount, b.No, b.Status })
+        var billLines = await db.CarrierBillLines.Where(l => l.TripId != null && ids.Contains(l.TripId.Value)).Join(db.CarrierBills, l => l.BillId, b => b.Id, (l, b) => new { TripId = l.TripId!.Value, l.StageId, l.Amount, b.No, b.Status })
             .ToListAsync(ct);
+        var stages = (await db.TripStages.Where(s => ids.Contains(s.TripId)).ToListAsync(ct)).ToLookup(s => s.TripId);
+        var stageBills = billLines.Where(x => x.StageId != null).ToDictionary(x => x.StageId!.Value, x => (x.Amount, x.Status == BillStatus.Approved, x.No));
         var carriers = await db.Carriers.ToDictionaryAsync(x => x.Id, x => x.Name, ct);
         var allowanceLines = await db.Tariffs.Where(t => t.Side == TariffSide.Allowance && t.IsActive).ToListAsync(ct);
         var vkinds = await db.Vehicles.ToDictionaryAsync(x => x.Id, x => x.Kind, ct);
@@ -96,7 +100,15 @@ public class ProfitService(FuelUpDb db)
             }
 
             Figure carrier = Figure.None;
-            if (t.CarrierId != null)
+            if (stages[t.Id].Any())
+            {
+                // «رحلة متعددة المراحل»: the transport cost is the sum of every stage (its bill line when billed, else its agreed cost)
+                var parts = StageCost.Parts(stages[t.Id], stageBills);
+                var total = parts.Sum(p => p.Amount);
+                carrier = total == 0 && parts.All(p => !p.Recorded) ? Figure.None
+                    : new(total, parts.All(p => p.Recorded) ? "recorded" : "estimated", $"{parts.Count} مراحل: " + string.Join("، ", parts.Select(p => $"{p.Seq}) {p.Source}")));
+            }
+            else if (t.CarrierId != null)
             {
                 var bl = billLines.Where(x => x.TripId == t.Id).ToList();
                 if (bl.Count > 0) carrier = new(bl.Sum(x => x.Amount), bl.All(x => x.Status == BillStatus.Approved) ? "recorded" : "estimated", "فاتورة الناقل " + string.Join("، ", bl.Select(x => x.No)));
@@ -105,8 +117,10 @@ public class ProfitService(FuelUpDb db)
 
             var other = mine.Where(x => x.Kind is CostKind.Other or CostKind.Maintenance).ToList();
             rows.Add(new TripProfit(t.Id, t.No, Ksa.Text(t.Loading?.At ?? t.CreatedAt), TripWorkflow.Label(t.Status), t.VehicleId, t.Snapshot?.Plate ?? "", t.Snapshot?.DriverName ?? "",
-                t.Snapshot?.CustomerName ?? "", ord?.No, t.CarrierId, t.CarrierId is { } cid ? carriers.GetValueOrDefault(cid) : null, qty,
-                revenue, fuel, allowance, carrier, Sum(CostKind.Toll), Sum(CostKind.Waiting), other.Count == 0 ? Figure.None : new(other.Sum(x => x.Amount), "recorded")));
+                t.Snapshot?.CustomerName ?? "", ord?.No, t.CarrierId,
+                stages[t.Id].Any() ? string.Join(" ← ", stages[t.Id].OrderBy(x => x.Seq).Select(x => x.CarrierName)) : t.CarrierId is { } cid ? carriers.GetValueOrDefault(cid) : null, qty,
+                revenue, fuel, allowance, carrier, Sum(CostKind.Toll), Waiting(Sum(CostKind.Waiting), charges.Where(x => x.TripId == t.Id && x.CarrierAmount is > 0).ToList()),
+                other.Count == 0 ? Figure.None : new(other.Sum(x => x.Amount), "recorded")));
         }
 
         // costs of the trucks in the period that are not tied to a trip (only for the trucks in scope)
@@ -116,6 +130,14 @@ public class ProfitService(FuelUpDb db)
         if (te != null) uq = uq.Where(x => x.At < te);
         var unattached = f.CustomerId is null && f.OrderId is null && f.CarrierId is null ? await uq.OrderBy(x => x.At).ToListAsync(ct) : [];
         return (rows.OrderBy(r => r.Date).ToList(), unattached);
+    }
+
+    /// <summary>Waiting cost: recorded waiting costs of the truck, plus the carrier's share of approved waiting charges (buy side of the contract tariff).</summary>
+    private static Figure Waiting(Figure costs, List<TripCharge> carrierShare)
+    {
+        if (carrierShare.Count == 0) return costs;
+        var share = carrierShare.Sum(x => x.CarrierAmount ?? 0);
+        return new(costs.Amount + share, "recorded", string.Join("، ", new[] { costs.Source, "حصة الناقل من رسوم الانتظار المعتمدة" }.Where(x => !string.IsNullOrEmpty(x))));
     }
 
     public static object Totals(IEnumerable<TripProfit> rows)

@@ -157,12 +157,7 @@ public class SitesController(FuelUpDb db, ActorAccessor actor, AuditWriter audit
                 var issue = await ledger.PostAsync(a, t.Id, TankMovementKind.Issue, i.Qty, at, reference: reference, note: note);
                 (issue.Equipment, issue.EquipmentMeter, issue.ReceivedBy) = (Clean(i.Equipment), i.EquipmentMeter, Clean(i.ReceivedBy));
                 if (issue.EquipmentMeter != null && issue.Equipment is null) throw new DomainException("اكتب المعدة التي قُرئ عدادها.");
-                if (issue.Equipment is { } eq && issue.EquipmentMeter is { } em)
-                {
-                    var last = await db.TankMovements.Where(m => m.Kind == TankMovementKind.Issue && m.Equipment == eq && m.EquipmentMeter != null && m.At <= at)
-                        .OrderByDescending(m => m.At).Select(m => m.EquipmentMeter).FirstOrDefaultAsync();
-                    if (last is { } l && em < l) throw new DomainException($"عداد المعدة «{eq}» أقل من آخر قراءة مسجلة ({l:#,0.##}).");
-                }
+                if (issue.Equipment is { } eq) await EquipmentRules.CheckMeterAsync(db, eq, issue.EquipmentMeter, at, null);
                 made.Add(issue);
                 break;
             case "Count":
@@ -413,25 +408,37 @@ public static class SiteConsumption
             };
         }).ToList();
         var issues = rows.Where(m => m.Kind == TankMovementKind.Issue).ToList();
-        var equipment = issues.GroupBy(m => m.Equipment ?? "بدون معدة").Select(g =>
+        // direct fueling from the tanker (approved trips): consumption of the equipment, never in a tank balance
+        var directTrips = await db.Trips.Include(t => t.Deliveries).Where(t => t.CustomerId == customerId && t.Status == TripStatus.Approved
+            && t.Deliveries.Any(d => d.Equipment != null && d.SubmittedAt != null && (fs == null || d.SubmittedAt >= fs) && (te == null || d.SubmittedAt < te))).ToListAsync();
+        var direct = directTrips.SelectMany(t => t.Deliveries.Where(d => DirectFuel.IsEquipment(d) && d.SubmittedAt is { } at && (fs == null || at >= fs) && (te == null || at < te))
+            .Select(d => new Fill(d.Id, "direct", null, t.Id, t.No, d.SubmittedAt!.Value, DirectFuel.Qty(d), d.EquipmentMeter, d.Operator ?? d.RecipientName, d.ReceiptNo, d.Equipment!.Trim()))).ToList();
+        var fills = issues.Select(m => new Fill(m.Id, "tank", m.TankId, null, null, m.At, -m.Qty, m.EquipmentMeter, m.ReceivedBy, m.Ref, m.Equipment ?? "بدون معدة", m.Note))
+            .Concat(direct).ToList();
+        var equipment = fills.GroupBy(m => m.Equipment).Select(g =>
         {
-            var metered = g.Where(m => m.EquipmentMeter != null).OrderBy(m => m.At).ToList();
-            decimal? span = metered.Count >= 2 ? metered[^1].EquipmentMeter - metered[0].EquipmentMeter : null;
+            var metered = g.Where(m => m.Meter != null).OrderBy(m => m.At).ToList();
+            decimal? span = metered.Count >= 2 ? metered[^1].Meter - metered[0].Meter : null;
             // litres after the first reading cover the span (the first fill is before the measured period)
-            var spanLiters = metered.Count >= 2 ? metered.Skip(1).Sum(m => -m.Qty) : 0;
+            var spanLiters = metered.Count >= 2 ? metered.Skip(1).Sum(m => m.Liters) : 0;
             return new
             {
-                equipment = g.Key, liters = -g.Sum(m => m.Qty), times = g.Count(), last = g.Max(m => m.At),
-                meterFrom = metered.FirstOrDefault()?.EquipmentMeter, meterTo = metered.LastOrDefault()?.EquipmentMeter, meterSpan = span,
+                equipment = g.Key, liters = g.Sum(m => m.Liters), times = g.Count(), last = g.Max(m => m.At),
+                fromTank = g.Where(m => m.Source == "tank").Sum(m => m.Liters), direct = g.Where(m => m.Source == "direct").Sum(m => m.Liters),
+                meterFrom = metered.FirstOrDefault()?.Meter, meterTo = metered.LastOrDefault()?.Meter, meterSpan = span,
                 litersPerUnit = span is > 0 ? Math.Round(spanLiters / span.Value, 2) : (decimal?)null,
-                issues = g.OrderBy(m => m.At).Select(m => new { m.Id, m.TankId, m.At, liters = -m.Qty, m.EquipmentMeter, m.ReceivedBy, m.Ref, m.Note }),
+                issues = g.OrderBy(m => m.At).Select(m => new { m.Id, source = m.Source, sourceLabel = m.Source == "direct" ? "تزويد مباشر من الصهريج" : "صرف من خزان", m.TankId, m.TripId, m.TripNo,
+                    m.At, liters = m.Liters, equipmentMeter = m.Meter, receivedBy = m.By, @ref = m.Ref, note = m.Note }),
             };
         }).OrderByDescending(x => x.liters).ToList();
         return new
         {
             site = new { site.Id, site.Name, site.Site }, from, to,
-            totals = new { received = perTank.Sum(x => x.received), issued = perTank.Sum(x => x.issued), closing = perTank.Sum(x => x.closing), withoutEquipment = issues.Where(m => m.Equipment == null).Sum(m => -m.Qty) },
+            totals = new { received = perTank.Sum(x => x.received), issued = perTank.Sum(x => x.issued), direct = direct.Sum(x => x.Liters), consumed = fills.Sum(x => x.Liters),
+                closing = perTank.Sum(x => x.closing), withoutEquipment = issues.Where(m => m.Equipment == null).Sum(m => -m.Qty) },
             tanks = perTank, equipment,
         };
     }
+
+    private sealed record Fill(Guid Id, string Source, Guid? TankId, Guid? TripId, string? TripNo, DateTimeOffset At, decimal Liters, decimal? Meter, string? By, string? Ref, string Equipment, string? Note = null);
 }

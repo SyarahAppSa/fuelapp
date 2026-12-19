@@ -15,7 +15,8 @@ public record CarrierInput([Required, StringLength(150)] string Name, [StringLen
     [StringLength(1000)] string? Notes = null, bool IsActive = true);
 public record CarrierFleetInput([MaxLength(200)] List<Guid>? VehicleIds, [MaxLength(200)] List<Guid>? DriverIds);
 public record ContractInput(Guid CustomerId, [Required, StringLength(150)] string Title, DateOnly From, DateOnly? To, [Range(0, 365)] int PaymentDays, ContractStatus Status,
-    [StringLength(1000)] string? SupportTerms, [StringLength(1000)] string? Notes);
+    [StringLength(1000)] string? SupportTerms, [StringLength(1000)] string? Notes,
+    [Range(0, 1440)] int? WaitFreeMinutes = null, [Range(typeof(decimal), "0", "100000")] decimal? WaitRatePerHour = null, [Range(typeof(decimal), "0", "100000")] decimal? WaitCarrierRatePerHour = null);
 public record TariffInput(TariffSide Side, Guid? ContractId, Guid? CustomerId, Guid? CarrierId, Guid? StationId, [StringLength(40)] string? Product, [StringLength(40)] string? VehicleKind,
     RateBasis Basis, [Range(typeof(decimal), "0.0001", "1000000")] decimal Rate, [Range(typeof(decimal), "0", "1000000")] decimal? MinCharge, DateOnly From, DateOnly? To, [StringLength(300)] string? Note);
 public record TariffEndInput(DateOnly To);
@@ -122,8 +123,11 @@ public class ContractsController(FuelUpDb db, ActorAccessor actor, AuditWriter a
         var lines = await db.Tariffs.Where(t => t.ContractId != null && ids.Contains(t.ContractId.Value) && t.IsActive).GroupBy(t => t.ContractId!.Value).Select(g => new { g.Key, n = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.n);
         var today = Today();
         return Ok(rows.Select(r => new { r.Id, r.No, r.CustomerId, r.CustomerName, r.Title, r.From, r.To, r.PaymentDays, status = r.Status, statusLabel = LogisticsLabels.Contract(r.Status),
-            r.SupportTerms, r.Notes, r.CreatedAt, tariffs = lines.GetValueOrDefault(r.Id), inForce = InForce(r, today) }));
+            r.SupportTerms, r.Notes, r.WaitFreeMinutes, r.WaitRatePerHour, r.WaitCarrierRatePerHour, r.CreatedAt, tariffs = lines.GetValueOrDefault(r.Id), inForce = InForce(r, today) }));
     }
+
+    private static string WaitText(Contract c) => c.WaitRatePerHour is { } r
+        ? $"{c.WaitFreeMinutes ?? 0} دقيقة مجانية ثم {r:0.##} ر.س/ساعة" + (c.WaitCarrierRatePerHour is { } b ? $" (للناقل {b:0.##})" : "") : "بدون تعرفة انتظار";
 
     internal static bool InForce(Contract c, DateOnly on) => c.Status == ContractStatus.Active && c.From <= on && (c.To is null || c.To >= on);
     internal static DateOnly Today() => Ksa.Day(DateTimeOffset.UtcNow);
@@ -140,8 +144,12 @@ public class ContractsController(FuelUpDb db, ActorAccessor actor, AuditWriter a
         var before = id is null ? null : LogisticsLabels.Contract(c.Status);
         (c.CustomerId, c.CustomerName, c.Title, c.From, c.To, c.PaymentDays, c.Status, c.SupportTerms, c.Notes) =
             (cust.Id, cust.Name, i.Title.Trim(), i.From, i.To, i.PaymentDays, i.Status, i.SupportTerms?.Trim(), i.Notes?.Trim());
+        WaitingRules.ValidateTariff(i.WaitFreeMinutes, i.WaitRatePerHour, i.WaitCarrierRatePerHour);
+        var waitBefore = WaitText(c);
+        (c.WaitFreeMinutes, c.WaitRatePerHour, c.WaitCarrierRatePerHour) = (i.WaitRatePerHour is null ? null : i.WaitFreeMinutes, i.WaitRatePerHour, i.WaitCarrierRatePerHour);
         if (id is null) db.Contracts.Add(c);
         audit.Write(a, "contract", c.Id, id is null ? "إنشاء عقد" : "تعديل العقد", $"{c.No} · {c.CustomerName} · {LogisticsLabels.Contract(c.Status)}" + (before != null && before != LogisticsLabels.Contract(c.Status) ? $" (كان {before})" : ""));
+        if (WaitText(c) != waitBefore) audit.Write(a, "contract", c.Id, "تعرفة الانتظار", $"{c.No} · {WaitText(c)}", id is null ? null : waitBefore, WaitText(c));
         await db.SaveChangesAsync();
         return Ok(c);
     }

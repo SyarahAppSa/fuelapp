@@ -47,6 +47,11 @@ public class Contract : Entity
     /// <summary>Support terms for this customer («ساعات التغطية وزمن الاستجابة»), free text for now.</summary>
     public string? SupportTerms { get; set; }
     public string? Notes { get; set; }
+    /// <summary>«تعرفة الانتظار»: free minutes at each gate, then a rate per hour to the customer and (optionally) to the carrier.
+    /// Waiting charges are proposed from the trip's times with these and still need the usual approval.</summary>
+    public int? WaitFreeMinutes { get; set; }
+    public decimal? WaitRatePerHour { get; set; }
+    public decimal? WaitCarrierRatePerHour { get; set; }
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
     public Guid CreatedBy { get; set; }
 }
@@ -170,6 +175,8 @@ public class CarrierBillLine : Entity
     public int LineNo { get; set; }
     public Guid? TripId { get; set; }
     public string? TripNo { get; set; }
+    /// <summary>The stage of a staged trip this line pays (a carrier bills only its own stage).</summary>
+    public Guid? StageId { get; set; }
     public Guid? VehicleId { get; set; }
     public string Description { get; set; } = "";
     public decimal Amount { get; set; }

@@ -74,6 +74,13 @@ public class TripCharge : Entity
     public string Kind { get; set; } = "Waiting";
     public decimal Amount { get; set; }
     public string Note { get; set; } = "";
+    /// <summary>"manual" (entered by operations) or "auto" (proposed from the trip's gate times and the contract's waiting tariff).</summary>
+    public string Source { get; set; } = "manual";
+    /// <summary>Auto waiting charges: the gate («loading» or «unloading:{seq}»), the waiting and free minutes, and the carrier's share (buy side).</summary>
+    public string? Gate { get; set; }
+    public int? Minutes { get; set; }
+    public int? FreeMinutes { get; set; }
+    public decimal? CarrierAmount { get; set; }
     public ApprovalState Status { get; set; } = ApprovalState.Pending;
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
     public Guid CreatedBy { get; set; }

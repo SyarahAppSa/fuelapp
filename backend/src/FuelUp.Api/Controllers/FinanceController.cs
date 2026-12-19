@@ -13,7 +13,7 @@ public record AllowanceGenerate(DateOnly? From, DateOnly? To);
 public record AllowanceInput(Guid TripId, [Range(typeof(decimal), "0.01", "100000")] decimal Amount, [Required, StringLength(300, MinimumLength = 3)] string Note);
 public record DecisionNote([StringLength(500)] string? Note);
 public record PayInput([Range(typeof(decimal), "0.01", "100000000")] decimal Amount, DateOnly? Date, [StringLength(40)] string? Method, [StringLength(60)] string? Ref, [StringLength(300)] string? Note, Guid? ClientId = null);
-public record BillLineInput(Guid? TripId, Guid? VehicleId, [StringLength(300)] string? Description, [Range(typeof(decimal), "0.01", "100000000")] decimal Amount);
+public record BillLineInput(Guid? TripId, Guid? VehicleId, [StringLength(300)] string? Description, [Range(typeof(decimal), "0.01", "100000000")] decimal Amount, Guid? StageId = null);
 public record BillInput(Guid? CarrierId, [StringLength(150)] string? PartyName, [Required, StringLength(60)] string SupplierInvoiceNo, DateOnly Date, DateOnly? DueDate,
     [Range(typeof(decimal), "0", "1")] decimal? VatRate, [Required, MinLength(1), MaxLength(200)] List<BillLineInput> Lines, [StringLength(500)] string? Note);
 public record CostInput(CostKind Kind, Guid? VehicleId, Guid? TripId, DateTimeOffset? At, [Range(typeof(decimal), "0", "100000")] decimal? Liters,
@@ -174,19 +174,34 @@ public class CarrierBillsController(FuelUpDb db, ActorAccessor actor, AuditWrite
     {
         b.Id, b.No, b.CarrierId, b.PartyName, b.SupplierInvoiceNo, b.Date, b.DueDate, status = b.Status, statusLabel = b.Status == BillStatus.Approved ? "معتمدة" : "مسودة",
         b.VatRate, b.Subtotal, b.Vat, b.Total, b.Paid, remaining = b.Total - b.Paid, b.Note, b.CreatedAt, b.ApprovedAt,
-        lines = b.Lines.OrderBy(l => l.LineNo).Select(l => new { l.Id, l.LineNo, l.TripId, l.TripNo, l.VehicleId, l.Description, l.Amount }),
+        lines = b.Lines.OrderBy(l => l.LineNo).Select(l => new { l.Id, l.LineNo, l.TripId, l.TripNo, l.StageId, l.VehicleId, l.Description, l.Amount }),
     };
 
-    /// <summary>The carrier's trips not billed yet, with the agreed / tariff estimate — the lines a new bill starts from.</summary>
+    /// <summary>
+    /// The carrier's work not billed yet, with the agreed / tariff estimate — the lines a new bill starts from: its whole trips (trips without
+    /// stages), and its own stages of staged trips (a carrier bills only its stage; the other stages are other carriers').
+    /// </summary>
     [HttpGet("unbilled")]
     public async Task<IActionResult> Unbilled([FromQuery] Guid carrierId)
     {
         var a = await actor.GetAsync(); a.Require(Section.Costs, PermissionLevel.View);
-        var billed = db.CarrierBillLines.Where(l => l.TripId != null).Select(l => l.TripId!.Value);
-        var trips = await db.Trips.Include(t => t.Loading).Where(t => t.CarrierId == carrierId && t.Status != TripStatus.Cancelled && !billed.Contains(t.Id))
-            .OrderBy(t => t.CreatedAt).ToListAsync();
-        return Ok(trips.Select(t => new { t.Id, t.No, status = TripWorkflow.Label(t.Status), plate = t.Snapshot?.Plate, customer = t.Snapshot?.CustomerName, qty = OrderRules.Planned(t),
-            estimate = t.CarrierCost, source = t.CarrierCostSource, t.VehicleId }));
+        var billed = db.CarrierBillLines.Where(l => l.TripId != null && l.StageId == null).Select(l => l.TripId!.Value);
+        var billedStages = db.CarrierBillLines.Where(l => l.StageId != null).Select(l => l.StageId!.Value);
+        var trips = await db.Trips.Include(t => t.Loading).Where(t => t.CarrierId == carrierId && t.Status != TripStatus.Cancelled && !billed.Contains(t.Id)
+                && !db.TripStages.Any(s => s.TripId == t.Id)).OrderBy(t => t.CreatedAt).ToListAsync();
+        var stages = await db.TripStages.Where(s => s.CarrierId == carrierId && !billedStages.Contains(s.Id)).ToListAsync();
+        var stageTripIds = stages.Select(s => s.TripId).Distinct().ToList();
+        var stageTrips = await db.Trips.Include(t => t.Loading).Where(t => stageTripIds.Contains(t.Id) && t.Status != TripStatus.Cancelled).ToDictionaryAsync(t => t.Id);
+        var rows = trips.Select(t => new { t.Id, t.No, stageId = (Guid?)null, stageSeq = (int?)null, from = t.Snapshot?.StationName, to = t.Snapshot?.CustomerName, status = TripWorkflow.Label(t.Status),
+                plate = t.Snapshot?.Plate, customer = t.Snapshot?.CustomerName, qty = OrderRules.Planned(t), estimate = t.CarrierCost, source = t.CarrierCostSource, t.VehicleId, at = t.CreatedAt })
+            .Concat(stages.Where(s => stageTrips.ContainsKey(s.TripId)).Select(s =>
+            {
+                var t = stageTrips[s.TripId];
+                return new { t.Id, t.No, stageId = (Guid?)s.Id, stageSeq = (int?)s.Seq, from = (string?)s.From, to = (string?)s.To, status = $"{TripWorkflow.Label(t.Status)} · المرحلة {s.Seq} {StageCost.Label(s.Status)}",
+                    plate = s.Plate ?? t.Snapshot?.Plate, customer = t.Snapshot?.CustomerName, qty = OrderRules.Planned(t), estimate = s.Cost, source = s.CostSource, VehicleId = s.VehicleId, at = t.CreatedAt };
+            }))
+            .OrderBy(x => x.at).ToList();
+        return Ok(rows);
     }
 
     [HttpPost]
@@ -199,16 +214,33 @@ public class CarrierBillsController(FuelUpDb db, ActorAccessor actor, AuditWrite
         var supplierNo = i.SupplierInvoiceNo.Trim();
         if (await db.CarrierBills.AnyAsync(b => b.PartyName == party && b.SupplierInvoiceNo == supplierNo))
             throw new DomainException($"فاتورة «{party}» رقم {supplierNo} مسجّلة من قبل.");
-        var tripIds = i.Lines.Where(l => l.TripId != null).Select(l => l.TripId!.Value).ToList();
-        if (tripIds.Count != tripIds.Distinct().Count()) throw new DomainException("الرحلة مكررة في الفاتورة.");
+        var tripIds = i.Lines.Where(l => l.TripId != null).Select(l => l.TripId!.Value).Distinct().ToList();
+        if (i.Lines.Any(l => l.StageId != null && l.TripId == null)) throw new DomainException("حدّد رحلة المرحلة.");
+        var keys = i.Lines.Where(l => l.TripId != null).Select(l => (l.TripId!.Value, l.StageId)).ToList();
+        if (keys.Count != keys.Distinct().Count()) throw new DomainException("الرحلة مكررة في الفاتورة.");
         var trips = await db.Trips.Where(t => tripIds.Contains(t.Id)).ToDictionaryAsync(t => t.Id);
-        foreach (var id in tripIds)
+        var stages = await db.TripStages.Where(s => tripIds.Contains(s.TripId)).ToListAsync();
+        foreach (var (id, stageId) in keys)
         {
             var t = trips.GetValueOrDefault(id) ?? throw new NotFoundException("الرحلة");
-            if (carrier != null && t.CarrierId != carrier.Id) throw new DomainException($"الرحلة {t.No} ليست من رحلات الناقل {carrier.Name}.");
+            var mine = stages.Where(s => s.TripId == id).ToList();
+            if (stageId is { } sid)
+            {
+                var st = mine.FirstOrDefault(s => s.Id == sid) ?? throw new NotFoundException("المرحلة");
+                if (carrier != null && st.CarrierId != carrier.Id) throw new DomainException($"المرحلة {st.Seq} من الرحلة {t.No} ليست مرحلة الناقل {carrier.Name}.");
+            }
+            else
+            {
+                // a staged trip is billed per stage: each carrier its own stage, never the whole trip
+                if (mine.Count > 0) throw new DomainException($"الرحلة {t.No} متعددة المراحل: تُفوتر كل مرحلة لناقلها (اختر المرحلة).");
+                if (carrier != null && t.CarrierId != carrier.Id) throw new DomainException($"الرحلة {t.No} ليست من رحلات الناقل {carrier.Name}.");
+            }
         }
-        var already = await db.CarrierBillLines.Where(l => l.TripId != null && tripIds.Contains(l.TripId.Value)).Select(l => l.TripNo).ToListAsync();
-        if (already.Count > 0) throw new DomainException($"الرحلات {string.Join("، ", already)} مفوترة في فاتورة ناقل أخرى.");
+        var stageIds = keys.Where(k => k.StageId != null).Select(k => k.StageId!.Value).ToList();
+        var wholeIds = keys.Where(k => k.StageId == null).Select(k => k.Item1).ToList();
+        var already = await db.CarrierBillLines.Where(l => (l.StageId != null && stageIds.Contains(l.StageId.Value)) || (l.StageId == null && l.TripId != null && wholeIds.Contains(l.TripId.Value)))
+            .Select(l => l.TripNo).ToListAsync();
+        if (already.Count > 0) throw new DomainException($"الرحلات {string.Join("، ", already.Distinct())} مفوترة في فاتورة ناقل أخرى.");
         var company = await CompanySettings.GetAsync(db);
         var b = new CarrierBill
         {
@@ -219,13 +251,15 @@ public class CarrierBillsController(FuelUpDb db, ActorAccessor actor, AuditWrite
         foreach (var l in i.Lines)
         {
             var t = l.TripId is { } tid ? trips[tid] : null;
-            b.Lines.Add(new CarrierBillLine { BillId = b.Id, LineNo = ++n, TripId = t?.Id, TripNo = t?.No, VehicleId = t?.VehicleId ?? l.VehicleId, Amount = InvoiceMath.Round(l.Amount),
-                Description = string.IsNullOrWhiteSpace(l.Description) ? (t is null ? "بند" : $"نقل الرحلة {t.No} · {t.Snapshot?.CustomerName}") : l.Description.Trim() });
+            var st = l.StageId is { } sid ? stages.First(x => x.Id == sid) : null;
+            b.Lines.Add(new CarrierBillLine { BillId = b.Id, LineNo = ++n, TripId = t?.Id, TripNo = t?.No, StageId = st?.Id, VehicleId = st?.VehicleId ?? t?.VehicleId ?? l.VehicleId, Amount = InvoiceMath.Round(l.Amount),
+                Description = string.IsNullOrWhiteSpace(l.Description) ? (t is null ? "بند" : st is null ? $"نقل الرحلة {t.No} · {t.Snapshot?.CustomerName}" : $"الرحلة {t.No} · المرحلة {st.Seq}: {st.From} ← {st.To}") : l.Description.Trim() });
         }
         (b.Subtotal, b.Vat, b.Total) = InvoiceMath.Totals(b.Lines.Select(l => l.Amount), b.VatRate);
         db.CarrierBills.Add(b);
         audit.Write(a, "carrierBill", b.Id, "تسجيل فاتورة ناقل", $"{b.No} · {party} رقم {supplierNo} · {b.Lines.Count} بند · {b.Total:#,0.00}");
-        foreach (var t in trips.Values) audit.Write(a, "trip", t.Id, "فاتورة الناقل", $"{b.No} · {b.Lines.First(l => l.TripId == t.Id).Amount:#,0.00}");
+        foreach (var l in b.Lines.Where(l => l.TripId != null))
+            audit.Write(a, "trip", l.TripId!.Value, "فاتورة الناقل", $"{b.No} · {(l.StageId is null ? "" : $"المرحلة {stages.First(x => x.Id == l.StageId).Seq} · ")}{l.Amount:#,0.00}");
         await db.SaveChangesAsync();
         return Ok(View(b));
     }

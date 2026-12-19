@@ -482,7 +482,7 @@ public class SiteOverviewBuilder(FuelUpDb db, DisruptionService disruptions, Tan
             kind = t.Status == TripStatus.UnderReview ? "trip-review" : "trip-approval", id = t.Id, no = t.No,
             title = t.Status == TripStatus.UnderReview ? $"الرحلة {t.No} تحت المراجعة" : $"الرحلة {t.No} بانتظار الاعتماد",
             reason = t.Status == TripStatus.UnderReview ? t.ReviewReason ?? "تحتاج قرارًا مكتوبًا" : $"سُلّمت {clock.When(TripPhases.UnloadedAt(t))}",
-            actor = "المعتمد", link = $"/trips?open={t.Id}", allowed = a.Can(Section.Approve, PermissionLevel.Edit),
+            actor = "المعتمد", link = $"/trips/{t.Id}", allowed = a.Can(Section.Approve, PermissionLevel.Edit),
         }).Cast<object>().ToList();
         var reports = await db.FillReports.Where(r => (r.Status == FillReportStatus.Submitted || r.Status == FillReportStatus.NeedsReview) && db.Trips.Any(t => t.Id == r.TripId && t.CustomerId == c.Id))
             .OrderBy(r => r.StartedAt).Take(50).Select(r => new { r.Id, r.No, r.Status, r.TripNo, r.DriverName }).ToListAsync(ct);
@@ -499,7 +499,7 @@ public class SiteOverviewBuilder(FuelUpDb db, DisruptionService disruptions, Tan
             kind = "charge", id = x.Id, no = chargeTrips.GetValueOrDefault(x.TripId)?.No,
             title = $"{CompanySettings.ChargeLabel(x.Kind)} على الرحلة {chargeTrips.GetValueOrDefault(x.TripId)?.No} بانتظار الاعتماد",
             reason = x.Note + (a.Can(Section.Costs) ? $" · {x.Amount:0.00} {company.Currency}" : ""), actor = "المعتمد",
-            link = chargeTrips.GetValueOrDefault(x.TripId)?.OrderId is { } coid ? $"/orders/{coid}/reconciliation" : $"/trips?open={x.TripId}", allowed = a.Can(Section.Approve, PermissionLevel.Edit),
+            link = chargeTrips.GetValueOrDefault(x.TripId)?.OrderId is { } coid ? $"/orders/{coid}/reconciliation" : $"/trips/{x.TripId}", allowed = a.Can(Section.Approve, PermissionLevel.Edit),
         }));
 
         // tank ledgers: the last movements, counts linked to the last receipt and the issues since
