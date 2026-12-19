@@ -29,6 +29,8 @@ export interface Quote {
   amount: number; tariffId?: string; rateSource: 'tariff' | 'manual'; manualReason?: string; requestedFrom?: string; requestedTo?: string; validUntil: string
   carrierId?: string; carrierName?: string; carrierRate?: number; carrierCost?: number; margin?: number; status: QuoteStatus; statusLabel: string; notes?: string
   createdAt: string; createdBy?: string; decidedAt?: string; decidedBy?: string; decisionNote?: string; orderId?: string; orderNo?: string; convertedAt?: string
+  /** «توزيع على المواقع»: the quantity split between delivery sites; each becomes its own order on conversion */
+  sites?: { siteId: string; siteName: string; address?: string; qty: number; orderId?: string; orderNo?: string }[]
   /** «ربحية العرض قبل الاعتماد»: expected costs line by line (amount null = no data), transport revenue, margin; complete=false when a line has no data */
   estimate?: { lines: { label: string; amount: number | null; source: string }[]; costs: number; transportRevenue: number; margin: number; marginPct: number | null; complete: boolean }
 }

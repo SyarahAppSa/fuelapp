@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowLeftRight, BadgeCheck, Ban, CircleCheck, ClipboardList, FileText, Hourglass, Pencil, Plus, Receipt, Save, Scale, Sparkles, Tags, TrendingUp, Truck, TriangleAlert } from 'lucide-react'
+import { MapPin, Trash2, ArrowLeftRight, BadgeCheck, Ban, CircleCheck, ClipboardList, FileText, Hourglass, Pencil, Plus, Receipt, Save, Scale, Sparkles, Tags, TrendingUp, Truck, TriangleAlert } from 'lucide-react'
 import { api, can, fmt, ksa, post } from '../api'
 import { useMe } from '../App'
 import { useAction, useCustomers, useStations } from '../ui'
@@ -108,6 +108,7 @@ function QuoteForm({ quote }: { quote?: Quote }) {
   const [reason, setReason] = useState(quote?.manualReason ?? '')
   const [fuel, setFuel] = useState(quote?.fuelPricePerLiter != null ? String(quote.fuelPricePerLiter) : '')
   const [carrierId, setCarrierId] = useState<string | null>(quote?.carrierId ?? null)
+  const [split, setSplit] = useState<{ siteId: string; qty: string }[]>(quote?.sites?.map(x => ({ siteId: x.siteId, qty: String(x.qty) })) ?? [])
   const n = Number(qty) || 0, t = Math.max(1, Number(trips) || 1)
   const dProduct = useDebounced(product, 400), dQty = useDebounced(n, 400), dTrips = useDebounced(t, 400)
 
@@ -135,11 +136,17 @@ function QuoteForm({ quote }: { quote?: Quote }) {
   const cost = carrierId ? picked?.cost ?? null : ownAllowance
   const margin = cost != null && transport ? transport - cost : null
 
+  const splitSum = split.reduce((a, x) => a + (Number(x.qty) || 0), 0)
+  const splitOk = split.length === 0 || (Math.abs(splitSum - n) < 0.001 && split.every(x => x.siteId && Number(x.qty) > 0) && new Set(split.map(x => x.siteId)).size === split.length && t >= split.length)
+  const customerName = customers.data?.find(c => c.id === customerId)?.name
+  // sites of the same customer first (same name), then the others
+  const siteOptions = [...(customers.data ?? [])].sort((a, b) => Number(b.name === customerName) - Number(a.name === customerName))
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const f = new FormData(e.currentTarget)
     const g = (k: string) => String(f.get(k) ?? '').trim() || undefined
     const body = {
+      sites: split.length ? split.map(x => ({ siteId: x.siteId, qty: Number(x.qty) })) : undefined,
       customerId, stationId: stationId || undefined, type, product, qty: n, estTrips: t, requestedFrom: fromLocalInput(g('requestedFrom')), requestedTo: fromLocalInput(g('requestedTo')),
       validUntil: g('validUntil'), basis: manual ? basis : undefined, rate: manual ? Number(rate) : undefined, manualReason: needReason ? reason : undefined,
       fuelPricePerLiter: type === 'TransportAndSupply' ? Number(fuel) : undefined, carrierId: carrierId ?? undefined, notes: g('notes'),
@@ -185,6 +192,19 @@ function QuoteForm({ quote }: { quote?: Quote }) {
               <Field label="التنفيذ حتى"><input name="requestedTo" type="datetime-local" defaultValue={toLocalInput(quote?.requestedTo)} /></Field>
               <Field label="العرض صالح حتى"><input name="validUntil" type="date" min={today()} defaultValue={quote?.validUntil ?? addDays(today(), 14)} /></Field>
             </div>
+            <div className="adm-form" style={{ marginTop: 14 }} data-sites>
+              <h3 className="sl-sec"><MapPin size={15} aria-hidden />توزيع على المواقع</h3>
+              {split.length === 0 ? <p className="sl-note">الكمية كلها لموقع العميل المختار. وزّعها على أكثر من موقع ليُنشأ عند التحويل طلب مستقل لكل موقع بسعر العرض نفسه.</p>
+                : <div className="sl-lines">{split.map((x, i) => <div key={i} className="sl-line free">
+                  <select value={x.siteId} aria-label={`موقع ${i + 1}`} required onChange={e => setSplit(split.map((y, j) => j === i ? { ...y, siteId: e.target.value } : y))}><option value="">اختر الموقع</option>
+                    {siteOptions.map(c => <option key={c.id} value={c.id}>{c.name} — {c.site}</option>)}</select>
+                  <input type="number" min={1} value={x.qty} placeholder="لتر" aria-label={`كمية الموقع ${i + 1}`} onChange={e => setSplit(split.map((y, j) => j === i ? { ...y, qty: e.target.value } : y))} />
+                  <Button size="sm" variant="quiet" iconOnly icon={Trash2} aria-label="حذف الموقع" onClick={() => setSplit(split.filter((_, j) => j !== i))} /></div>)}</div>}
+              <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
+                <Button size="sm" icon={Plus} disabled={!customerId} onClick={() => setSplit(split.length ? [...split, { siteId: '', qty: '' }] : [{ siteId: customerId, qty: n ? String(n) : '' }, { siteId: '', qty: '' }])}>{split.length ? 'موقع آخر' : 'توزيع على أكثر من موقع'}</Button>
+                {split.length > 0 && <span className={`sl-tag ${splitOk ? 'ok' : 'warn'}`} data-split-sum>المجموع <span className="num">{fmt(splitSum)}</span> من <span className="num">{fmt(n)}</span> لتر{t < split.length ? ' · الرحلات أقل من المواقع' : ''}</span>}
+              </div>
+            </div>
             <datalist id="q-products"><option value="ديزل" /><option value="بنزين 91" /><option value="بنزين 95" /></datalist>
           </Card>
 
@@ -226,7 +246,7 @@ function QuoteForm({ quote }: { quote?: Quote }) {
             </dl>
             {margin != null && transport > 0 && <div className="sl-marginbar" aria-hidden><i className="c" style={{ width: `${Math.min(100, Math.max(0, (cost ?? 0) / transport * 100))}%` }} /><i className={`m${margin < 0 ? ' neg' : ''}`} style={{ width: `${Math.min(100, Math.abs(margin) / transport * 100)}%` }} /></div>}
             {margin != null && margin < 0 && <p className="sl-note" style={{ color: 'var(--crit)' }}><TriangleAlert size={13} aria-hidden /> التكلفة أعلى من السعر: العرض بخسارة.</p>}
-            <div style={{ marginTop: 12 }}><Button type="submit" variant="primary" icon={Save} loading={act.busy} disabled={!customerId || !n || !useRate} style={{ width: '100%' }}>{quote ? 'حفظ التعديل' : 'حفظ العرض (مسودة)'}</Button></div>
+            <div style={{ marginTop: 12 }}><Button type="submit" variant="primary" icon={Save} loading={act.busy} disabled={!customerId || !n || !useRate || !splitOk} style={{ width: '100%' }}>{quote ? 'حفظ التعديل' : 'حفظ العرض (مسودة)'}</Button></div>
             <p className="sl-note" style={{ marginTop: 8 }}>يُحفظ كمسودة، ثم يعتمده صاحب صلاحية الاعتماد قبل تحويله إلى طلب.</p>
           </Card>
         </aside>
@@ -266,7 +286,10 @@ export function QuoteView() {
   const canDecide = can(me, 'Approve', 'Edit') && can(me, 'Sales', 'Edit') && x.status === 'Draft'
   const canConvert = can(me, 'Ops', 'Edit') && x.status === 'Approved'
   const decide = (kind: 'approve' | 'reject', note?: string) => act.run(async () => { await post(`/api/quotes/${x.id}/${kind}`, { note }); setAsking('') }, kind === 'approve' ? 'اعتُمد العرض.' : 'رُفض العرض.')
-  const convert = () => act.run(async () => { const r = await post<{ orderId: string; orderNo: string }>(`/api/quotes/${x.id}/convert`); setAsking(''); nav(`/orders/${r.orderId}`) }, 'حُوِّل العرض إلى طلب.')
+  const convert = () => act.run(async () => {
+    const r = await post<{ orderId: string; orderNo: string; orders?: { orderId: string; orderNo: string }[] }>(`/api/quotes/${x.id}/convert`); setAsking('')
+    if ((r.orders?.length ?? 1) <= 1) nav(`/orders/${r.orderId}`)
+  }, 'حُوِّل العرض إلى طلبات: طلب لكل موقع.')
   const fuelAmount = x.fuelPricePerLiter != null ? Math.round(x.fuelPricePerLiter * x.qty * 100) / 100 : 0
 
   const main = <>
@@ -303,6 +326,13 @@ export function QuoteView() {
       </dl>
       {x.notes && <p className="sl-note" style={{ marginTop: 12 }}><b>ملاحظات:</b> {x.notes}</p>}
     </Card>
+    {(x.sites?.length ?? 0) > 0 && <Card title="توزيع على المواقع" icon={MapPin} flush data-quote-sites sub={x.status === 'Converted' ? 'طلب مستقل لكل موقع بسعر العرض.' : 'يُنشأ عند التحويل طلب لكل موقع.'}>
+      <DataTable rows={x.sites} rowKey={s => s.siteId} columns={[
+        { key: 's', header: 'الموقع', sm: 'lead', render: s => <CellText main={s.siteName} sub={s.address} /> },
+        { key: 'q', header: 'الكمية (لتر)', num: true, render: s => <b className="num">{fmt(s.qty)}</b> },
+        { key: 'o', header: 'الطلب', render: s => s.orderId ? <Link to={`/orders/${s.orderId}`} className="num" data-order>{s.orderNo}</Link> : <span className="sub">بعد التحويل</span> },
+      ]} />
+    </Card>}
     <Card title="سجل العرض" icon={Sparkles} sub="كل خطوة ومن قام بها.">
       <ol className="sl-hist" data-history>{hist.map((h, i) => <li key={i} className={/رفض/.test(h.action) ? 'crit' : /اعتماد|تحويل/.test(h.action) ? 'ok' : undefined}><i aria-hidden />
         <div><b>{h.action}</b><span className="sub">{h.by ?? '—'} · <span className="num">{ksa(h.at)}</span></span>{h.detail && <p>{h.detail}</p>}</div></li>)}</ol>
@@ -322,7 +352,9 @@ export function QuoteView() {
         { k: 'أنشأه', v: <>{x.createdBy ?? '—'}<span className="sub num">{ksa(x.createdAt)}</span></> },
         !!x.decidedBy && { k: x.status === 'Rejected' ? 'رفضه' : 'اعتمده', v: <>{x.decidedBy}<span className="sub num">{ksa(x.decidedAt)}</span></> },
         !!x.decisionNote && { k: 'ملاحظة القرار', v: x.decisionNote },
-        !!x.orderId && { k: 'الطلب', v: <Link to={`/orders/${x.orderId}`} className="num">{x.orderNo}</Link> },
+        !!x.orderId && { k: (x.sites?.length ?? 0) > 1 ? 'الطلبات' : 'الطلب', v: (x.sites?.length ?? 0) > 1
+          ? <span className="sl-chips">{x.sites!.filter(s => s.orderId).map(s => <Link key={s.siteId} to={`/orders/${s.orderId}`} className="num">{s.orderNo}</Link>)}</span>
+          : <Link to={`/orders/${x.orderId}`} className="num">{x.orderNo}</Link> },
       ]} />
     </AsidePanel>
   </>
@@ -336,7 +368,7 @@ export function QuoteView() {
           {canDecide && <Button variant="danger" icon={Ban} onClick={() => setAsking('reject')}>رفض</Button>}
           {x.status === 'Draft' && can(me, 'Sales', 'Edit') && <Button icon={Pencil} to={`/quotes/${x.id}/edit`}>تعديل</Button>}
           {canConvert && <Button variant="primary" icon={ClipboardList} onClick={() => setAsking('convert')}>تحويل إلى طلب</Button>}
-          {x.orderId && <Button icon={ClipboardList} to={`/orders/${x.orderId}`}>فتح الطلب {x.orderNo}</Button>}
+          {x.orderId && (x.sites?.length ?? 0) <= 1 && <Button icon={ClipboardList} to={`/orders/${x.orderId}`}>فتح الطلب {x.orderNo}</Button>}
         </>} />
       {act.banner}
       {x.status === 'Draft' && !canDecide && <div className="sl-note" style={{ marginBottom: 12 }}>بانتظار اعتماد صاحب صلاحية «الاعتماد» و«المبيعات: تعديل».</div>}
@@ -345,7 +377,7 @@ export function QuoteView() {
         text={<>اعتماد العرض {x.no} بقيمة <b className="num">{sr(x.amount)}</b> ر.س{est ? <> وهامش متوقع <b className="num">{sr(est.margin)}</b>{!est.complete && ' (ناقص)'}</> : ''}.</>} />
       <ReasonModal open={asking === 'reject'} title="رفض عرض السعر" label="سبب الرفض" confirm="رفض العرض" busy={act.busy} onClose={() => setAsking('')} onSubmit={r => decide('reject', r)} />
       <Confirm open={asking === 'convert'} title="تحويل العرض إلى طلب عميل" confirmLabel="تحويل" busy={act.busy} onCancel={() => setAsking('')} onConfirm={convert}
-        text="يُنشأ طلب عميل واحد يحمل السعر والعقد والتعرفة والمنفّذ المختار، ولا يمكن تحويل العرض مرة ثانية." />
+        text={(x.sites?.length ?? 0) > 1 ? `يُنشأ ${x.sites!.length} طلبات (طلب لكل موقع) تحمل السعر والعقد والتعرفة والمنفّذ المختار، ولا يمكن تحويل العرض مرة ثانية.` : 'يُنشأ طلب عميل واحد يحمل السعر والعقد والتعرفة والمنفّذ المختار، ولا يمكن تحويل العرض مرة ثانية.'} />
     </>
   )
 }
