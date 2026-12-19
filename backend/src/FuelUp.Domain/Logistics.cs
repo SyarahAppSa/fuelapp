@@ -206,6 +206,8 @@ public class Payment : Entity
     public string? Method { get; set; }
     public string? Ref { get; set; }
     public string? Note { get; set; }
+    /// <summary>Client-generated key: re-sending the same payment (double click, retry after a timeout) records it once.</summary>
+    public Guid? ClientId { get; set; }
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
     public Guid CreatedBy { get; set; }
 }

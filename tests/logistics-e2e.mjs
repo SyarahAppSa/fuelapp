@@ -103,6 +103,9 @@ ok(conv2.s >= 400, 'converting the same quote twice is refused');
 const hub = (await G(admin, `/api/orders/${conv.j.orderId}`)).j, order = hub.order;
 ok(order.qtyRequested === 20000 && hub.pricing?.quoteNo === q.j.no && hub.pricing?.carrierId === cr.j.id && (hub.pricing?.priceNote ?? '').includes(q.j.no), `order keeps the price trail: «${hub.pricing?.priceNote}»`);
 await attachRequiredDocs(sup, order.id);
+const tank = await P(admin, `/api/sites/${C1.id}/tanks`, { name: `خزان المشروع ${tag}`, product: 'ديزل', capacity: 50000, safetyLevel: 2000, dailyUsage: 1500, isActive: true });
+const setTank = await PUT(admin, `/api/orders/${order.id}/tank`, { tankId: tank.j.id });
+ok(tank.s === 200 && setTank.s === 200, `the order's deliveries go to tank «${tank.j.name}» at ${C1.name}`);
 
 // ════ 3. Dispatch: own truck 12,000 L, carrier truck 8,000 L ════════════════════════════════════════════════════════
 const disp = (v, qty) => P(sup, `/api/orders/${order.id}/trips`, { vehicleId: v.id, stationId: aramco.id, sourceRef: `AR-${tag}-${qty}`, qty });
@@ -119,6 +122,24 @@ const ap1 = await P(sup, `/api/trips/${a1.tripId}/approve`, { note: 'مطابق'
 ok(ap1.j.trip?.status === 'Approved' && ap2.j.trip?.status === 'Approved', 'operations approve both trips');
 const rec = (await G(sup, `/api/orders/${order.id}/reconciliation`)).j;
 ok(rec && rec.s !== 404, 'shipment reconciliation available for the order');
+
+// ════ 4b. Site balance and consumption traced to equipment ═════════════════════════════════════════════════════════
+let cons = (await G(admin, `/api/sites/${C1.id}/consumption?from=${today}&to=${today}`)).j;
+let ct1 = cons.tanks.find(x => x.id === tank.j.id);
+const rc1 = ct1?.receipts.find(x => x.tripId === a1.tripId), rc2 = ct1?.receipts.find(x => x.tripId === a2.tripId);
+ok(ct1 && near(ct1.received, 11995 + 7998) && near(ct1.closing, ct1.balanceNow), `site tank received ${ct1?.received} L from the two approved trips; closing = book balance ${ct1?.balanceNow}`);
+ok(rc1 && near(rc1.qty, 11995) && near(rc1.meterDelivered, 11995) && near(rc1.receiptQty, 11995) && rc1.orderNo === order.no && rc1.receiptNo, `${a1.tripNo}: tank receipt ${rc1?.qty} = meter ${rc1?.meterDelivered} = receipt ${rc1?.receiptQty} (${rc1?.receiptNo}), order ${rc1?.orderNo}`);
+ok(rc2 && near(rc2.qty, 7998) && near(rc2.meterDelivered, 7998) && near(rc2.receiptQty, 7998), `${a2.tripNo}: tank receipt ${rc2?.qty} = meter ${rc2?.meterDelivered} = receipt ${rc2?.receiptQty}`);
+const issue = (qty, equipment, equipmentMeter, ref) => P(admin, `/api/sites/${C1.id}/tanks/${tank.j.id}/movements`, { kind: 'Issue', qty, equipment, equipmentMeter, receivedBy: 'مشغل المعدة', ref });
+const i1 = await issue(600, 'مولد 3', 1200, 'SR-1'), i2 = await issue(450, 'مولد 3', 1215, 'SR-2'), i3 = await issue(900, 'حفار 12', 5400, 'SR-3');
+const back = await issue(100, 'مولد 3', 1100, 'SR-4');
+ok(i1.s === 200 && i2.s === 200 && i3.s === 200 && back.s >= 400, 'issues to «مولد 3» (twice, hour meter 1,200 → 1,215) and «حفار 12»; a meter reading lower than the last is refused');
+cons = (await G(admin, `/api/sites/${C1.id}/consumption?from=${today}&to=${today}`)).j;
+ct1 = cons.tanks.find(x => x.id === tank.j.id);
+const gen3 = cons.equipment.find(x => x.equipment === 'مولد 3');
+ok(near(ct1.issued, 1950) && near(ct1.closing, ct1.opening + ct1.received - 1950) && near(ct1.closing, ct1.balanceNow), `tank: opening ${ct1.opening} + received ${ct1.received} − issued ${ct1.issued} = closing ${ct1.closing} = book balance`);
+ok(gen3 && near(gen3.liters, 1050) && gen3.times === 2 && near(gen3.meterSpan, 15) && near(gen3.litersPerUnit, 30), `«مولد 3»: 1,050 L in 2 issues, 15 hours → ${gen3?.litersPerUnit} L/hour; each issue traceable to its voucher and receiver`);
+
 
 // ════ 5. Dues and costs: driver allowance, diesel, carrier bill ═════════════════════════════════════════════════════
 const gen = await P(admin, '/api/allowances/generate', {});
@@ -173,6 +194,11 @@ const pay = await P(admin, `/api/allowances/${al1.id}/pay`, { amount: 250, metho
 const pb = await P(admin, `/api/carrier-bills/${bill.j.id}/pay`, { amount: 300, method: 'تحويل' });
 const col = await P(admin, `/api/invoices/${inv.j.id}/collect`, { amount: 1000, method: 'تحويل' });
 ok(pay.s === 200 && pb.s === 200 && col.s === 200, 'allowance paid, carrier bill partly paid (300 of 644), customer invoice partly collected');
+const key = randomUUID();
+const k1 = await P(admin, `/api/carrier-bills/${bill.j.id}/pay`, { amount: 100, method: 'تحويل', clientId: key });
+const k2 = await P(admin, `/api/carrier-bills/${bill.j.id}/pay`, { amount: 100, method: 'تحويل', clientId: key });
+const billNow = (await G(admin, `/api/carrier-bills/${bill.j.id}`)).j;
+ok(k1.s === 200 && k2.s === 200 && near(billNow.paid ?? billNow.bill?.paid, 400), `the same payment sent twice (same key) is recorded once: paid ${billNow.paid ?? billNow.bill?.paid} of 644`);
 const over = await P(admin, `/api/allowances/${al1.id}/pay`, { amount: 1, method: 'تحويل' });
 ok(over.s >= 400, 'paying an allowance beyond its amount is refused');
 console.log(process.exitCode ? '\nlogistics-e2e: FAILURES' : '\nlogistics-e2e: all passed');

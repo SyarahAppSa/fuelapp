@@ -15,7 +15,8 @@ public record TankInput([Required, StringLength(100, MinimumLength = 1)] string 
     DateTimeOffset? SensorAt, bool IsActive = true);
 /// <summary>Kind: Issue (صرف), Transfer (تحويل to <see cref="ToTankId"/>), Count (جرد: <see cref="Qty"/> is the measured quantity).</summary>
 public record MovementInput([Required, RegularExpression("^(Issue|Transfer|Count)$")] string Kind, [Range(typeof(decimal), "0", "10000000")] decimal Qty,
-    Guid? ToTankId, DateTimeOffset? At, [StringLength(60)] string? Ref, [StringLength(500)] string? Note);
+    Guid? ToTankId, DateTimeOffset? At, [StringLength(60)] string? Ref, [StringLength(500)] string? Note,
+    [StringLength(80)] string? Equipment = null, [Range(typeof(decimal), "0", "100000000")] decimal? EquipmentMeter = null, [StringLength(100)] string? ReceivedBy = null);
 public record SetTankInput(Guid? TankId);
 public record ChargeInput(Guid TripId, [Required, RegularExpression("^(Waiting|Toll|Return|Other)$")] string Kind, [Range(typeof(decimal), "0.01", "1000000")] decimal Amount,
     [Required, StringLength(500, MinimumLength = 3)] string Note);
