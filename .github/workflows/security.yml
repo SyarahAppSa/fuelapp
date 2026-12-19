@@ -48,9 +48,10 @@ jobs:
           DB_OWNER_PASSWORD: ci_owner
           DB_APP_PASSWORD: ci_app
         run: |
+          (cd web && npm ci && npm run build && cp -r dist ../backend/src/FuelUp.Api/wwwroot)   # web-functional drives the built dashboard
           cd backend/src/FuelUp.Api && (dotnet run --launch-profile http > ../../../api.log 2>&1 &)
           for i in $(seq 1 90); do curl -sf localhost:5004/health && break; sleep 2; done
-          cd ../../../tests && node e2e.mjs && node concurrency.mjs && sleep 61 && node security.mjs && sleep 61 && npx -y playwright@1 install chromium >/dev/null && node web-functional.mjs
+          cd ../../../tests && node e2e.mjs && node concurrency.mjs && sleep 61 && node security.mjs && sleep 61 && npm i --no-save --no-package-lock playwright@1.63.0 >/dev/null && npx playwright install --with-deps chromium >/dev/null && node web-functional.mjs
       - if: failure()
         run: tail -200 api.log
 
@@ -123,7 +124,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: docker build -t fuelup-api backend && docker build -t fuelup-web web
       - name: Image vulnerabilities (fails on HIGH/CRITICAL with a fix available)
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.28.0
         with: { image-ref: fuelup-api, severity: "HIGH,CRITICAL", ignore-unfixed: true, exit-code: "1" }
-      - uses: aquasecurity/trivy-action@0.28.0
+      - uses: aquasecurity/trivy-action@v0.28.0
         with: { image-ref: fuelup-web, severity: "HIGH,CRITICAL", ignore-unfixed: true, exit-code: "1" }
