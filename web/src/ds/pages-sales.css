@@ -1,0 +1,150 @@
+/* Logistics pages: «المبيعات والعقود» (carriers, contracts & tariffs, quotes) and «المالية» (allowances, carrier bills, operating costs,
+   profitability). Tokens only (dark mode follows); class prefix .sl-. Imported once by src/sales.tsx. */
+
+/* ── shared ──────────────────────────────────────────────────────────────── */
+.sl-body { display: flex; flex-direction: column; gap: var(--sp-4) }
+.sl-valid { display: inline-flex; flex-direction: column; gap: 2px; align-items: flex-start; min-width: 0 }
+.sl-valid .sub { font-size: 11px; white-space: nowrap }
+.sl-money { font-family: var(--f-num); font-weight: 700; white-space: nowrap }
+.sl-money small { font-family: var(--f-body); font-weight: 500; color: var(--ink-3); font-size: 11px; margin-inline-start: 3px }
+.sl-pos { color: var(--ok) } .sl-neg { color: var(--crit) }
+.sl-muted { color: var(--ink-3) }
+.sl-actions { display: inline-flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end }
+.sl-chips { display: flex; flex-wrap: wrap; gap: 6px }
+.sl-chip { display: inline-flex; align-items: center; gap: 5px; padding: 4px 11px; border-radius: var(--r-pill); border: 1px solid var(--line-strong); background: var(--surface);
+  color: var(--ink-2); font-size: var(--fs-xs); font-weight: 600; cursor: pointer; font-family: inherit }
+.sl-chip[aria-pressed="true"] { background: var(--brand-soft); border-color: var(--brand); color: var(--brand) }
+.sl-chip:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px }
+.sl-inline-add { display: flex; gap: 6px } .sl-inline-add input { flex: 1; min-width: 0 }
+.sl-switch { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border-radius: var(--r-md); background: var(--surface-2); border: 1px solid var(--line) }
+.sl-switch b { display: block; font-size: var(--fs-sm) } .sl-switch small { color: var(--ink-3); font-size: var(--fs-xs) }
+.sl-switch input { width: 40px; height: 22px; flex: none; accent-color: var(--brand) }
+.sl-note { font-size: var(--fs-xs); color: var(--ink-3); line-height: 1.6 }
+.sl-tag { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 700; padding: 1px 8px; border-radius: var(--r-pill); background: var(--surface-3); color: var(--ink-2); white-space: nowrap }
+.sl-tag.brand { background: var(--brand-soft); color: var(--brand) } .sl-tag.ok { background: var(--ok-soft); color: var(--ok) } .sl-tag.warn { background: var(--warn-soft); color: var(--warn) }
+.sl-dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px 16px; margin: 0 }
+.sl-dl > div { min-width: 0 } .sl-dl dt { font-size: var(--fs-xs); color: var(--ink-3); margin-bottom: 2px } .sl-dl dd { margin: 0; font-weight: 600; overflow-wrap: anywhere }
+.sl-sec { font-size: var(--fs-sm); font-weight: 700; color: var(--ink-2); margin: 6px 0 0; display: flex; align-items: center; gap: 8px }
+.sl-sec::after { content: ""; flex: 1; height: 1px; background: var(--line) }
+.sl-empty-line { padding: 14px; text-align: center; color: var(--ink-3); font-size: var(--fs-sm) }
+.ds-drawer-b .ds-card { box-shadow: none }
+
+/* money figure: recorded = plain; estimated = dotted underline + «تقديري» */
+.sl-fig { display: inline-flex; flex-direction: column; align-items: flex-end; line-height: 1.25; cursor: help; border-radius: 4px }
+.sl-fig .num { font-weight: 600 } .sl-fig.b .num { font-weight: 800 }
+.sl-fig.est .num { color: var(--ink-2); text-decoration: underline dotted color-mix(in srgb, var(--warn) 80%, transparent); text-underline-offset: 3px; text-decoration-thickness: 1.5px }
+.sl-fig.est small { font-size: 10px; font-weight: 700; color: var(--warn) }
+.sl-fig.none { color: var(--ink-3); cursor: default }
+.sl-fig:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px }
+.sl-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; font-size: var(--fs-xs); color: var(--ink-3) }
+.sl-legend .sl-fig { cursor: default }
+
+/* payment */
+.sl-pay-left { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--r-md); background: var(--brand-soft) }
+.sl-pay-left span { color: var(--ink-2); font-size: var(--fs-sm) } .sl-pay-left b { font-size: 20px; color: var(--ink) } .sl-pay-left .btn { margin-inline-start: auto }
+.sl-paid { display: inline-flex; flex-direction: column; gap: 3px; min-width: 110px; align-items: stretch }
+.sl-paid-b { height: 5px; border-radius: 3px; background: var(--surface-3); overflow: hidden; display: block } .sl-paid-b i { display: block; height: 100%; background: var(--ok); border-radius: 3px }
+.sl-paid .sub { font-size: 11px; text-align: end }
+
+/* ── carriers ────────────────────────────────────────────────────────────── */
+.sl-carrier { display: flex; align-items: center; gap: 10px; min-width: 0 }
+.sl-carrier-ic { flex: none; width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: var(--surface-2); color: var(--ink-2) }
+.sl-carrier-ic.ok { background: var(--ok-soft); color: var(--ok) }
+.sl-fleet { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px }
+.sl-pick { border: 1px solid var(--line); border-radius: var(--r-md); display: flex; flex-direction: column; min-width: 0; background: var(--surface) }
+.sl-pick-h { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--line); font-weight: 700; font-size: var(--fs-sm) }
+.sl-pick-h .ds-count { margin-inline-start: auto }
+.sl-pick .ds-search { margin: 8px 10px 4px }
+.sl-pick ul { list-style: none; margin: 0; padding: 4px 6px 8px; max-height: 300px; overflow: auto; display: flex; flex-direction: column; gap: 2px }
+.sl-pick li label { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: var(--r-sm); cursor: pointer; font-size: var(--fs-sm) }
+.sl-pick li label:hover { background: var(--surface-2) }
+.sl-pick li input { width: 16px; height: 16px; flex: none; accent-color: var(--brand) }
+.sl-pick li .sub { margin-inline-start: auto; font-size: 11px; white-space: nowrap }
+.sl-pick li.other label { opacity: .75 }
+
+/* ── contracts & tariffs ─────────────────────────────────────────────────── */
+.sl-lane { display: flex; flex-direction: column; gap: 2px; min-width: 0 }
+.sl-lane b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.sl-lane span { font-size: var(--fs-xs); color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.sl-rate { display: inline-flex; flex-direction: column; align-items: flex-end }
+.sl-rate b { font-family: var(--f-num); font-size: var(--fs-md) } .sl-rate small { font-size: 11px; color: var(--ink-3) }
+tr.sl-old td { color: var(--ink-3) } tr.sl-old .sl-rate b { text-decoration: line-through; text-decoration-color: var(--ink-3) }
+.sl-sidehint { padding: 10px 12px; border-radius: var(--r-md); background: var(--surface-2); font-size: var(--fs-xs); color: var(--ink-2); line-height: 1.6 }
+
+/* ── quotes ──────────────────────────────────────────────────────────────── */
+.sl-qform { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: var(--sp-4); align-items: start }
+.sl-qform-m { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0 }
+.sl-qform-s { position: sticky; top: calc(var(--top-h) + 12px); display: flex; flex-direction: column; gap: var(--sp-4) }
+.sl-src { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border-radius: var(--r-md); border: 1px solid var(--line); background: var(--surface-2) }
+.sl-src > svg { flex: none; margin-top: 2px }
+.sl-src.tariff { border-color: color-mix(in srgb, var(--ok) 45%, var(--line)); background: var(--ok-soft) } .sl-src.tariff > svg { color: var(--ok) }
+.sl-src.manual { border-color: color-mix(in srgb, var(--warn) 50%, var(--line)); background: var(--warn-soft) } .sl-src.manual > svg { color: var(--warn) }
+.sl-src.wait > svg { color: var(--ink-3) }
+.sl-src-t { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1 } .sl-src-t b { font-size: var(--fs-sm) } .sl-src-t span { font-size: var(--fs-xs); color: var(--ink-2); line-height: 1.6 }
+.sl-src .btn { flex: none; align-self: center }
+.sl-pickrow td:first-child { width: 36px }
+.sl-pickrow input[type=radio] { width: 18px; height: 18px; accent-color: var(--brand) }
+tr.sl-picked td { background: var(--brand-soft) }
+tr.sl-picked td:first-child { box-shadow: inset -3px 0 0 var(--brand) }
+tr.sl-off td { color: var(--ink-3) }
+.sl-avail { display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-xs); white-space: nowrap }
+.sl-avail i { width: 7px; height: 7px; border-radius: 50%; background: var(--ink-3) } .sl-avail.ok i { background: var(--ok) } .sl-avail.warn i { background: var(--warn) }
+.sl-sum { display: flex; flex-direction: column; gap: 0 }
+.sl-sum > div { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 9px 0; border-bottom: 1px dashed var(--line) }
+.sl-sum > div:last-child { border-bottom: 0 }
+.sl-sum dt { color: var(--ink-2); font-size: var(--fs-sm) } .sl-sum dt small { display: block; color: var(--ink-3); font-size: 11px }
+.sl-sum dd { margin: 0; font-family: var(--f-num); font-weight: 700; text-align: end }
+.sl-sum .total dd { font-size: 20px } .sl-sum .margin dd { font-size: 20px }
+.sl-sum .margin.pos dd { color: var(--ok) } .sl-sum .margin.neg dd { color: var(--crit) }
+.sl-marginbar { height: 8px; border-radius: 4px; background: var(--surface-3); overflow: hidden; display: flex; margin: 4px 0 2px }
+.sl-marginbar i { display: block; height: 100% } .sl-marginbar .c { background: var(--ins-muted, var(--line-strong)) } .sl-marginbar .m { background: var(--ok) } .sl-marginbar .m.neg { background: var(--crit) }
+.sl-qhead-amt { display: flex; flex-wrap: wrap; gap: 10px 26px; align-items: flex-end }
+.sl-qhead-amt > div { display: flex; flex-direction: column } .sl-qhead-amt span { font-size: var(--fs-xs); color: var(--ink-3) } .sl-qhead-amt b { font-family: var(--f-num); font-size: 22px }
+.sl-qhead-amt .pos b { color: var(--ok) } .sl-qhead-amt .neg b { color: var(--crit) }
+.sl-hist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column }
+.sl-hist li { display: grid; grid-template-columns: 14px minmax(0, 1fr); gap: 10px; padding: 0 0 14px; position: relative }
+.sl-hist li::before { content: ""; position: absolute; inset-inline-start: 6px; top: 14px; bottom: 0; width: 2px; background: var(--line) }
+.sl-hist li:last-child::before { display: none } .sl-hist li:last-child { padding-bottom: 0 }
+.sl-hist i { width: 14px; height: 14px; border-radius: 50%; background: var(--surface); border: 3px solid var(--brand); margin-top: 3px; z-index: 1 }
+.sl-hist li.ok i { border-color: var(--ok) } .sl-hist li.crit i { border-color: var(--crit) }
+.sl-hist b { display: block; font-size: var(--fs-sm) } .sl-hist .sub { font-size: var(--fs-xs) } .sl-hist p { margin: 2px 0 0; font-size: var(--fs-xs); color: var(--ink-2); line-height: 1.6; overflow-wrap: anywhere }
+
+/* ── allowances / bills / costs ──────────────────────────────────────────── */
+.sl-missing { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 260px; overflow: auto }
+.sl-missing li { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: var(--r-sm); background: var(--warn-soft); font-size: var(--fs-sm) }
+.sl-missing li .sub { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.sl-gen-res { display: flex; gap: 18px; flex-wrap: wrap; padding: 12px 14px; border-radius: var(--r-md); background: var(--ok-soft) }
+.sl-gen-res div { display: flex; flex-direction: column } .sl-gen-res span { font-size: var(--fs-xs); color: var(--ink-2) } .sl-gen-res b { font-family: var(--f-num); font-size: 20px }
+.sl-lines { display: flex; flex-direction: column; gap: 8px }
+.sl-line { display: grid; grid-template-columns: 22px minmax(0, 1fr) 130px; gap: 10px; align-items: center; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface) }
+.sl-line.off { opacity: .6; background: var(--surface-2) }
+.sl-line input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--brand) }
+.sl-line .sl-lane b { white-space: normal }
+.sl-line input[type=number] { text-align: end; font-family: var(--f-num) }
+.sl-line.free { grid-template-columns: minmax(0, 1fr) 130px 34px }
+.sl-totals { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border-radius: var(--r-md); background: var(--surface-2) }
+.sl-totals div { display: flex; justify-content: space-between; font-size: var(--fs-sm) } .sl-totals .t { font-weight: 800; font-size: var(--fs-md); padding-top: 4px; border-top: 1px solid var(--line) }
+.sl-kinds { display: flex; flex-wrap: wrap; gap: 6px }
+
+/* ── profit ──────────────────────────────────────────────────────────────── */
+.sl-drill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 10px; border-radius: var(--r-pill); background: var(--brand-soft); color: var(--brand); font-weight: 700; font-size: var(--fs-xs) }
+.sl-drill button { border: 0; background: none; color: inherit; cursor: pointer; display: inline-flex; padding: 2px; border-radius: 50% }
+.sl-prof td.num { white-space: nowrap }
+.sl-prof tfoot td { font-weight: 800; background: var(--surface-2); border-top: 1px solid var(--line-strong) }
+.sl-margin { display: inline-flex; align-items: center; gap: 6px; justify-content: flex-end }
+.sl-margin i { width: 34px; height: 5px; border-radius: 3px; background: var(--surface-3); overflow: hidden; display: inline-block }
+.sl-margin i b { display: block; height: 100%; background: var(--ok) } .sl-margin.neg i b { background: var(--crit) }
+
+@media (max-width: 1100px) {
+  .sl-qform { grid-template-columns: minmax(0, 1fr) }
+  .sl-qform-s { position: static }
+}
+@media (max-width: 640px) {
+  .sl-fleet { grid-template-columns: minmax(0, 1fr) }
+  .sl-line { grid-template-columns: 22px minmax(0, 1fr); } .sl-line > input[type=number], .sl-line > .fl { grid-column: 2 }
+  .sl-line.free { grid-template-columns: minmax(0, 1fr) 34px } .sl-line.free > input[type=number] { grid-column: 1 }
+  .sl-fig { align-items: flex-start }
+  .sl-qhead-amt b { font-size: 18px }
+}
+.linklike { border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; text-align: start }
+.linklike:hover { color: var(--brand); text-decoration: underline }

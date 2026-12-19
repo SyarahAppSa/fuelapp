@@ -1,0 +1,218 @@
+// «العقود والتعرفة»: customer contracts (validity, payment terms, support terms) and the tariff lines that price the work —
+// sell (customer), buy (carrier) and driver allowance («رد السائق»). A price change is a new line with its own validity: the old one is closed,
+// never edited, so every order keeps the line it was priced with. Sales: View to read, Sales: Edit to change.
+import { useState, type FormEvent } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
+import { CalendarX2, FileSignature, History, Plus, Save, Tags } from 'lucide-react'
+import { api, can, post } from '../api'
+import { useMe } from '../App'
+import { useAction, useCustomers, useStations } from '../ui'
+import { Badge, Button, CellText, DataTable, Drawer, Field, ListCard, Modal, PageHeader, SearchInput, SideCard, SplitLayout, StatusTabs, Tabs, Toolbar, type Column } from '../ds'
+import { matches } from './adminKit'
+import { BASIS, CONTRACT_STATUS, CONTRACT_TONE, SIDES, Validity, addDays, rateText, today, useCarriers, useContracts, type Contract, type Side, type Tariff } from '../sales'
+
+export default function Contracts() {
+  const { data: me } = useMe()
+  const [params, setParams] = useSearchParams()
+  const tab = params.get('tab') === 'tariffs' ? 'tariffs' : 'contracts'
+  const setTab = (t: string) => { const p = new URLSearchParams(params); if (t === 'tariffs') p.set('tab', t); else p.delete('tab'); setParams(p, { replace: true }) }
+  const contracts = useContracts()
+  return (
+    <>
+      <PageHeader title="العقود والتعرفة" icon={FileSignature} subtitle="عقود العملاء وأسعار المسارات: بيع للعميل، شراء من الناقل، ورد السائق — لكل سطر فترة سريان، والسعر القديم يبقى في السجل." />
+      <div className="adm-pagetabs"><Tabs label="العقود والتعرفة" value={tab} onChange={setTab} items={[
+        { key: 'contracts', label: 'العقود', count: contracts.data?.length }, { key: 'tariffs', label: 'التعرفة' }]} /></div>
+      {tab === 'contracts' ? <ContractsTab edit={can(me, 'Sales', 'Edit')} /> : <TariffsTab edit={can(me, 'Sales', 'Edit')} />}
+    </>
+  )
+}
+
+function ContractsTab({ edit }: { edit: boolean }) {
+  const list = useContracts()
+  const [q, setQ] = useState('')
+  const [st, setSt] = useState('')
+  const [open, setOpen] = useState<Contract | null>(null)
+  const rows = list.data ?? []
+  const shown = rows.filter(c => (!st || (st === 'force' ? c.inForce : c.status === st)) && matches(q, c.no, c.customerName, c.title))
+  const cols: Column<Contract>[] = [
+    { key: 'no', header: 'العقد', sm: 'lead', render: c => <CellText main={c.no} sub={c.title} mainNum strong /> },
+    { key: 'cu', header: 'العميل', render: c => c.customerName },
+    { key: 'v', header: 'السريان', render: c => <Validity from={c.from} to={c.to} active={c.status !== 'Suspended' && c.status !== 'Ended'} /> },
+    { key: 'p', header: 'السداد', num: true, render: c => <span className="num">{c.paymentDays} يوم</span> },
+    { key: 't', header: 'أسطر التعرفة', num: true, render: c => <span className="num">{c.tariffs}</span> },
+    { key: 's', header: 'الحالة', sm: 'full', render: c => <span className="row" style={{ gap: 6 }}><Badge tone={CONTRACT_TONE[c.status]} dot>{c.statusLabel}</Badge>{c.inForce && <span className="sl-tag ok">نافذ اليوم</span>}</span> },
+  ]
+  return (
+    <><SplitLayout side={edit && <SideCard title="عقد جديد" icon={Plus} id="ct-add" sub="بعد الحفظ افتح العقد وأضف أسعاره (تعرفة البيع)."><ContractForm onDone={c => setOpen(c)} /></SideCard>} main={
+      <ListCard tabs={<StatusTabs label="حالة العقد" value={st} onChange={setSt} items={[
+        { key: '', label: 'الكل', count: rows.length }, { key: 'force', label: 'نافذ اليوم', count: rows.filter(c => c.inForce).length },
+        ...CONTRACT_STATUS.map(([k, l]) => ({ key: k, label: l, count: rows.filter(c => c.status === k).length }))]} />}
+        toolbar={<Toolbar end={<span className="sub"><b className="num">{shown.length}</b> عقد</span>}>
+          <SearchInput value={q} onChange={e => setQ(e.target.value)} placeholder="رقم العقد أو العميل" aria-label="بحث في العقود" maxLength={60} />
+        </Toolbar>}>
+        <DataTable columns={cols} rows={list.data ? shown : undefined} rowKey={c => c.id} loading={list.isLoading} error={list.error} onRowClick={setOpen} rowAttrs={c => ({ 'data-id': c.id })}
+          empty={rows.length ? 'لا عقود مطابقة.' : 'لا توجد عقود بعد.'} />
+      </ListCard>} />
+      <Drawer open={!!open} onClose={() => setOpen(null)} width={860} title={open ? `${open.no} — ${open.customerName}` : ''}>
+        {open && <ContractPanel key={open.id} contract={rows.find(c => c.id === open.id) ?? open} edit={edit} />}
+      </Drawer></>
+  )
+}
+
+function ContractForm({ contract, onDone }: { contract?: Contract; onDone?: (c: Contract) => void }) {
+  const act = useAction()
+  const customers = useCustomers()
+  function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    const form = e.currentTarget, f = new FormData(form)
+    const g = (k: string) => String(f.get(k) ?? '').trim() || undefined
+    const body = { customerId: g('customerId'), title: g('title'), from: g('from'), to: g('to') ?? null, paymentDays: Number(f.get('paymentDays') || 30), status: g('status'),
+      supportTerms: g('supportTerms'), notes: g('notes') }
+    act.run(async () => {
+      const c = contract ? await api<Contract>(`/api/contracts/${contract.id}`, { method: 'PUT', body: JSON.stringify(body) }) : await post<Contract>('/api/contracts', body)
+      if (!contract) form.reset()
+      onDone?.({ ...contract, ...c } as Contract)
+    }, contract ? 'حُفظ العقد.' : 'أُنشئ العقد.')
+  }
+  return (
+    <form className="adm-form" onSubmit={submit} data-contract-form>
+      {act.banner}
+      <Field label="العميل" required><select name="customerId" required defaultValue={contract?.customerId ?? ''} key={customers.data ? 'l' : 'w'}><option value="">اختر</option>
+        {customers.data?.map(c => <option key={c.id} value={c.id}>{c.name} — {c.site}</option>)}</select></Field>
+      <Field label="عنوان العقد" required><input name="title" required maxLength={150} defaultValue={contract?.title} placeholder="مثال: نقل ديزل لمشاريع 2027" /></Field>
+      <div className="adm-grid two">
+        <Field label="يبدأ" required><input name="from" type="date" required defaultValue={contract?.from ?? today()} /></Field>
+        <Field label="ينتهي" hint="فارغ = مفتوح"><input name="to" type="date" defaultValue={contract?.to ?? ''} /></Field>
+        <Field label="مهلة السداد (يوم)"><input name="paymentDays" type="number" min={0} max={365} defaultValue={contract?.paymentDays ?? 30} /></Field>
+        <Field label="الحالة"><select name="status" defaultValue={contract?.status ?? 'Active'}>{CONTRACT_STATUS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
+      </div>
+      <Field label="شروط الدعم" hint="ساعات التغطية وزمن الاستجابة المتفق عليها."><textarea name="supportTerms" rows={2} maxLength={1000} defaultValue={contract?.supportTerms} /></Field>
+      <Field label="ملاحظات"><textarea name="notes" rows={2} maxLength={1000} defaultValue={contract?.notes} /></Field>
+      <div><Button type="submit" variant="primary" icon={contract ? Save : Plus} loading={act.busy}>{contract ? 'حفظ العقد' : 'إنشاء العقد'}</Button></div>
+    </form>
+  )
+}
+
+function ContractPanel({ contract, edit }: { contract: Contract; edit: boolean }) {
+  const [all, setAll] = useState(true)
+  const lines = useQuery({ queryKey: ['tariffs', 'contract', contract.id, all], queryFn: () => api<Tariff[]>(`/api/tariffs?contractId=${contract.id}&all=${all}`) })
+  const [adding, setAdding] = useState(false)
+  return (
+    <div className="adm-form">
+      <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}><Badge tone={CONTRACT_TONE[contract.status]} dot>{contract.statusLabel}</Badge>
+        {contract.inForce ? <span className="sl-tag ok">نافذ اليوم — يسعّر عروض العميل</span> : <span className="sl-tag warn">غير نافذ اليوم — لا يسعّر العروض</span>}</div>
+      <h3 className="sl-sec"><Tags size={16} aria-hidden />أسعار العقد (تعرفة البيع)</h3>
+      <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+        {edit && <Button size="sm" variant={adding ? 'secondary' : 'primary'} icon={Plus} onClick={() => setAdding(!adding)}>{adding ? 'إغلاق' : 'سطر سعر جديد'}</Button>}
+        <label className="fl inline"><input type="checkbox" checked={all} onChange={e => setAll(e.target.checked)} /><span>إظهار الأسطر المنتهية (السجل)</span></label>
+      </div>
+      {adding && <div className="ds-card" style={{ padding: 14 }}><TariffForm side="Sell" contract={contract} onDone={() => setAdding(false)} /></div>}
+      <TariffTable rows={lines.data} loading={lines.isLoading} error={lines.error} side="Sell" edit={edit} empty="لا أسعار على هذا العقد بعد؛ العروض ستحتاج سعرًا يدويًا بسبب." />
+      {edit && <><h3 className="sl-sec"><FileSignature size={16} aria-hidden />بيانات العقد</h3><ContractForm contract={contract} /></>}
+    </div>
+  )
+}
+
+function TariffsTab({ edit }: { edit: boolean }) {
+  const [side, setSide] = useState<Side>('Sell')
+  const [all, setAll] = useState(false)
+  const [q, setQ] = useState('')
+  const list = useQuery({ queryKey: ['tariffs', side, all], queryFn: () => api<Tariff[]>(`/api/tariffs?side=${side}&all=${all}`) })
+  const shown = list.data?.filter(t => matches(q, t.customer, t.carrier, t.station, t.product, t.vehicleKind, t.contractNo, t.note))
+  const meta = SIDES.find(s => s[0] === side)!
+  return (
+    <SplitLayout side={edit && <SideCard title={`سطر ${meta[1]}`} icon={Plus} id="tf-add" sub={meta[2]}><TariffForm key={side} side={side} /></SideCard>} main={
+      <ListCard tabs={<StatusTabs label="نوع التعرفة" value={side} onChange={k => setSide(k as Side)} items={SIDES.map(([k, l]) => ({ key: k, label: l, count: k === side ? list.data?.length : undefined }))} />}
+        toolbar={<Toolbar end={<span className="sub"><b className="num">{shown?.length ?? 0}</b> سطر</span>}>
+          <SearchInput value={q} onChange={e => setQ(e.target.value)} placeholder="العميل أو الناقل أو الموقع أو المنتج" aria-label="بحث في التعرفة" maxLength={60} />
+          <label className="fl inline"><input type="checkbox" checked={all} onChange={e => setAll(e.target.checked)} /><span>إظهار المنتهية</span></label>
+        </Toolbar>}>
+        <TariffTable rows={shown} loading={list.isLoading} error={list.error} side={side} edit={edit} empty={`لا أسطر «${meta[1]}» بعد.`} />
+      </ListCard>} />
+  )
+}
+
+function TariffTable({ rows, loading, error, side, edit, empty }: { rows?: Tariff[]; loading?: boolean; error?: unknown; side: Side; edit: boolean; empty: string }) {
+  const [ending, setEnding] = useState<Tariff | null>(null)
+  const party: Column<Tariff> = side === 'Buy'
+    ? { key: 'party', header: 'الناقل', sm: 'lead', render: t => <span className="sl-lane"><b>{t.carrier ?? '—'}</b>{t.customer && <span>للعميل: {t.customer}</span>}</span> }
+    : side === 'Sell'
+      ? { key: 'party', header: 'العميل / العقد', sm: 'lead', render: t => <span className="sl-lane"><b>{t.customer ?? '—'}</b>{t.contractNo && <span className="num">العقد {t.contractNo}</span>}</span> }
+      : { key: 'party', header: 'الوجهة', sm: 'lead', render: t => <span className="sl-lane"><b>{t.customer ?? 'أي وجهة'}</b></span> }
+  const cols: Column<Tariff>[] = [
+    party,
+    { key: 'lane', header: 'المسار', render: t => <span className="sl-lane"><b>{t.station ?? 'أي موقع تحميل'}</b><span>{[t.product ?? 'أي منتج', t.vehicleKind].filter(Boolean).join(' · ')}</span></span> },
+    { key: 'rate', header: 'السعر', num: true, render: t => <span className="sl-rate"><b>{rateText(t.rate)}</b><small>ر.س {BASIS[t.basis]}{t.minCharge ? ` · حد أدنى ${rateText(t.minCharge)}` : ''}</small></span> },
+    { key: 'v', header: 'السريان', render: t => <Validity from={t.from} to={t.to} active={t.isActive} /> },
+    { key: 'n', header: 'ملاحظة', wrap: true, sm: 'hide', render: t => <span className="sub">{t.note ?? ''}</span> },
+    ...(edit ? [{ key: 'x', header: <span className="sr">إجراء</span>, smLabel: 'إجراء', render: (t: Tariff) => (!t.to || t.to >= today()) && t.isActive
+      ? <Button size="sm" variant="quiet" icon={CalendarX2} onClick={() => setEnding(t)}>إنهاء</Button> : <span className="sub"><History size={13} aria-hidden /> سجل</span> }] : []),
+  ]
+  return <>
+    <DataTable columns={cols} rows={rows} rowKey={t => t.id} loading={loading} error={error} empty={empty} rowAttrs={t => ({ 'data-id': t.id })}
+      rowClass={t => t.to && t.to < today() ? 'sl-old' : undefined} />
+    {ending && <EndTariff t={ending} onClose={() => setEnding(null)} />}
+  </>
+}
+
+function EndTariff({ t, onClose }: { t: Tariff; onClose: () => void }) {
+  const act = useAction()
+  const [to, setTo] = useState(today())
+  return <Modal open onClose={onClose} title="إنهاء سريان سطر التعرفة" width={440}
+    actions={<><Button variant="danger" icon={CalendarX2} loading={act.busy} onClick={() => act.run(async () => { await post(`/api/tariffs/${t.id}/end`, { to }); onClose() }, 'أُنهي سريان السطر.')}>إنهاء السريان</Button>
+      <Button onClick={onClose}>إلغاء</Button></>}>
+    <div className="adm-form">
+      {act.banner}
+      <p className="sl-note">{t.sideLabel} · {t.customer ?? t.carrier ?? 'عام'} · <span className="num">{rateText(t.rate)}</span> ر.س {BASIS[t.basis]} · من <span className="num">{t.from}</span>. يبقى السطر في السجل، والطلبات المسعّرة به تحتفظ بسعرها.</p>
+      <Field label="آخر يوم سريان" required><input type="date" value={to} min={addDays(t.from, -1)} onChange={e => setTo(e.target.value)} /></Field>
+    </div>
+  </Modal>
+}
+
+/** New tariff line; the fields follow the side (sell: contract or customer, buy: carrier, allowance: optional destination). */
+export function TariffForm({ side, contract, onDone }: { side: Side; contract?: Contract; onDone?: () => void }) {
+  const act = useAction()
+  const customers = useCustomers(), stations = useStations(), carriers = useCarriers(side === 'Buy'), contracts = useContracts(side === 'Sell' && !contract)
+  const [basis, setBasis] = useState<'PerLiter' | 'PerTrip'>(side === 'Allowance' ? 'PerTrip' : 'PerLiter')
+  function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    const form = e.currentTarget, f = new FormData(form)
+    const g = (k: string) => String(f.get(k) ?? '').trim() || undefined
+    const n = (k: string) => g(k) ? Number(g(k)) : undefined
+    const body = { side, contractId: contract?.id ?? g('contractId'), customerId: g('customerId'), carrierId: g('carrierId'), stationId: g('stationId'), product: g('product'), vehicleKind: g('vehicleKind'),
+      basis, rate: n('rate'), minCharge: n('minCharge'), from: g('from'), to: g('to'), note: g('note') }
+    act.run(async () => { await post('/api/tariffs', body); form.reset(); onDone?.() }, 'أُضيف سطر التعرفة. إن وُجد سطر مفتوح لنفس المسار أُنهي سريانه قبل يوم من بداية الجديد.')
+  }
+  return (
+    <form className="adm-form" onSubmit={submit} data-tariff-form={side}>
+      {act.banner}
+      {side === 'Sell' && !contract && <>
+        <Field label="العقد" hint="أسعار العقد تسبق أسعار العميل العامة ما دام العقد نافذًا."><select name="contractId" defaultValue=""><option value="">— بدون عقد —</option>
+          {contracts.data?.map(c => <option key={c.id} value={c.id}>{c.no} — {c.customerName}</option>)}</select></Field>
+        <Field label="العميل" hint="مطلوب إن لم تختر عقدًا."><select name="customerId" defaultValue=""><option value="">— من العقد —</option>{customers.data?.map(c => <option key={c.id} value={c.id}>{c.name} — {c.site}</option>)}</select></Field>
+      </>}
+      {side === 'Buy' && <>
+        <Field label="الناقل" required><select name="carrierId" required defaultValue=""><option value="">اختر</option>{carriers.data?.map(c => <option key={c.id} value={c.id}>{c.name}{c.approved ? '' : ' (غير معتمد)'}</option>)}</select></Field>
+        <Field label="العميل / الوجهة" hint="فارغ = لكل الوجهات."><select name="customerId" defaultValue=""><option value="">أي وجهة</option>{customers.data?.map(c => <option key={c.id} value={c.id}>{c.name} — {c.site}</option>)}</select></Field>
+      </>}
+      {side === 'Allowance' && <Field label="الوجهة" hint="فارغ = لكل الوجهات."><select name="customerId" defaultValue=""><option value="">أي وجهة</option>{customers.data?.map(c => <option key={c.id} value={c.id}>{c.name} — {c.site}</option>)}</select></Field>}
+      <Field label="موقع التحميل" hint="فارغ = أي موقع."><select name="stationId" defaultValue=""><option value="">أي موقع</option>{stations.data?.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>
+      <div className="adm-grid two">
+        <Field label="المنتج"><input name="product" maxLength={40} placeholder="أي منتج" list="sl-products" /></Field>
+        <Field label="نوع المركبة"><input name="vehicleKind" maxLength={40} placeholder="أي مركبة" /></Field>
+      </div>
+      <datalist id="sl-products"><option value="ديزل" /><option value="بنزين 91" /><option value="بنزين 95" /><option value="مياه" /></datalist>
+      <div className="fl"><span>أساس السعر</span><div className="seg" role="radiogroup" aria-label="أساس السعر">
+        {(['PerLiter', 'PerTrip'] as const).map(b => <button key={b} type="button" role="radio" aria-checked={basis === b} className={basis === b ? 'on' : ''} onClick={() => setBasis(b)}>{BASIS[b]}</button>)}</div></div>
+      <div className="adm-grid two">
+        <Field label={`السعر (ر.س ${BASIS[basis]})`} required><input name="rate" type="number" step="0.0001" min={0.0001} max={1000000} required inputMode="decimal" /></Field>
+        <Field label="حد أدنى للرحلة" hint="اختياري"><input name="minCharge" type="number" step="0.01" min={0} max={1000000} inputMode="decimal" /></Field>
+        <Field label="يسري من" required><input name="from" type="date" required defaultValue={today()} /></Field>
+        <Field label="حتى" hint="فارغ = مفتوح"><input name="to" type="date" /></Field>
+      </div>
+      <Field label="ملاحظة"><input name="note" maxLength={300} /></Field>
+      <div><Button type="submit" variant="primary" icon={Plus} loading={act.busy}>إضافة السطر</Button></div>
+    </form>
+  )
+}

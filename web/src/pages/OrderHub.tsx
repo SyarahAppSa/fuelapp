@@ -82,8 +82,8 @@ export default function OrderHub() {
   const toggle = (m: typeof mode) => setMode(mode === m ? '' : m)
   const pr = h.pricing
   const priceFacts = pr && (pr.quoteId || pr.carrierId || pr.contractId) ? [
-    pr.quoteId && { k: 'عرض السعر', v: can(me, 'Sales') ? <Link className="num" to={`/quotes/${pr.quoteId}`}>{pr.quoteNo}</Link> : <span className="num">{pr.quoteNo}</span> },
-    pr.contractNo && { k: 'العقد', v: <span className="num">{pr.contractNo}</span> },
+    !!pr.quoteId && { k: 'عرض السعر', v: can(me, 'Sales') ? <Link className="num" to={`/quotes/${pr.quoteId}`}>{pr.quoteNo}</Link> : <span className="num">{pr.quoteNo}</span> },
+    !!pr.contractNo && { k: 'العقد', v: <span className="num">{pr.contractNo}</span> },
     { k: 'أساس السعر', v: pr.rateBasis === 'PerTrip' ? 'للرحلة' : 'للتر' },
     { k: 'المنفّذ', v: pr.carrierName ? <>{pr.carrierName}{pr.carrierRate != null && <span className="sub num">شراء {sar(pr.carrierRate)} {pr.rateBasis === 'PerTrip' ? 'للرحلة' : 'للتر'}</span>}</> : 'أسطول الشركة' },
   ] : []
