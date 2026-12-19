@@ -1,5 +1,5 @@
 // Roles, sections and company isolation: a server-side permission matrix.
-// For every API endpoint (all 300, enumerated from the controllers) it states which accounts may view / edit / export,
+// For every API endpoint (all 354, enumerated from the controllers) it states which accounts may view / edit / export,
 // calls it as each role and compares what the server actually allows with what the role's sections allow.
 // Then company B («الخليج») tries every list / detail / export / attachment endpoint of company A, including by id.
 // Prints both tables and fails on any violation.

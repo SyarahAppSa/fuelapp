@@ -9,7 +9,7 @@ import { useQuery } from '@tanstack/react-query'
 import { ChartNoAxesCombined, CircleDollarSign, Clock, FileSpreadsheet, Fuel, Paperclip, PauseCircle, Pencil, Plus, Receipt, Timer, TriangleAlert, Upload } from 'lucide-react'
 import { api, can, download, post, upload } from '../api'
 import { useMe } from '../App'
-import { useVehicles } from '../ui'
+import { TripLink, useVehicles } from '../ui'
 import {
   AsidePanel, Badge, Button, Card, CellText, DataTable, DateFilter, EmptyState, FactList, Field, InsightCard, KpiRow, ListCard, Modal, PageHeader, RankBars, StatStrip, StatTile,
   Tabs, Toolbar, shortDate, useToast, type Column,
@@ -74,7 +74,7 @@ export function Downtime() {
     { key: 'subj', header: 'الفريق / المعدة', render: r => <CellText main={r.subjectName} sub={r.subjectLabel} /> },
     { key: 'reason', header: 'السبب', wrap: true, render: r => <CellText main={<span data-reason={r.reason}>{r.reasonLabel}</span>} sub={r.reasonText} /> },
     { key: 'cost', header: 'التكلفة التقديرية', num: true, render: r => money(r.estimatedCost) },
-    { key: 'trip', header: 'الرحلة', render: r => r.tripNo ? <span className="num">{r.tripNo}</span> : <span className="sub">—</span> },
+    { key: 'trip', header: 'الرحلة', render: r => <TripLink id={r.tripId} no={r.tripNo} /> },
     { key: 'files', header: 'مرفقات', num: true, render: r => r.files ? <span><Paperclip size={13} aria-hidden /> {r.files}</span> : '—' },
     { key: 'e', header: <span className="sr">تعديل</span>, smLabel: 'تعديل', render: r => editor ? <Button size="sm" variant="quiet" icon={Pencil} onClick={e => { e.stopPropagation(); setEdit(r) }}>تعديل</Button> : null },
   ]
@@ -263,7 +263,7 @@ export function CostCenterView() {
   if (!q.data) return <div className="pj"><PageHeader title="مركز تكلفة المشروع" icon={ChartNoAxesCombined} crumbs={crumbs} />{q.error && <div className="err" role="alert">{(q.error as Error).message}</div>}</div>
   const d = q.data, s = d.summary
   const tripCols: Column<CostTrip>[] = [
-    { key: 'no', header: 'الرحلة', sm: 'lead', render: t => <CellText main={<span className="num">{t.tripNo}</span>} sub={`${t.date} · ${t.orderNo ?? ''}`} /> },
+    { key: 'no', header: 'الرحلة', sm: 'lead', render: t => <CellText main={<TripLink id={t.tripId} no={t.tripNo} />} sub={`${t.date} · ${t.orderNo ?? ''}`} /> },
     { key: 'site', header: 'الموقع', wrap: true, render: t => <CellText main={t.site} sub={t.carrier} /> },
     { key: 'qty', header: 'الكمية', num: true, render: t => num(t.qty, 0) },
     { key: 'rev', header: 'الإيراد', num: true, render: t => <Fig f={t.revenue} strong /> },

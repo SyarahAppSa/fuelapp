@@ -207,7 +207,7 @@ export function CertificateView() {
   const inv = c.invoice
 
   const cols: Column<CertLine>[] = [
-    { key: 'ref', header: 'التنفيذ', sm: 'lead', render: l => <CellText main={<span className="num">{l.kind === 'ChangeOrder' ? <Link to={`/projects/change-orders/${l.changeOrderId}`}>{l.ref}</Link> : l.ref}</span>}
+    { key: 'ref', header: 'التنفيذ', sm: 'lead', render: l => <CellText main={<span className="num">{l.kind === 'ChangeOrder' ? <Link to={`/projects/change-orders/${l.changeOrderId}`}>{l.ref}</Link> : l.kind === 'Trip' && l.tripId ? <TripLink id={l.tripId} no={l.ref} /> : l.ref}</span>}
       sub={l.kind === 'ChangeOrder' ? 'أمر تغيير' : l.kind === 'Progress' ? 'مطالبة إنجاز تراكمية' : l.workDate} /> },
     { key: 'desc', header: 'الوصف', wrap: true, sm: 'full', render: l => <div className="pj-desc">{l.description}
       {l.returnReason && <div className="pj-reason" data-reason>{l.status === 'Approved' ? 'ملاحظة الاعتماد: ' : 'سبب الإرجاع: '}{l.returnReason}</div>}

@@ -6,6 +6,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowRight, Boxes, CalendarClock, Coins, PackagePlus, Printer, QrCode, Undo2 } from 'lucide-react'
 import { api, can, post, type Me } from '../api'
+import { TripLink } from '../ui'
 import { qrDataUrl } from '../custody'
 import {
   Alert, Badge, Button, Card, CellText, DataTable, DateCell, Drawer, EmptyState, FactList, Field, Modal, PageHeader, Skeleton, StatStrip, StatTile, StatusTabs, ListCard, useToast, type Column,
@@ -153,7 +154,7 @@ export function BatchDrawer({ id, onClose }: { id: string | null; onClose: () =>
             { k: 'سُلّم', v: <><span className="num">{b.qty}</span> · <DateCell iso={b.deliveredAt} /></> },
             { k: 'أُرجع / مفقود / تالف', v: <span className="num">{b.returned} / {b.lost} / {b.damaged}</span> },
             { k: 'موعد الإرجاع', v: <span className="num">{day(b.dueBack)}</span> },
-            b.tripNo ? { k: 'الرحلة', v: <Link className="num" to={`/trips?open=${b.tripId}`}>{b.tripNo}</Link> } : null,
+            b.tripNo ? { k: 'الرحلة', v: <TripLink id={b.tripId} no={b.tripNo} /> } : null,
             b.unitValue != null ? { k: 'قيمة الوحدة', v: <span className="num">{n0(b.unitValue)}</span> } : null,
             b.lateFeePerDay != null ? { k: 'رسم التأخير/يوم', v: <span className="num">{n0(b.lateFeePerDay)}</span> } : null,
             b.suggestedCharge ? { k: 'الرسوم المقترحة', v: <b className="num">{n0(b.suggestedCharge)}</b> } : null,
@@ -185,7 +186,7 @@ export function BatchDrawer({ id, onClose }: { id: string | null; onClose: () =>
             { key: 't', header: 'الحركة', sm: 'lead', render: m => <CellText main={m.typeLabel} sub={m.note ?? undefined} /> },
             { key: 'q', header: 'العدد', num: true, render: m => m.qty },
             { key: 'at', header: 'التاريخ', render: m => <CellText main={<DateCell iso={m.at} />} sub={m.by} /> },
-            { key: 'tr', header: 'الرحلة', render: m => m.tripNo ? <Link className="num" to={`/trips?open=${m.tripId}`}>{m.tripNo}</Link> : '—' },
+            { key: 'tr', header: 'الرحلة', render: m => <TripLink id={m.tripId} no={m.tripNo} /> },
           ]} /></div>
           {d.charges.length > 0 && <>
             <h3 className="sg-h4"><Coins size={15} aria-hidden /> رسوم الإرجاع</h3>
