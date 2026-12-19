@@ -440,6 +440,7 @@ public class UsersController(FuelUpDb db, ActorAccessor actor, AuditWriter audit
     /// </summary>
     private async Task<(Guid?, List<Guid>, List<Guid>)> PortalScopeAsync(UserInput r)
     {
+        if (r.Role is Role.Carrier or Role.Contractor && !await ModuleGate.IsOnAsync(db, Modules.Portal)) throw new ModuleDisabledException(Modules.Portal);
         switch (r.Role)
         {
             case Role.Carrier:

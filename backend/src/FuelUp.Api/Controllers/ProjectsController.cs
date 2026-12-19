@@ -47,7 +47,7 @@ internal static class ProjectAccess
 }
 
 // ───────────────────────────── «بنود عقد المشروع» ─────────────────────────────
-[ApiController, Route("api/contracts/{contractId:guid}/items")]
+[ApiController, Route("api/contracts/{contractId:guid}/items"), Module(Modules.Projects)]
 public class ContractItemsController(FuelUpDb db, ActorAccessor actor, AuditWriter audit) : ControllerBase
 {
     /// <summary>The contract's items with their progress: contracted, approved to date, under review, remaining, and approved change orders.</summary>
@@ -168,7 +168,7 @@ public class ContractItemsController(FuelUpDb db, ActorAccessor actor, AuditWrit
 }
 
 /// <summary>Links a customer order to a project contract (and optionally one of its items): its approved trips become executed work of the contract.</summary>
-[ApiController, Route("api/orders/{orderId:guid}/contract")]
+[ApiController, Route("api/orders/{orderId:guid}/contract"), Module(Modules.Projects)]
 public class OrderContractController(FuelUpDb db, ActorAccessor actor, AuditWriter audit) : ControllerBase
 {
     [HttpPut]
@@ -198,7 +198,7 @@ public class OrderContractController(FuelUpDb db, ActorAccessor actor, AuditWrit
 }
 
 // ───────────────────────────── «أوامر التغيير» ─────────────────────────────
-[ApiController, Route("api/change-orders")]
+[ApiController, Route("api/change-orders"), Module(Modules.Projects)]
 public class ChangeOrdersController(FuelUpDb db, ActorAccessor actor, AuditWriter audit, FileStore store, SecurityEvents events) : ControllerBase
 {
     public const string OwnerType = "changeorder";
@@ -405,7 +405,7 @@ public class ChangeOrdersController(FuelUpDb db, ActorAccessor actor, AuditWrite
 }
 
 // ───────────────────────────── «مستخلص إنجاز النقل» ─────────────────────────────
-[ApiController, Route("api/certificates")]
+[ApiController, Route("api/certificates"), Module(Modules.Projects)]
 public class CertificatesController(FuelUpDb db, ActorAccessor actor, AuditWriter audit) : ControllerBase
 {
     /// <summary>An execution available for a certificate (an approved trip of the contract, or an approved change order) and whether it is already certified.</summary>

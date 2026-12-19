@@ -44,7 +44,7 @@ public class PaymentService(FuelUpDb db, AuditWriter audit)
     }
 }
 
-[ApiController, Route("api/allowances")]
+[ApiController, Route("api/allowances"), Module(Modules.Logistics)]
 public class AllowancesController(FuelUpDb db, ActorAccessor actor, AuditWriter audit, PaymentService pay) : ControllerBase
 {
     [HttpGet]
@@ -147,7 +147,7 @@ public class AllowancesController(FuelUpDb db, ActorAccessor actor, AuditWriter 
     }
 }
 
-[ApiController, Route("api/carrier-bills")]
+[ApiController, Route("api/carrier-bills"), Module(Modules.Logistics)]
 public class CarrierBillsController(FuelUpDb db, ActorAccessor actor, AuditWriter audit, PaymentService pay) : ControllerBase
 {
     [HttpGet]
@@ -254,7 +254,7 @@ public class CarrierBillsController(FuelUpDb db, ActorAccessor actor, AuditWrite
     }
 }
 
-[ApiController, Route("api/costs")]
+[ApiController, Route("api/costs"), Module(Modules.Logistics)]
 public class OperatingCostsController(FuelUpDb db, ActorAccessor actor, AuditWriter audit) : ControllerBase
 {
     [HttpGet]

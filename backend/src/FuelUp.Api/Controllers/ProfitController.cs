@@ -135,7 +135,7 @@ public class ProfitService(FuelUpDb db)
     }
 }
 
-[ApiController, Route("api/reports")]
+[ApiController, Route("api/reports"), Module(Modules.Logistics)]
 public class ProfitReportsController(FuelUpDb db, ActorAccessor actor, ProfitService svc) : ControllerBase
 {
     private static object Row(TripProfit r) => new

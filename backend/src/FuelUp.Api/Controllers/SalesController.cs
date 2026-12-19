@@ -71,8 +71,8 @@ public class CarriersController(FuelUpDb db, ActorAccessor actor, AuditWriter au
         }));
     }
 
-    [HttpPost] public Task<IActionResult> Add(CarrierInput i) => Save(null, i);
-    [HttpPut("{id:guid}")] public Task<IActionResult> Update(Guid id, CarrierInput i) => Save(id, i);
+    [HttpPost, Module(Modules.Logistics)] public Task<IActionResult> Add(CarrierInput i) => Save(null, i);
+    [HttpPut("{id:guid}"), Module(Modules.Logistics)] public Task<IActionResult> Update(Guid id, CarrierInput i) => Save(id, i);
 
     private async Task<IActionResult> Save(Guid? id, CarrierInput i)
     {
@@ -90,7 +90,7 @@ public class CarriersController(FuelUpDb db, ActorAccessor actor, AuditWriter au
     }
 
     /// <summary>Links trucks and drivers to the carrier (they become its fleet: its trips are carrier trips).</summary>
-    [HttpPut("{id:guid}/fleet")]
+    [HttpPut("{id:guid}/fleet"), Module(Modules.Logistics)]
     public async Task<IActionResult> Fleet(Guid id, CarrierFleetInput i)
     {
         var a = await actor.GetAsync(); a.Require(Section.Master, PermissionLevel.Edit);
@@ -108,7 +108,7 @@ public class CarriersController(FuelUpDb db, ActorAccessor actor, AuditWriter au
     private static string? T(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 }
 
-[ApiController, Route("api/contracts")]
+[ApiController, Route("api/contracts"), Module(Modules.Logistics, Modules.Projects)]
 public class ContractsController(FuelUpDb db, ActorAccessor actor, AuditWriter audit) : ControllerBase
 {
     [HttpGet]
@@ -147,7 +147,7 @@ public class ContractsController(FuelUpDb db, ActorAccessor actor, AuditWriter a
     }
 }
 
-[ApiController, Route("api/tariffs")]
+[ApiController, Route("api/tariffs"), Module(Modules.Logistics)]
 public class TariffsController(FuelUpDb db, ActorAccessor actor, AuditWriter audit) : ControllerBase
 {
     [HttpGet]
@@ -262,7 +262,7 @@ public static class Pricing
     }
 }
 
-[ApiController, Route("api/quotes")]
+[ApiController, Route("api/quotes"), Module(Modules.Logistics)]
 public class QuotesController(FuelUpDb db, ActorAccessor actor, AuditWriter audit, OrderService orders) : ControllerBase
 {
     [HttpGet]

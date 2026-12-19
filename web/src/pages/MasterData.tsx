@@ -2,12 +2,12 @@
 // Each tab is the list (with a quick filter) beside its «add» form; the server validates every entry.
 import { useState, type FormEvent } from 'react'
 import { Database, Fuel, Gauge, IdCard, MapPin, Plus, Truck, UserRound } from 'lucide-react'
-import { can, fmt, post } from '../api'
+import { api, can, fmt, post } from '../api'
 import { useMe } from '../App'
 import { DocsPanel } from './Documents'
 import CompanySettingsForm from './CompanySettings'
 import { driverTypes, formData, stationTypes, useAction, useCustomers, useDrivers, useMeters, useStations, useVehicles, type Customer, type Driver, type Meter, type Station, type Vehicle } from '../ui'
-import { Badge, Button, CellText, DataTable, Drawer, Field, ListCard, PageHeader, SearchInput, SideCard, SplitLayout, Tabs, Toolbar, type Column } from '../ds'
+import { Badge, Button, CellText, DataTable, Drawer, Field, ListCard, Modal, PageHeader, SearchInput, SideCard, SplitLayout, Tabs, Toolbar, type Column } from '../ds'
 import { matches } from './adminKit'
 import { useCarriers } from '../sales'
 import type { LucideIcon } from 'lucide-react'
@@ -29,6 +29,7 @@ export default function MasterData() {
   const { data: me } = useMe()
   const [tab, setTab] = useState<Tab>('stations')
   const [docsOf, setDocsOf] = useState<string | null>(null)
+  const [codeOf, setCodeOf] = useState<Customer | null>(null)
   const [q, setQ] = useState('')
   const edit = can(me, 'Master', 'Edit')
   const act = useAction()
@@ -76,6 +77,8 @@ export default function MasterData() {
   const customerCols: Column<Customer>[] = [
     { key: 'n', header: 'العميل', sm: 'lead', render: c => <CellText main={c.name} sub={c.project} strong /> },
     { key: 's', header: 'موقع التسليم', render: c => <CellText main={c.site} sub={c.recipient ? `المستلم: ${c.recipient}` : undefined} /> },
+    { key: 'code', header: 'رمز الموقع', render: c => <span className="row" style={{ gap: 6 }} data-site-code={c.code ?? ''}>{c.code ? <span className="chip tone-neutral num" dir="ltr">{c.code}</span> : <span className="sub">—</span>}
+      {edit && <Button size="sm" variant="quiet" onClick={() => setCodeOf(c)} aria-label={`تعديل رمز ${c.name}`}>تعديل</Button>}</span> },
   ]
   const meterCols: Column<Meter>[] = [
     { key: 's', header: 'الرقم التسلسلي', sm: 'lead', render: m => <b className="num">{m.serial}</b> },
@@ -138,6 +141,7 @@ export default function MasterData() {
             <Field label="العميل *"><input name="name" required maxLength={150} /></Field>
             <Field label="موقع التسليم *"><input name="site" required maxLength={200} /></Field>
             <Field label="المشروع"><input name="project" maxLength={150} /></Field>
+            <Field label="رمز الموقع" hint="رمز قصير يستخدمه العميل في ملفات الطلبات (يطابقه استيراد Excel)."><input name="code" maxLength={30} pattern={'[A-Za-z0-9._\\/\\-]{1,30}'} dir="ltr" /></Field>
             <Field label="المستلم"><input name="recipient" maxLength={100} /></Field>
             <Field label="جوال المستلم"><input name="recipientPhone" inputMode="tel" pattern="\+?[0-9 ]{7,20}" maxLength={20} dir="ltr" /></Field></>)} />}
 
@@ -150,6 +154,17 @@ export default function MasterData() {
         {tab === 'company' && <CompanySettingsForm />}
       </div>
 
+      <Modal open={!!codeOf} onClose={() => setCodeOf(null)} title={`رمز الموقع: ${codeOf?.name ?? ''}`} width={420}>
+        {codeOf && <form className="ds-stack" aria-label="رمز الموقع" onSubmit={e => {
+          e.preventDefault()
+          const code = String(new FormData(e.currentTarget).get('code') ?? '').trim()
+          act.run(async () => { await api(`/api/master/customers/${codeOf.id}/code`, { method: 'PUT', body: JSON.stringify({ code: code || null }) }); setCodeOf(null) }, 'حُفظ رمز الموقع.')
+        }}>
+          <Field label="الرمز" hint="أحرف لاتينية وأرقام؛ فارغ يحذف الرمز."><input name="code" defaultValue={codeOf.code ?? ''} maxLength={30} pattern={'[A-Za-z0-9._\\/\\-]{0,30}'} dir="ltr" autoFocus /></Field>
+          {act.banner}
+          <div className="row"><Button type="submit" variant="primary" loading={act.busy}>حفظ</Button><Button onClick={() => setCodeOf(null)}>إلغاء</Button></div>
+        </form>}
+      </Modal>
       <Drawer open={!!docsOf} onClose={() => setDocsOf(null)} width={860} title={`وثائق السائق: ${docsDriver?.name ?? ''}`}>
         {docsOf && <DocsPanel ownerKind="driver" ownerId={docsOf} />}
       </Drawer>

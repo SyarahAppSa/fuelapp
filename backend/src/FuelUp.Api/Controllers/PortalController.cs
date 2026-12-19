@@ -16,7 +16,7 @@ public record CarrierResponseInput(bool Accept, [StringLength(500)] string? Note
 /// caller chooses). A carrier sees its orders, trips, its own price and bills — never the selling price, other carriers or other trips.
 /// A contractor sees its sites: deliveries with receipt and meter, tank balances and consumption per equipment, invoices and cost per site.
 /// </summary>
-[ApiController, Route("api/portal"), Authorize]
+[ApiController, Route("api/portal"), Authorize, Module(Modules.Portal)]
 public class PortalController(FuelUpDb db, ActorAccessor actor, AuditWriter audit, FileStore? store = null) : ControllerBase
 {
     private async Task<(Actor A, Carrier C)> CarrierAsync()
@@ -189,6 +189,20 @@ public class PortalController(FuelUpDb db, ActorAccessor actor, AuditWriter audi
         return Ok(await SiteConsumption.BuildAsync(db, Mine(sites, siteId), from, to));
     }
 
+    /// <summary>
+    /// «القابلة للإرجاع» at the contractor's sites: per site the balance per kind (delivered, returned, lost, damaged, still there, overdue) and the
+    /// batches with their QR code and due-back date. No values or charges (those are the company's).
+    /// </summary>
+    [HttpGet("returnables")]
+    public async Task<IActionResult> Returnables()
+    {
+        var (_, sites) = await ContractorAsync();
+        await ModuleGate.RequireAsync(db, Modules.Returnables);
+        var list = new List<object>();
+        foreach (var s in sites) list.Add(await Controllers.Returnables.SiteAsync(db, s, money: false, canEdit: false, canCharge: false));
+        return Ok(list);
+    }
+
     /// <summary>Approved deliveries to the contractor's sites: quantity, meter and receipt; no transport cost or carrier.</summary>
     [HttpGet("deliveries")]
     public async Task<IActionResult> Deliveries([FromQuery] Guid? siteId, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to)
@@ -308,7 +322,7 @@ public class PortalController(FuelUpDb db, ActorAccessor actor, AuditWriter audi
     // ───────────── consultant («استشاري») ─────────────
 
     /// <summary>Certificates of the consultant's contracts once sent for review (drafts stay with the contractor), newest first.</summary>
-    [HttpGet("consultant/certificates")]
+    [HttpGet("consultant/certificates"), Module(Modules.Projects)]
     public async Task<IActionResult> ConsultantCertificates()
     {
         var (_, contracts) = await ConsultantAsync();
@@ -328,7 +342,7 @@ public class PortalController(FuelUpDb db, ActorAccessor actor, AuditWriter audi
         return a;
     }
 
-    [HttpGet("consultant/certificates/{id:guid}")]
+    [HttpGet("consultant/certificates/{id:guid}"), Module(Modules.Projects)]
     public async Task<IActionResult> ConsultantCertificate(Guid id)
     {
         await ConsultantCertAsync(id);
@@ -336,7 +350,7 @@ public class PortalController(FuelUpDb db, ActorAccessor actor, AuditWriter audi
     }
 
     /// <summary>The consultant decides the lines under review itself: approve (all or a smaller quantity with a reason) or return with a reason. Recorded as the consultant's account.</summary>
-    [HttpPost("consultant/certificates/{id:guid}/decide")]
+    [HttpPost("consultant/certificates/{id:guid}/decide"), Module(Modules.Projects)]
     public async Task<IActionResult> ConsultantDecide(Guid id, CertificateDecide i)
     {
         var a = await ConsultantCertAsync(id);
@@ -344,7 +358,7 @@ public class PortalController(FuelUpDb db, ActorAccessor actor, AuditWriter audi
         return Ok(await CertificatesController.DetailAsync(db, id));
     }
 
-    [HttpGet("consultant/certificates/{id:guid}/export")]
+    [HttpGet("consultant/certificates/{id:guid}/export"), Module(Modules.Projects)]
     public async Task<IActionResult> ConsultantCertificateExcel(Guid id)
     {
         await ConsultantCertAsync(id);
@@ -353,7 +367,7 @@ public class PortalController(FuelUpDb db, ActorAccessor actor, AuditWriter audi
     }
 
     /// <summary>Change orders of the consultant's contracts once submitted (drafts stay with the contractor).</summary>
-    [HttpGet("consultant/change-orders")]
+    [HttpGet("consultant/change-orders"), Module(Modules.Projects)]
     public async Task<IActionResult> ConsultantChangeOrders()
     {
         var (_, contracts) = await ConsultantAsync();
@@ -371,11 +385,11 @@ public class PortalController(FuelUpDb db, ActorAccessor actor, AuditWriter audi
         return (a, co);
     }
 
-    [HttpGet("consultant/change-orders/{id:guid}")]
+    [HttpGet("consultant/change-orders/{id:guid}"), Module(Modules.Projects)]
     public async Task<IActionResult> ConsultantChangeOrder(Guid id) => Ok(await ChangeOrdersController.DetailAsync(db, (await ConsultantCoAsync(id)).Co));
 
-    [HttpPost("consultant/change-orders/{id:guid}/approve")] public Task<IActionResult> ConsultantApprove(Guid id, ChangeOrderNote i) => ConsultantDecideCo(id, true, i.Note);
-    [HttpPost("consultant/change-orders/{id:guid}/reject")] public Task<IActionResult> ConsultantReject(Guid id, ChangeOrderNote i) => ConsultantDecideCo(id, false, i.Note);
+    [HttpPost("consultant/change-orders/{id:guid}/approve"), Module(Modules.Projects)] public Task<IActionResult> ConsultantApprove(Guid id, ChangeOrderNote i) => ConsultantDecideCo(id, true, i.Note);
+    [HttpPost("consultant/change-orders/{id:guid}/reject"), Module(Modules.Projects)] public Task<IActionResult> ConsultantReject(Guid id, ChangeOrderNote i) => ConsultantDecideCo(id, false, i.Note);
 
     private async Task<IActionResult> ConsultantDecideCo(Guid id, bool approve, string? note)
     {
@@ -385,7 +399,7 @@ public class PortalController(FuelUpDb db, ActorAccessor actor, AuditWriter audi
     }
 
     /// <summary>An attachment of a change order of the consultant's contracts (the owner's approval, a letter).</summary>
-    [HttpGet("consultant/change-orders/{id:guid}/files/{fileId:guid}")]
+    [HttpGet("consultant/change-orders/{id:guid}/files/{fileId:guid}"), Module(Modules.Projects)]
     public async Task<IActionResult> ConsultantChangeOrderFile(Guid id, Guid fileId)
     {
         await ConsultantCoAsync(id);

@@ -5,9 +5,9 @@ import qrcode from 'qrcode-generator'
 import {
   Building, Camera, ChartColumn, CircleX, ClipboardList, Clock, Database, Eye, EyeOff, FileChartColumn, FileCheck, Gauge, IdCard, KeyRound, ListTodo, LoaderCircle,
   Lock, LogIn, Package, FileText, FileSignature, Handshake, Wallet, Receipt, CircleDollarSign, ChartNoAxesCombined, PackageCheck, Scale, ShieldCheck, Siren, Truck, User, UserRoundCheck, Users as UsersIcon, Workflow, type LucideIcon,
-  ClipboardCheck, GitCompareArrows, HardHat, PauseCircle, Landmark,
+  ClipboardCheck, GitCompareArrows, HardHat, PauseCircle, Landmark, Boxes, Cog, FileSpreadsheet, LayoutGrid,
 } from 'lucide-react'
-import { api, can, enrollMfa, login, verifyMfa, type LoginStep, type Me } from './api'
+import { api, can, enrollMfa, login, moduleOn, verifyMfa, type LoginStep, type Me } from './api'
 import { Sidebar, Topbar, type NavItem } from './shell'
 import { Spinner } from './ds'
 import Dashboard from './pages/Dashboard'
@@ -44,6 +44,11 @@ import Profit from './pages/Profit'
 import Palette from './Palette'
 import Portal from './portal/Portal'
 import { isPortalRole } from './portal/common'
+import OrderImport, { OrderImportBatch } from './pages/OrderImport'
+import Returnables, { ReturnableLabels } from './pages/Returnables'
+import EquipmentList, { EquipmentLabels, EquipmentView } from './pages/Equipment'
+import Modules from './pages/Modules'
+import { Gate } from './sitegaps'
 import { CertificatesList, CertificateView, ChangeOrderForm, ChangeOrderView, ChangeOrdersList, ContractItems, ProjectContracts } from './pages/Projects'
 import { CostCenterView, CostCenters, Downtime } from './pages/ProjectOps'
 
@@ -162,40 +167,46 @@ function Layout() {
   if (isLoading) return <div className="boot"><img src="/logo_mark.png" alt="" /><Spinner /></div>
   // carrier / contractor accounts get the portal only: no office shell, menu or office calls (the server refuses them anyway)
   if (me && isPortalRole(me.role)) return <Portal me={me} />
+  // «وحدات النظام»: a module the company turned off leaves the menu (its pages show «غير مفعّلة», its API answers 403)
+  const logi = moduleOn(me, 'logistics'), proj = moduleOn(me, 'projects')
   const links: NavItem[] = [
     // «لوحة عملي»: every office account starts here (its items are filtered by permission on the server); drivers keep their own pages
     { to: '/', label: 'لوحة عملي', icon: ListTodo, group: 'يومي', show: me?.role !== 'Driver', badge: 'inbox' },
     { to: '/disruptions', label: 'مركز معالجة التعثر', icon: Siren, group: 'التشغيل', show: can(me, 'Ops') || can(me, 'Assign'), badge: 'disruptions' },
     { to: '/orders', label: 'طلبات العملاء', icon: ClipboardList, group: 'التشغيل', show: can(me, 'Ops') },
+    { to: '/orders/import', label: 'استيراد الطلبات', icon: FileSpreadsheet, group: 'التشغيل', show: can(me, 'Ops') && moduleOn(me, 'orderImport') },
     { to: '/dispatch', label: 'لوحة التوزيع', icon: Workflow, group: 'التشغيل', show: can(me, 'Ops') },
     { to: '/trips', label: 'الرحلات', icon: Truck, group: 'التشغيل', show: can(me, 'Ops') },
     { to: '/sites', label: 'تشغيل المواقع', icon: Building, group: 'التشغيل', show: can(me, 'Sites') },
-    { to: '/quotes', label: 'عروض الأسعار', icon: FileText, group: 'المبيعات والعقود', show: can(me, 'Sales') },
-    { to: '/contracts', label: 'العقود والتعرفة', icon: FileSignature, group: 'المبيعات والعقود', show: can(me, 'Sales') },
-    { to: '/carriers', label: 'الناقلون', icon: Handshake, group: 'المبيعات والعقود', show: can(me, 'Sales') },
+    { to: '/returnables', label: 'القابلة للإرجاع', icon: Boxes, group: 'التشغيل', show: can(me, 'Sites') && moduleOn(me, 'returnables') },
+    { to: '/equipment', label: 'سجل المعدات', icon: Cog, group: 'التشغيل', show: can(me, 'Sites') && moduleOn(me, 'equipment') },
+    { to: '/quotes', label: 'عروض الأسعار', icon: FileText, group: 'المبيعات والعقود', show: can(me, 'Sales') && logi },
+    { to: '/contracts', label: 'العقود والتعرفة', icon: FileSignature, group: 'المبيعات والعقود', show: can(me, 'Sales') && (logi || proj) },
+    { to: '/carriers', label: 'الناقلون', icon: Handshake, group: 'المبيعات والعقود', show: can(me, 'Sales') && logi },
     { to: '/fill-reports', label: 'تقارير التعبئة', icon: FileCheck, group: 'التوثيق والمطابقة', show: can(me, 'FillReports') },
     { to: '/loading-docs', label: 'توثيق التعبئة', icon: Camera, group: 'التوثيق والمطابقة', show: can(me, 'FillReports') },
     { to: '/fill-report', label: 'تقرير الكميات والعمليات', icon: FileChartColumn, group: 'التوثيق والمطابقة', show: can(me, 'Moves') },
     // «المشاريع»: progress certificates, change orders, contract items (contractor = Sales, reviewer = Approve)
-    { to: '/projects/certificates', label: 'المستخلصات', icon: ClipboardCheck, group: 'المشاريع', show: can(me, 'Sales') || can(me, 'Approve') },
-    { to: '/projects/change-orders', label: 'أوامر التغيير', icon: GitCompareArrows, group: 'المشاريع', show: can(me, 'Sales') || can(me, 'Approve') || can(me, 'Ops', 'Edit') },
-    { to: '/projects/contracts', label: 'بنود عقود المشاريع', icon: HardHat, group: 'المشاريع', show: can(me, 'Sales') || can(me, 'Approve') },
-    { to: '/projects/downtime', label: 'سجل التوقف', icon: PauseCircle, group: 'المشاريع', show: can(me, 'Sales') || can(me, 'Approve') || can(me, 'Ops') },
-    { to: '/projects/cost-centers', label: 'مراكز تكلفة المشاريع', icon: Landmark, group: 'المشاريع', show: can(me, 'Costs') },
+    { to: '/projects/certificates', label: 'المستخلصات', icon: ClipboardCheck, group: 'المشاريع', show: (can(me, 'Sales') || can(me, 'Approve')) && proj },
+    { to: '/projects/change-orders', label: 'أوامر التغيير', icon: GitCompareArrows, group: 'المشاريع', show: (can(me, 'Sales') || can(me, 'Approve') || can(me, 'Ops', 'Edit')) && proj },
+    { to: '/projects/contracts', label: 'بنود عقود المشاريع', icon: HardHat, group: 'المشاريع', show: (can(me, 'Sales') || can(me, 'Approve')) && proj },
+    { to: '/projects/downtime', label: 'سجل التوقف', icon: PauseCircle, group: 'المشاريع', show: (can(me, 'Sales') || can(me, 'Approve') || can(me, 'Ops')) && proj },
+    { to: '/projects/cost-centers', label: 'مراكز تكلفة المشاريع', icon: Landmark, group: 'المشاريع', show: can(me, 'Costs') && proj },
     { to: '/assign', label: 'الإسناد', icon: UserRoundCheck, group: 'الأسطول والعهد', show: can(me, 'Assign') },
     // same rule as the server (DocumentService.CanSeeDates): office roles with «ملف المركبة» too, never the driver
     { to: '/documents', label: 'وثائق المركبات والسائقين', icon: IdCard, group: 'الأسطول والعهد', show: can(me, 'Documents') || can(me, 'Ops') || can(me, 'Master') || (can(me, 'VehicleFile') && me?.role !== 'Driver') },
     { to: '/meters', label: 'العدادات', icon: Gauge, group: 'الأسطول والعهد', show: can(me, 'Meters') },
     { to: '/custody', label: 'العُهد وقطع الغيار', icon: Package, group: 'الأسطول والعهد', show: can(me, 'Custody') },
     { to: '/my-custody', label: 'عهدتي', icon: PackageCheck, group: 'الأسطول والعهد', show: !!me?.driverId },
-    { to: '/allowances', label: 'ردود السائقين', icon: Wallet, group: 'المالية', show: can(me, 'Costs') },
-    { to: '/carrier-bills', label: 'فواتير الناقلين', icon: Receipt, group: 'المالية', show: can(me, 'Costs') },
-    { to: '/costs', label: 'تكاليف التشغيل', icon: CircleDollarSign, group: 'المالية', show: can(me, 'Costs') },
-    { to: '/profit', label: 'الربحية', icon: ChartNoAxesCombined, group: 'المالية', show: can(me, 'Costs') },
+    { to: '/allowances', label: 'ردود السائقين', icon: Wallet, group: 'المالية', show: can(me, 'Costs') && logi },
+    { to: '/carrier-bills', label: 'فواتير الناقلين', icon: Receipt, group: 'المالية', show: can(me, 'Costs') && logi },
+    { to: '/costs', label: 'تكاليف التشغيل', icon: CircleDollarSign, group: 'المالية', show: can(me, 'Costs') && logi },
+    { to: '/profit', label: 'الربحية', icon: ChartNoAxesCombined, group: 'المالية', show: can(me, 'Costs') && logi },
     { to: '/attendance', label: 'الحضور والانصراف', icon: Clock, group: 'الموارد', show: true },
     { to: '/dashboard', label: 'لوحة التحكم', icon: ChartColumn, group: 'التقارير', show: can(me, 'Ops') },
     { to: '/master', label: 'البيانات الأساسية', icon: Database, group: 'الإدارة', show: can(me, 'Master') },
     { to: '/users', label: 'المستخدمون والصلاحيات', icon: UsersIcon, group: 'الإدارة', show: can(me, 'Users') },
+    { to: '/admin/modules', label: 'وحدات النظام', icon: LayoutGrid, group: 'الإدارة', show: can(me, 'Users') },
     { to: '/security', label: 'الأمان والجلسات', icon: ShieldCheck, group: 'الإدارة', show: true },
   ]
   const shown = links.filter(l => l.show)
@@ -221,12 +232,20 @@ function Layout() {
             <Route path="/loading-docs" element={<LoadingDocs />} />
             <Route path="/loading-docs/:id" element={<LoadingDocs />} />
             <Route path="/orders" element={<Orders />} />
+            <Route path="/orders/import" element={<Gate me={me} module="orderImport"><OrderImport me={me} /></Gate>} />
+            <Route path="/orders/import/:id" element={<Gate me={me} module="orderImport"><OrderImportBatch me={me} /></Gate>} />
             <Route path="/orders/:id" element={<OrderHub />} />
             <Route path="/orders/:id/reconciliation" element={<Reconciliation />} />
             <Route path="/dispatch" element={<Dispatch />} />
             <Route path="/disruptions" element={<Disruptions />} />
             <Route path="/sites" element={<SitesList />} />
             <Route path="/sites/:id" element={<SiteOps />} />
+            <Route path="/returnables" element={<Gate me={me} module="returnables"><Returnables me={me} /></Gate>} />
+            <Route path="/returnables/labels" element={<Gate me={me} module="returnables"><ReturnableLabels /></Gate>} />
+            <Route path="/equipment" element={<Gate me={me} module="equipment"><EquipmentList me={me} /></Gate>} />
+            <Route path="/equipment/labels" element={<Gate me={me} module="equipment"><EquipmentLabels /></Gate>} />
+            <Route path="/equipment/:id" element={<Gate me={me} module="equipment"><EquipmentView /></Gate>} />
+            <Route path="/admin/modules" element={<Modules />} />
             <Route path="/documents" element={<Documents />} />
             <Route path="/documents/:id" element={<DocumentView />} />
             <Route path="/assign" element={<Assignments />} />
@@ -238,26 +257,26 @@ function Layout() {
             <Route path="/custody/truck/:id" element={<TruckFile />} />
             <Route path="/custody/labels" element={<PartLabels />} />
             <Route path="/my-custody" element={<MyCustody />} />
-            <Route path="/projects/certificates" element={<CertificatesList />} />
-            <Route path="/projects/certificates/:id" element={<CertificateView />} />
-            <Route path="/projects/change-orders" element={<ChangeOrdersList />} />
-            <Route path="/projects/change-orders/new" element={<ChangeOrderForm />} />
-            <Route path="/projects/change-orders/:id" element={<ChangeOrderView />} />
-            <Route path="/projects/contracts" element={<ProjectContracts />} />
-            <Route path="/projects/contracts/:id/items" element={<ContractItems />} />
-            <Route path="/projects/downtime" element={<Downtime />} />
-            <Route path="/projects/cost-centers" element={<CostCenters />} />
-            <Route path="/projects/cost-centers/:id" element={<CostCenterView />} />
-            <Route path="/quotes" element={<Quotes />} />
-            <Route path="/quotes/new" element={<QuoteNew />} />
-            <Route path="/quotes/:id" element={<QuoteView />} />
-            <Route path="/quotes/:id/edit" element={<QuoteNew />} />
-            <Route path="/contracts" element={<Contracts />} />
-            <Route path="/carriers" element={<Carriers />} />
-            <Route path="/allowances" element={<Allowances />} />
-            <Route path="/carrier-bills" element={<CarrierBills />} />
-            <Route path="/costs" element={<Costs />} />
-            <Route path="/profit" element={<Profit />} />
+            <Route path="/projects/certificates" element={<Gate me={me} module="projects"><CertificatesList /></Gate>} />
+            <Route path="/projects/certificates/:id" element={<Gate me={me} module="projects"><CertificateView /></Gate>} />
+            <Route path="/projects/change-orders" element={<Gate me={me} module="projects"><ChangeOrdersList /></Gate>} />
+            <Route path="/projects/change-orders/new" element={<Gate me={me} module="projects"><ChangeOrderForm /></Gate>} />
+            <Route path="/projects/change-orders/:id" element={<Gate me={me} module="projects"><ChangeOrderView /></Gate>} />
+            <Route path="/projects/contracts" element={<Gate me={me} module="projects"><ProjectContracts /></Gate>} />
+            <Route path="/projects/contracts/:id/items" element={<Gate me={me} module="projects"><ContractItems /></Gate>} />
+            <Route path="/projects/downtime" element={<Gate me={me} module="projects"><Downtime /></Gate>} />
+            <Route path="/projects/cost-centers" element={<Gate me={me} module="projects"><CostCenters /></Gate>} />
+            <Route path="/projects/cost-centers/:id" element={<Gate me={me} module="projects"><CostCenterView /></Gate>} />
+            <Route path="/quotes" element={<Gate me={me} module="logistics"><Quotes /></Gate>} />
+            <Route path="/quotes/new" element={<Gate me={me} module="logistics"><QuoteNew /></Gate>} />
+            <Route path="/quotes/:id" element={<Gate me={me} module="logistics"><QuoteView /></Gate>} />
+            <Route path="/quotes/:id/edit" element={<Gate me={me} module="logistics"><QuoteNew /></Gate>} />
+            <Route path="/contracts" element={<Gate me={me} module={['logistics', 'projects']}><Contracts /></Gate>} />
+            <Route path="/carriers" element={<Gate me={me} module="logistics"><Carriers /></Gate>} />
+            <Route path="/allowances" element={<Gate me={me} module="logistics"><Allowances /></Gate>} />
+            <Route path="/carrier-bills" element={<Gate me={me} module="logistics"><CarrierBills /></Gate>} />
+            <Route path="/costs" element={<Gate me={me} module="logistics"><Costs /></Gate>} />
+            <Route path="/profit" element={<Gate me={me} module="logistics"><Profit /></Gate>} />
           </Routes>
         </main>
       </div>

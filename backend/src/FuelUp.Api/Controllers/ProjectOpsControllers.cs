@@ -16,7 +16,7 @@ public record DowntimeInput(Guid ContractId, DateTimeOffset Start, DateTimeOffse
     Guid? VehicleId, DowntimeReason Reason, [StringLength(500)] string? ReasonText, [Range(typeof(decimal), "0", "10000000")] decimal EstimatedCost, Guid? TripId);
 
 /// <summary>«فاتورة المستخلص»: the customer invoice draft from an approved certificate (Costs: Edit). See <see cref="InvoiceService.DraftFromCertificateAsync"/>.</summary>
-[ApiController, Route("api/certificates/{id:guid}/invoice")]
+[ApiController, Route("api/certificates/{id:guid}/invoice"), Module(Modules.Projects)]
 public class CertificateInvoiceController(FuelUpDb db, ActorAccessor actor, InvoiceService invoices) : ControllerBase
 {
     [HttpPost]
@@ -43,7 +43,7 @@ internal static class DowntimeAccess
 /// «سجل التوقف»: stops of a project's teams and equipment with their reason and estimated cost, optionally the trip held up and an attachment
 /// (photo or PDF). The report ranks the reasons (how often, hours, cost) and totals hours and cost per project contract (Excel too).
 /// </summary>
-[ApiController, Route("api/downtime")]
+[ApiController, Route("api/downtime"), Module(Modules.Projects)]
 public class DowntimeController(FuelUpDb db, ActorAccessor actor, AuditWriter audit, FileStore store, SecurityEvents events) : ControllerBase
 {
     [HttpGet]
@@ -230,7 +230,7 @@ public class DowntimeController(FuelUpDb db, ActorAccessor actor, AuditWriter au
 /// recorded or estimated, from <see cref="ProfitService"/>), the fuel issued from the project's site tanks (per equipment), the downtime cost, and the
 /// certificates with what is approved, invoiced and collected (plus the order invoices of the contract). Costs: View; Excel also Export: Edit.
 /// </summary>
-[ApiController, Route("api/projects")]
+[ApiController, Route("api/projects"), Module(Modules.Projects)]
 public class CostCenterController(FuelUpDb db, ActorAccessor actor, ProfitService profit) : ControllerBase
 {
     /// <summary>Every project contract (a contract with items) with its headline numbers, for the list page.</summary>

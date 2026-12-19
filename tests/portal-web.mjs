@@ -235,7 +235,7 @@ const K = await portalLogin(contractorUser);
 p = K.page;
 ok(new URL(p.url()).pathname === '/portal/sites', `contractor lands on «مواقعي» (${new URL(p.url()).pathname})`);
 const kNav = (await p.locator('.pt-nav a').allTextContents()).map(x => x.trim());
-ok(JSON.stringify(kNav) === JSON.stringify(['مواقعي', 'التوريدات', 'تكلفة المواقع', 'المستخلصات']), `contractor nav: ${kNav.join(' · ')}`);
+ok(JSON.stringify(kNav) === JSON.stringify(['مواقعي', 'التوريدات', 'تكلفة المواقع', 'المستخلصات', 'القابلة للإرجاع']), `contractor nav: ${kNav.join(' · ')}`);
 ok((await p.locator('[data-account]').textContent()).includes(C1.name), 'contractor header names its site');
 await noOffice(K, 'contractor');
 const site = p.locator(`[data-site="${C1.name}"]`); await site.waitFor();
@@ -279,7 +279,7 @@ ok(officeCalls(K).length === 0, `contractor pages call /api/portal only: ${[...n
 ok(forbidden(K).length === 0, `no 403 answer on the contractor pages (${forbidden(K).map(x => x.path).join(', ') || 'none'})`);
 ok(K.errors.length === 0, `no console errors on the contractor pages${K.errors.length ? ': ' + K.errors.join(' | ') : ''}`);
 await p.click('.theme-t');
-const kPages = [['مواقعي', 'sites'], ['التوريدات', 'deliveries'], ['تكلفة المواقع', 'costs'], ['المستخلصات', 'certificates']];
+const kPages = [['مواقعي', 'sites'], ['التوريدات', 'deliveries'], ['تكلفة المواقع', 'costs'], ['المستخلصات', 'certificates'], ['القابلة للإرجاع', 'returnables']];
 for (const [l, n] of kPages) { await navTo(p, l); await shot(p, `contractor-${n}-dark`); }
 await p.goto(`${B}/portal/sites/${C1.id}`); await p.waitForSelector('[data-equation]'); await shot(p, 'contractor-site-dark');
 await p.goto(`${B}/portal/certificates/${certId}`); await p.waitForSelector('[data-sum=approved]'); await shot(p, 'contractor-certificate-dark');

@@ -154,8 +154,18 @@ public class SitesController(FuelUpDb db, ActorAccessor actor, AuditWriter audit
         switch (i.Kind)
         {
             case "Issue":
+                // «سجل المعدات»: picked by id, or a typed name / code that matches a registered equipment (the name stays the join key)
+                Equipment? reg = null;
+                if (i.EquipmentId is { } eid) reg = await db.EquipmentRegister.FirstOrDefaultAsync(e => e.Id == eid) ?? throw new NotFoundException("المعدة");
+                else if (Clean(i.Equipment) is { } typed) reg = await db.EquipmentRegister.FirstOrDefaultAsync(e => e.Name == typed || e.Code == typed.ToUpper());
+                if (reg is { IsActive: false }) throw new DomainException($"المعدة «{reg.Name}» موقوفة في السجل.");
+                if (reg is { CustomerId: { } rs } && rs != customerId)
+                {
+                    var where = await db.Customers.Where(c => c.Id == rs).Select(c => c.Name).FirstOrDefaultAsync();
+                    throw new DomainException($"المعدة «{reg.Name}» مسجّلة في موقع «{where}»؛ انقلها إلى هذا الموقع من «سجل المعدات» أولًا.");
+                }
                 var issue = await ledger.PostAsync(a, t.Id, TankMovementKind.Issue, i.Qty, at, reference: reference, note: note);
-                (issue.Equipment, issue.EquipmentMeter, issue.ReceivedBy) = (Clean(i.Equipment), i.EquipmentMeter, Clean(i.ReceivedBy));
+                (issue.Equipment, issue.EquipmentId, issue.EquipmentMeter, issue.ReceivedBy) = (reg?.Name ?? Clean(i.Equipment), reg?.Id, i.EquipmentMeter, Clean(i.ReceivedBy));
                 if (issue.EquipmentMeter != null && issue.Equipment is null) throw new DomainException("اكتب المعدة التي قُرئ عدادها.");
                 if (issue.Equipment is { } eq && issue.EquipmentMeter is { } em)
                 {
@@ -179,7 +189,7 @@ public class SitesController(FuelUpDb db, ActorAccessor actor, AuditWriter audit
         }
         await db.SaveChangesAsync();
         if (tx != null) await tx.CommitAsync();
-        return Ok(made.Select(m => new { m.Id, m.TankId, m.Seq, kind = m.Kind, kindLabel = TankMath.Label(m.Kind), m.Qty, m.BalanceAfter, m.BookBefore, m.Actual, m.Equipment, m.EquipmentMeter, m.ReceivedBy, m.At }));
+        return Ok(made.Select(m => new { m.Id, m.TankId, m.Seq, kind = m.Kind, kindLabel = TankMath.Label(m.Kind), m.Qty, m.BalanceAfter, m.BookBefore, m.Actual, m.Equipment, m.EquipmentId, m.EquipmentMeter, m.ReceivedBy, m.At }));
     }
 
     /// <summary>
@@ -415,8 +425,14 @@ public static class SiteConsumption
             };
         }).ToList();
         var issues = rows.Where(m => m.Kind == TankMovementKind.Issue).ToList();
+        // registered equipment (by id or by name: the name is the join key) adds its code, type, norm, rate and anomalies
+        var eqNames = issues.Where(m => m.Equipment != null).Select(m => m.Equipment!).Distinct().ToList();
+        var eqIds = issues.Where(m => m.EquipmentId != null).Select(m => m.EquipmentId!.Value).Distinct().ToList();
+        var register = await db.EquipmentRegister.Where(e => eqIds.Contains(e.Id) || eqNames.Contains(e.Name)).ToListAsync();
         var equipment = issues.GroupBy(m => m.Equipment ?? "بدون معدة").Select(g =>
         {
+            var reg = register.FirstOrDefault(e => e.Name == g.Key) ?? register.FirstOrDefault(e => g.Any(m => m.EquipmentId == e.Id));
+            var an = reg is null ? null : EquipmentRules.Analyse(g.Select(m => new EquipmentRules.Reading(m.Id, m.At, -m.Qty, m.EquipmentMeter, m.TankId, m.ReceivedBy, m.Ref, m.Note)), EquipmentUsage.Norm(reg));
             var metered = g.Where(m => m.EquipmentMeter != null).OrderBy(m => m.At).ToList();
             decimal? span = metered.Count >= 2 ? metered[^1].EquipmentMeter - metered[0].EquipmentMeter : null;
             // litres after the first reading cover the span (the first fill is before the measured period)
@@ -426,6 +442,8 @@ public static class SiteConsumption
                 equipment = g.Key, liters = -g.Sum(m => m.Qty), times = g.Count(), last = g.Max(m => m.At),
                 meterFrom = metered.FirstOrDefault()?.EquipmentMeter, meterTo = metered.LastOrDefault()?.EquipmentMeter, meterSpan = span,
                 litersPerUnit = span is > 0 ? Math.Round(spanLiters / span.Value, 2) : (decimal?)null,
+                registered = reg is null ? null : new { reg.Id, reg.Code, reg.Type, meterType = reg.MeterType, rateUnit = EquipmentRules.RateUnit(reg.MeterType), norm = an!.Norm, rate = an.Rate, anomalies = an.Anomalies,
+                    anomalyList = an.Intervals.Where(x => x.Anomaly != null).Select(x => new { x.IssueId, x.At, x.Anomaly, code = x.AnomalyCode }) },
                 issues = g.OrderBy(m => m.At).Select(m => new { m.Id, m.TankId, m.At, liters = -m.Qty, m.EquipmentMeter, m.ReceivedBy, m.Ref, m.Note }),
             };
         }).OrderByDescending(x => x.liters).ToList();

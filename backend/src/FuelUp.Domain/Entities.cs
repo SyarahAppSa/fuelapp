@@ -28,6 +28,8 @@ public class Company
     public string VolumeUnit { get; set; } = "L";
     /// <summary>VAT rate as a fraction (0.15 = 15 %).</summary>
     public decimal VatRate { get; set; } = 0.15m;
+    /// <summary>«وحدات النظام» this company switched OFF (keys of <see cref="Modules"/>). Empty = everything on, so new modules start on.</summary>
+    public List<string> DisabledModules { get; set; } = new();
 }
 
 // ---------- accounts ----------
@@ -164,6 +166,8 @@ public class DriverLeave : Entity
 
 public class Customer : Entity
 {
+    /// <summary>Short site code used by customers in their files (order import matches it); optional, unique per company.</summary>
+    public string? Code { get; set; }
     public string Name { get; set; } = "";
     public string? Project { get; set; }
     public string Site { get; set; } = "";
@@ -753,6 +757,9 @@ public class CustomerOrder : Entity
     public string? CarrierResponseNote { get; set; }
     /// <summary>«بند عقد المشروع» the order's trips execute (progress certificates); null = matched by site / product.</summary>
     public Guid? ContractItemId { get; set; }
+    /// <summary>«دفعة الاستيراد» the order was created from and its row in the file (one order per row, ever).</summary>
+    public Guid? ImportBatchId { get; set; }
+    public int? ImportRow { get; set; }
 }
 
 /// <summary>Per-company, per-month counter for customer order numbers SO-yyMM-0001.</summary>

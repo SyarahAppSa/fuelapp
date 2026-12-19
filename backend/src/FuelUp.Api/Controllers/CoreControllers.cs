@@ -18,7 +18,7 @@ public class MeController(FuelUpDb db, ActorAccessor actor) : ControllerBase
         var a = await actor.GetAsync();
         var u = await db.Users.FirstAsync(x => x.Id == a.UserId);
         var vehicles = a.DriverId is { } d ? await db.Vehicles.Where(v => db.VehicleAssignments.Any(x => x.VehicleId == v.Id && x.DriverId == d && x.To == null)).ToListAsync() : [];
-        return Ok(new { u.Id, u.Username, u.DisplayName, role = u.Role, u.DriverId, permissions = a.Levels, vehicles });
+        return Ok(new { u.Id, u.Username, u.DisplayName, role = u.Role, u.DriverId, permissions = a.Levels, vehicles, modules = await ModuleGate.StatesAsync(db) });
     }
 }
 
@@ -48,7 +48,32 @@ public class MasterDataController(FuelUpDb db, ActorAccessor actor, AuditWriter 
         await Refs.EnsureAsync<Carrier>(db, i.CarrierId, "الناقل");
         return await Save(new Driver { Name = i.Name.Trim(), EmpNo = i.EmpNo, Phone = i.Phone, NationalId = i.NationalId?.Trim(), Type = i.Type, CarrierId = i.CarrierId }, "سائق");
     }
-    [HttpPost("customers")] public Task<IActionResult> Add(CustomerInput i) => Save(new Customer { Name = i.Name.Trim(), Project = i.Project, Site = i.Site, Recipient = i.Recipient, RecipientPhone = i.RecipientPhone, Lat = i.Lat, Lng = i.Lng }, "وجهة");
+    [HttpPost("customers")]
+    public async Task<IActionResult> Add(CustomerInput i)
+    {
+        var code = CustomerCode(i.Code);
+        if (code != null && await db.Customers.AnyAsync(c => c.Code == code)) throw new DomainException($"الرمز «{code}» مستخدم لموقع آخر.");
+        return await Save(new Customer { Code = code, Name = i.Name.Trim(), Project = i.Project, Site = i.Site, Recipient = i.Recipient, RecipientPhone = i.RecipientPhone, Lat = i.Lat, Lng = i.Lng }, "وجهة");
+    }
+
+    /// <summary>«رمز الموقع» used by customers' files (order import matches it). Empty clears it.</summary>
+    [HttpPut("customers/{id:guid}/code")]
+    public async Task<IActionResult> SetCode(Guid id, CustomerCodeInput i)
+    {
+        var a = await Need(PermissionLevel.Edit);
+        var c = await db.Customers.FirstOrDefaultAsync(x => x.Id == id) ?? throw new NotFoundException("الموقع");
+        var code = CustomerCode(i.Code);
+        if (code != null && await db.Customers.AnyAsync(x => x.Code == code && x.Id != id)) throw new DomainException($"الرمز «{code}» مستخدم لموقع آخر.");
+        if (c.Code != code)
+        {
+            audit.Write(a, "customer", c.Id, "تعديل رمز الموقع", c.Name, c.Code, code);
+            c.Code = code;
+            await db.SaveChangesAsync();
+        }
+        return Ok(c);
+    }
+
+    private static string? CustomerCode(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim().ToUpperInvariant();
     [HttpPost("meters")] public Task<IActionResult> Add(MeterInput i) => Save(new Meter { Serial = i.Serial.Trim(), Kind = i.Kind, LastCalibration = i.LastCalibration, NextCalibration = i.NextCalibration }, "عداد");
 
     [HttpPost("vehicles")]
@@ -95,7 +120,9 @@ public record StationInput([Required, StringLength(100)] string Name, StationTyp
 public record DriverInput([Required, StringLength(100)] string Name, [StringLength(30)] string? EmpNo, [StringLength(20), RegularExpression(@"^\+?[0-9 ]{7,20}$")] string? Phone, DriverType Type,
     [StringLength(10, MinimumLength = 10), RegularExpression("^[12][0-9]{9}$", ErrorMessage = "رقم الهوية أو الإقامة 10 أرقام يبدأ بـ 1 أو 2")] string? NationalId = null, Guid? CarrierId = null);
 public record CustomerInput([Required, StringLength(150)] string Name, [StringLength(150)] string? Project, [Required, StringLength(200)] string Site, [StringLength(100)] string? Recipient,
-    [StringLength(20), RegularExpression(@"^\+?[0-9 ]{7,20}$")] string? RecipientPhone, [Range(-90, 90)] double? Lat, [Range(-180, 180)] double? Lng);
+    [StringLength(20), RegularExpression(@"^\+?[0-9 ]{7,20}$")] string? RecipientPhone, [Range(-90, 90)] double? Lat, [Range(-180, 180)] double? Lng,
+    [StringLength(30), RegularExpression(@"^[A-Za-z0-9._/-]{1,30}$")] string? Code = null);
+public record CustomerCodeInput([StringLength(30), RegularExpression(@"^[A-Za-z0-9._/-]{0,30}$")] string? Code);
 public record MeterInput([Required, StringLength(50)] string Serial, [StringLength(80)] string? Kind, DateOnly? LastCalibration, DateOnly? NextCalibration);
 public record VehicleInput([Required, StringLength(20)] string Plate, [StringLength(20)] string? InternalNo, [StringLength(30)] string? Vin, [StringLength(40)] string? Make,
     [StringLength(40)] string? Model, [Range(1980, 2100)] int? Year, [StringLength(30)] string? AramcoNo, [StringLength(40)] string? AfaqyUnit,
