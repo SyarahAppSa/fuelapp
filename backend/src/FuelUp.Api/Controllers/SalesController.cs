@@ -302,6 +302,7 @@ public class QuotesController(FuelUpDb db, ActorAccessor actor, AuditWriter audi
         var orderNos = await db.Orders.Where(o => oids.Contains(o.Id)).ToDictionaryAsync(o => o.Id, o => o.No);
         var cids = rows.Where(r => r.ContractId != null).Select(r => r.ContractId!.Value).ToList();
         var contracts = await db.Contracts.Where(c => cids.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.No);
+        var est = await QuoteEstimates.LoadAsync(db);
         return rows.Select(r => (object)new
         {
             r.Id, r.No, r.CustomerId, r.CustomerName, r.Site, r.ContractId, contractNo = r.ContractId is { } k ? contracts.GetValueOrDefault(k) : null, r.StationId, r.StationName,
@@ -309,6 +310,7 @@ public class QuotesController(FuelUpDb db, ActorAccessor actor, AuditWriter audi
             r.TariffId, r.RateSource, r.ManualReason, r.RequestedFrom, r.RequestedTo, r.ValidUntil, r.CarrierId, r.CarrierName, r.CarrierRate,
             carrierCost = r.CarrierRate is { } cr ? TariffMatch.Price(r.Basis, cr, r.Qty, r.EstTrips) : (decimal?)null,
             margin = r.CarrierRate is { } cr2 ? r.Amount - TariffMatch.Price(r.Basis, cr2, r.Qty, r.EstTrips) : (decimal?)null,
+            estimate = est.For(r),
             status = r.Status, statusLabel = LogisticsLabels.Quote(r.Status), r.Notes, r.CreatedAt, createdBy = names.GetValueOrDefault(r.CreatedBy),
             r.DecidedAt, decidedBy = r.DecidedBy is { } d ? names.GetValueOrDefault(d) : null, r.DecisionNote, r.OrderId, orderNo = r.OrderId is { } o ? orderNos.GetValueOrDefault(o) : null, r.ConvertedAt,
         }).ToList();
@@ -399,7 +401,7 @@ public class QuotesController(FuelUpDb db, ActorAccessor actor, AuditWriter audi
 
     private async Task<IActionResult> Decide(Guid id, bool approve, string? note)
     {
-        var a = await actor.GetAsync(); a.Require(Section.Approve, PermissionLevel.Edit); a.Require(Section.Sales, PermissionLevel.View);
+        var a = await actor.GetAsync(); a.Require(Section.Approve, PermissionLevel.Edit); a.Require(Section.Sales, PermissionLevel.Edit);
         var q = await db.Quotes.FirstOrDefaultAsync(x => x.Id == id) ?? throw new NotFoundException("عرض السعر");
         if (q.Status != QuoteStatus.Draft) throw new DomainException($"العرض {LogisticsLabels.Quote(q.Status)}.");
         if (q.ValidUntil < ContractsController.Today()) throw new DomainException("انتهت صلاحية العرض.");
@@ -432,5 +434,42 @@ public class QuotesController(FuelUpDb db, ActorAccessor actor, AuditWriter audi
         await db.SaveChangesAsync();
         if (tx != null) await tx.CommitAsync();
         return Ok(new { orderId = o.Id, orderNo = o.No, quote = (await Views([q]))[0] });
+    }
+}
+
+/// <summary>
+/// «ربحية العرض قبل إرساله»: expected cost of a quote. Carrier job: the carrier's price. Own fleet: diesel (the fleet's average recorded diesel
+/// cost per trip, last 180 days) + the driver allowance tariff of the lane, per trip. Every figure says where it comes from; nothing is invented —
+/// with no history the diesel line is «لا بيانات» and the margin is marked incomplete.
+/// </summary>
+public class QuoteEstimates
+{
+    private decimal? fuelPerTrip; private int fuelTrips; private List<Tariff> allowance = [];
+    public static async Task<QuoteEstimates> LoadAsync(FuelUpDb db)
+    {
+        var since = DateTimeOffset.UtcNow.AddDays(-180);
+        var fuel = await db.OperatingCosts.Where(x => x.Kind == CostKind.Fuel && x.TripId != null && x.At >= since).GroupBy(x => x.TripId).Select(g => g.Sum(x => x.Amount)).ToListAsync();
+        return new QuoteEstimates
+        {
+            fuelPerTrip = fuel.Count == 0 ? null : Math.Round(fuel.Average(), 2), fuelTrips = fuel.Count,
+            allowance = await db.Tariffs.Where(t => t.Side == TariffSide.Allowance && t.IsActive).ToListAsync(),
+        };
+    }
+
+    public object For(Quote q)
+    {
+        var lines = new List<object>();
+        decimal costs = 0; var complete = true;
+        void Add(string label, decimal? amount, string source) { lines.Add(new { label, amount, source }); if (amount is { } a) costs += a; else complete = false; }
+        if (q.CarrierRate is { } cr) Add("تكلفة الناقل", TariffMatch.Price(q.Basis, cr, q.Qty, q.EstTrips), $"تعرفة شراء {q.CarrierName}");
+        else
+        {
+            Add("الديزل", fuelPerTrip is { } f ? f * q.EstTrips : null, fuelPerTrip is null ? "لا بيانات ديزل مسجلة بعد" : $"متوسط ديزل الرحلة لأسطولك ({fuelTrips} رحلة) × {q.EstTrips}");
+            var hit = TariffMatch.Find(allowance, new Lane(TariffSide.Allowance, ContractsController.Today(), q.CustomerId, null, q.StationId, q.Product, null));
+            var perTrip = q.Qty / Math.Max(1, q.EstTrips);
+            Add("مستحق السائق", hit is null ? null : TariffMatch.Price(hit.Basis, hit.Rate, perTrip, 1, hit.MinCharge) * q.EstTrips, hit is null ? "لا توجد تعرفة رد لهذا المسار" : $"تعرفة الرد · {TariffMatch.Describe(hit)}");
+        }
+        var revenue = q.Amount - (q.FuelPricePerLiter is { } fp ? Math.Round(fp * q.Qty, 2, MidpointRounding.AwayFromZero) : 0);   // the fuel sold is passed through
+        return new { lines, costs, transportRevenue = revenue, margin = revenue - costs, marginPct = revenue == 0 ? (decimal?)null : Math.Round((revenue - costs) / revenue * 100, 1), complete };
     }
 }
