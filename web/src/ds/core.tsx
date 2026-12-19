@@ -14,7 +14,10 @@ export function Button({ variant = 'secondary', size = 'md', icon: Icon, loading
   const cls = ['btn', VARIANT[variant], size !== 'md' ? size : '', iconOnly ? 'icon' : '', className].filter(Boolean).join(' ')
   const sz = size === 'sm' ? 15 : 17
   const inner = <>{loading ? <LoaderCircle size={sz} className="ds-spin" aria-hidden /> : Icon && <Icon size={sz} aria-hidden />}{children}</>
-  if (to) return <Link className={cls} to={to} aria-label={rest['aria-label']} title={rest.title}>{inner}</Link>
+  if (to) {
+    const data = Object.fromEntries(Object.entries(rest).filter(([k]) => k.startsWith('data-')))
+    return <Link className={cls} to={to} aria-label={rest['aria-label']} title={rest.title} {...data}>{inner}</Link>
+  }
   return <button type={type} className={cls} disabled={disabled || loading} aria-busy={loading || undefined} {...rest}>{inner}</button>
 }
 

@@ -185,6 +185,21 @@ const M = [
   ['edit', 'POST', `/api/trips/${tripOther.id}/corrections`, (p, m) => E(p, 'Ops') || (E(p, 'Driver') && m.driverId === tripOther.driverId), { field: 'qty', newValue: '1', reason: 'اختبار المصفوفة' }],
   ['edit', 'POST', `/api/trips/${tripOther.id}/corrections/${X}/decide`, (p) => E(p, 'Approve'), { approve: false }],
   ['edit', 'POST', `/api/trips/${tripOther.id}/close-stale`, (p) => E(p, 'Ops'), { reason: 'اختبار المصفوفة' }, 'not a stale trip → 400 for Ops:Edit'],
+  // trip page, gate times, recipient, direct fueling, stages (tripOther is approved: every allowed write stops at a 400, nothing changes)
+  ['view', 'GET', `/api/trips/${tripOther.id}/detail`, (p, m) => V(p, 'Ops') || (!!m.driverId && m.driverId === tripOther.driverId)],
+  ['edit', 'POST', `/api/trips/${tripOther.id}/station-arrival`, driverStep, {}, 'approved trip → 400 for its driver / Ops'],
+  ['edit', 'POST', `/api/trips/${tripOther.id}/site-departure`, driverStep, {}, 'approved trip → 400'],
+  ['edit', 'PUT', `/api/trips/${tripOther.id}/times`, (p) => E(p, 'Ops'), { point: 'stationArrival', at: new Date(Date.now() - 3600e3).toISOString(), source: 'Manual', reason: 'اختبار المصفوفة' }, 'approved trip → 400'],
+  ['edit', 'POST', `/api/trips/${X}/waiting/propose`, (p) => E(p, 'Ops'), {}, 'random trip → 404'],
+  ['edit', 'POST', `/api/trips/${tripOther.id}/recipient/code`, driverStep, {}, 'approved trip → 400'],
+  ['edit', 'POST', `/api/trips/${tripOther.id}/recipient`, driverStep, { name: 'مستلم المصفوفة', method: 'Code', code: '123456' }, 'approved trip → 400'],
+  ['edit', 'PUT', `/api/trips/${tripOther.id}/stops/1/equipment`, driverStep, { equipment: 'معدة المصفوفة' }, 'approved trip → 400'],
+  ['edit', 'POST', `/api/trips/${tripOther.id}/stages`, (p) => E(p, 'Ops'), { from: 'من', to: 'إلى' }, 'approved trip → 400'],
+  ['edit', 'PUT', `/api/trips/${tripOther.id}/stages/${X}`, (p) => E(p, 'Ops'), { from: 'من', to: 'إلى' }, 'approved trip → 400'],
+  ['edit', 'DELETE', `/api/trips/${tripOther.id}/stages/${X}`, (p) => E(p, 'Ops'), undefined, 'approved trip → 400'],
+  ['edit', 'POST', `/api/trips/${tripOther.id}/stages/${X}/handover`, (p) => E(p, 'Ops'), { note: 'اختبار المصفوفة' }, 'approved trip → 400'],
+  ['edit', 'POST', `/api/trips/${tripOther.id}/handovers/${X}/ack`, (p) => E(p, 'Ops') || E(p, 'Driver'), { confirmed: true }, 'random hand-over → 404'],
+  ['view', 'GET', '/api/reports/waiting', (p) => V(p, 'Ops')], ['export', 'GET', '/api/reports/waiting?format=xlsx', (p) => V(p, 'Ops') && E(p, 'Export')],
   // fleet readiness: read by dispatch, assignment and the office truck file; changes by assignment (statuses, leaves) and master data (limits)
   ['view', 'GET', `/api/readiness/check?vehicleId=${vehicles[0].id}`, (p) => V(p, 'Ops')],
   ['view', 'GET', '/api/readiness/limits', readinessRead],
@@ -371,6 +386,10 @@ const M = [
   ['edit', 'POST', `/api/portal/carrier/orders/${X}/respond`, (p, m) => isCarrier(m), { accept: true }, 'only orders given to its carrier (random id → 404)'],
   ['view', 'GET', '/api/portal/carrier/trips', (p, m) => isCarrier(m)], ['export', 'GET', '/api/portal/carrier/trips?format=xlsx', (p, m) => isCarrier(m)],
   ['view', 'GET', '/api/portal/carrier/bills', (p, m) => isCarrier(m)],
+  ['view', 'GET', '/api/portal/carrier/handovers', (p, m) => isCarrier(m)],
+  ['edit', 'POST', `/api/portal/carrier/handovers/${X}/ack`, (p, m) => isCarrier(m), { confirmed: true }, 'only hand-overs to its own stage (random id → 404)'],
+  ['view', 'GET', '/api/portal/deliveries/codes', (p, m) => isContractor(m)],
+  ['view', 'GET', `/api/portal/deliveries/${tripOther.id}/signature`, (p, m) => isContractor(m), undefined, 'only deliveries to its sites with a signature (else 404)'],
   ['view', 'GET', '/api/portal/sites', (p, m) => isContractor(m)],
   ['view', 'GET', `/api/portal/sites/${portalSite.id}/consumption`, (p, m) => isContractor(m)],
   ['view', 'GET', '/api/portal/deliveries', (p, m) => isContractor(m)],
@@ -397,7 +416,7 @@ const ELSEWHERE = {
 const norm = (method, path) => `${method} ${path.split('?')[0].replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, '{id}')}`;
 const pattern = (e) => e.replace(/\{[a-zA-Z]+\}/g, '{id}');
 const covered = new Set([...M.map(([, m, p]) => norm(m, p)), ...Object.keys(ELSEWHERE)]);
-const keyMap = { '/api/custody/reports/custody': '/api/custody/reports/{id}', '/api/custody/reports/issues': '/api/custody/reports/{id}', '/api/custody/reports/costs': '/api/custody/reports/{id}', '/api/fill-reports/{id}/stages/pre-fill': '/api/fill-reports/{id}/stages/{id}' };
+const keyMap = { '/api/custody/reports/custody': '/api/custody/reports/{id}', '/api/custody/reports/issues': '/api/custody/reports/{id}', '/api/custody/reports/costs': '/api/custody/reports/{id}', '/api/fill-reports/{id}/stages/pre-fill': '/api/fill-reports/{id}/stages/{id}', '/api/trips/{id}/stops/1/equipment': '/api/trips/{id}/stops/{id}/equipment' };
 for (const k of [...covered]) { const [m, p] = k.split(' '); if (keyMap[p]) covered.add(`${m} ${keyMap[p]}`); }
 const missing = codeEndpoints.map(pattern).filter(e => !covered.has(e));
 ok(codeEndpoints.length >= 160 && missing.length === 0, `all ${codeEndpoints.length} endpoints of the controllers are in the matrix` + (missing.length ? ` — missing: ${missing.join(', ')}` : ''));
@@ -536,6 +555,9 @@ const iso = [
   ['POST', `/api/sites/${site.id}/tanks`, { name: 'غزو', product: 'ديزل', capacity: 100, safetyLevel: 0, dailyUsage: 0 }],
   ['PUT', `/api/trips/${A.trip}/tank`, { tankId: null }], ['PUT', `/api/orders/${A.order}/tank`, { tankId: null }],
   ['POST', '/api/charges', { tripId: A.trip, kind: 'Other', amount: 1, note: 'غزو بين الشركات' }], ['POST', `/api/orders/${A.order}/invoice`, {}],
+  // trip page, gate times, stages and waiting of company A by id
+  ['GET', `/api/trips/${A.trip}/detail`], ['PUT', `/api/trips/${A.trip}/times`, { point: 'stationArrival', at: new Date(Date.now() - 3600e3).toISOString(), source: 'Manual', reason: 'غزو بين الشركات' }],
+  ['POST', `/api/trips/${A.trip}/waiting/propose`, {}], ['POST', `/api/trips/${A.trip}/stages`, { from: 'غزو', to: 'غزو' }],
   // sales, finance, profit and projects of company A by id
   ['GET', `/api/sites/${site.id}/consumption`], ['GET', `/api/quotes/${A.quote}`], ['GET', `/api/carrier-bills/${A.bill}`], ['GET', `/api/change-orders/${A.co}`],
   ['GET', `/api/certificates/${A.cert}`], ['GET', `/api/contracts/${A.contract}/items`], ['GET', `/api/contracts/${A.contract}/items/lookups`],
@@ -586,14 +608,14 @@ const lists = ['/api/trips?size=100', '/api/orders?size=100', '/api/dispatch', '
   '/api/reports/trip-profit', '/api/reports/truck-profit', `/api/costs?vehicleId=${A.vehicle}`, `/api/change-orders?contractId=${A.contract}`, `/api/certificates?contractId=${A.contract}`,
   `/api/tariffs/lookup?side=Sell&customerId=${A.customer}&product=${encodeURIComponent('ديزل')}`, `/api/carrier-bills/unbilled?carrierId=${A.carrier}`,
   `/api/quotes/carrier-options?customerId=${A.customer}&qty=1000`, `/api/reports/trip-profit?customerId=${A.customer}`, `/api/reports/truck-profit?vehicleId=${A.vehicle}`,
-  `/api/invoices/${invoice.id}/collections`];
+  `/api/invoices/${invoice.id}/collections`, '/api/reports/waiting', `/api/reports/waiting?customerId=${A.customer}`];
 for (const p of lists) {
   const r = await call(gulf, 'GET', p);
   const leak = [...JSON.stringify(r.j).matchAll(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g)].map(x => x[0]).filter(id => aIds.has(id));
   isoRows.push(['GET', p + ' (list)', r.s, leak.length]);
 }
 for (const p of ['/api/reports/fill-operations?format=xlsx', '/api/documents?format=xlsx', '/api/attendance?format=xlsx', '/api/fill-reports/loading?format=xlsx', '/api/custody/reports/custody?format=xlsx',
-  '/api/reports/trip-profit?format=xlsx', '/api/reports/truck-profit?format=xlsx']) {
+  '/api/reports/trip-profit?format=xlsx', '/api/reports/truck-profit?format=xlsx', '/api/reports/waiting?format=xlsx']) {
   let r; for (let i = 0; i < 30; i++) { r = await fetch(B + p, { headers: { authorization: 'Bearer ' + gulf } }); if (r.status !== 429) break; await r.arrayBuffer(); await new Promise(res => setTimeout(res, 3000)); }
   const buf = Buffer.from(await r.arrayBuffer());
   // the workbook is zipped: company A's distinctive names must not be inside (checked on the uncompressed shared strings via a crude scan of every stored entry)

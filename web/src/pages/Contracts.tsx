@@ -40,6 +40,7 @@ function ContractsTab({ edit }: { edit: boolean }) {
     { key: 'cu', header: 'العميل', render: c => c.customerName },
     { key: 'v', header: 'السريان', render: c => <Validity from={c.from} to={c.to} active={c.status !== 'Suspended' && c.status !== 'Ended'} /> },
     { key: 'p', header: 'السداد', num: true, render: c => <span className="num">{c.paymentDays} يوم</span> },
+    { key: 'w', header: 'الانتظار', sm: 'hide', render: c => c.waitRatePerHour != null ? <span className="num" title="دقائق مجانية ثم سعر الساعة">{c.waitFreeMinutes} د ثم {c.waitRatePerHour}/س</span> : <span className="sub">—</span> },
     { key: 't', header: 'أسطر التعرفة', num: true, render: c => <span className="num">{c.tariffs}</span> },
     { key: 's', header: 'الحالة', sm: 'full', render: c => <span className="row" style={{ gap: 6 }}><Badge tone={CONTRACT_TONE[c.status]} dot>{c.statusLabel}</Badge>{c.inForce && <span className="sl-tag ok">نافذ اليوم</span>}</span> },
   ]
@@ -67,8 +68,10 @@ function ContractForm({ contract, onDone }: { contract?: Contract; onDone?: (c: 
     e.preventDefault()
     const form = e.currentTarget, f = new FormData(form)
     const g = (k: string) => String(f.get(k) ?? '').trim() || undefined
+    const num = (k: string) => g(k) == null ? null : Number(g(k))
     const body = { customerId: g('customerId'), title: g('title'), from: g('from'), to: g('to') ?? null, paymentDays: Number(f.get('paymentDays') || 30), status: g('status'),
-      supportTerms: g('supportTerms'), notes: g('notes') }
+      supportTerms: g('supportTerms'), notes: g('notes'),
+      waitFreeMinutes: num('waitFreeMinutes'), waitRatePerHour: num('waitRatePerHour'), waitCarrierRatePerHour: num('waitCarrierRatePerHour') }
     act.run(async () => {
       const c = contract ? await api<Contract>(`/api/contracts/${contract.id}`, { method: 'PUT', body: JSON.stringify(body) }) : await post<Contract>('/api/contracts', body)
       if (!contract) form.reset()
@@ -87,6 +90,15 @@ function ContractForm({ contract, onDone }: { contract?: Contract; onDone?: (c: 
         <Field label="مهلة السداد (يوم)"><input name="paymentDays" type="number" min={0} max={365} defaultValue={contract?.paymentDays ?? 30} /></Field>
         <Field label="الحالة"><select name="status" defaultValue={contract?.status ?? 'Active'}>{CONTRACT_STATUS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
       </div>
+      <fieldset className="ct-wait" data-wait-tariff>
+        <legend>تعرفة الانتظار عند البوابة</legend>
+        <div className="sub">تُحتسب لكل بوابة (التحميل وكل محطة تفريغ) من الوصول حتى بدء التحميل أو التفريغ، وتُقترح رسوم الانتظار تلقائيًا بعد الدقائق المجانية.</div>
+        <div className="adm-grid two">
+          <Field label="الدقائق المجانية"><input name="waitFreeMinutes" type="number" min={0} max={1440} defaultValue={contract?.waitFreeMinutes ?? ''} placeholder="مثال: 60" /></Field>
+          <Field label="سعر الساعة للعميل (ريال)"><input name="waitRatePerHour" type="number" min={0} step="0.01" defaultValue={contract?.waitRatePerHour ?? ''} /></Field>
+          <Field label="سعر الساعة للناقل (ريال)" hint="اختياري: حصة الناقل، تُحسب تكلفةً عند الاعتماد"><input name="waitCarrierRatePerHour" type="number" min={0} step="0.01" defaultValue={contract?.waitCarrierRatePerHour ?? ''} /></Field>
+        </div>
+      </fieldset>
       <Field label="شروط الدعم" hint="ساعات التغطية وزمن الاستجابة المتفق عليها."><textarea name="supportTerms" rows={2} maxLength={1000} defaultValue={contract?.supportTerms} /></Field>
       <Field label="ملاحظات"><textarea name="notes" rows={2} maxLength={1000} defaultValue={contract?.notes} /></Field>
       <div><Button type="submit" variant="primary" icon={contract ? Save : Plus} loading={act.busy}>{contract ? 'حفظ العقد' : 'إنشاء العقد'}</Button></div>

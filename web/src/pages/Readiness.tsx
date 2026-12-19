@@ -42,7 +42,7 @@ export function VehicleStatusForm({ vehicleId, current, onDone }: { vehicleId: s
 }
 
 const tripCols: Column<TripRow>[] = [
-  { key: 'no', header: 'الرحلة', sm: 'lead', render: t => <Link className="num" to={`/trips?open=${t.id}`}><b>{t.no}</b></Link> },
+  { key: 'no', header: 'الرحلة', sm: 'lead', render: t => <Link className="num" to={`/trips/${t.id}`}><b>{t.no}</b></Link> },
   { key: 'ph', header: 'التصنيف', wrap: true, render: t => <><PhaseChip phase={t.phase} label={t.phaseLabel} />{t.staleReason && <div className="sub tr-stale">{t.staleReason}</div>}</> },
   { key: 'st', header: 'الحالة', render: t => <StatusChip kind="trip" value={t.status} label={t.statusLabel} /> },
   { key: 'drv', header: 'السائق', render: t => t.driver },

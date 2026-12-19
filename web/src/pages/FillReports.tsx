@@ -4,7 +4,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ArrowRight, Camera, CircleCheck, FileCheck, Images, History, MapPin, MapPinOff, Pencil, Truck, TriangleExclamationPoint, Undo2 } from 'lucide-react'
 import { api, can, fmt, ksa, post, signed } from '../api'
 import { useMe } from '../App'
-import { useAction, useBlobs } from '../ui'
+import { TripLink, useAction, useBlobs } from '../ui'
 import { DEF, TERMS } from '../glossary'
 import {
   ActionMenu, Alert, AsidePanel, Badge, Button, CellText, Collapsible, DataTable, DateCell, DateFilter, DetailLayout, EmptyState, FactList, Field, Hint, ListCard, Meta, Modal,
@@ -13,10 +13,10 @@ import {
 } from '../ds'
 
 type Status = 'Draft' | 'Submitted' | 'NeedsReview' | 'Returned' | 'Approved'
-interface Row { id: string; no: string; tripNo: string; plate: string; driverName: string; customerName: string; deliverySite: string; status: Status; startedAt: string; submittedAt?: string; qtyRequested: number; loadedQty?: number; deliveredQty?: number; difference?: number; flagged: boolean; stagesDone: number }
+interface Row { id: string; no: string; tripId?: string; tripNo: string; plate: string; driverName: string; customerName: string; deliverySite: string; status: Status; startedAt: string; submittedAt?: string; qtyRequested: number; loadedQty?: number; deliveredQty?: number; difference?: number; flagged: boolean; stagesDone: number }
 interface Photo { kind: string; stage: string; label: string; id?: string; capturedAt?: string; uploadedAt: string; lat?: number; lng?: number; locationNote?: string; fromGallery: boolean; retakes: number }
 interface Detail {
-  id: string; no: string; tripNo: string; orderId?: string; orderNo?: string; customerRef?: string; status: Status; startedAt: string; submittedAt?: string; plate: string; trailerPlate?: string; customerName: string; deliverySite: string; loadingSite: string; product: string
+  id: string; no: string; tripId?: string; tripNo: string; orderId?: string; orderNo?: string; customerRef?: string; status: Status; startedAt: string; submittedAt?: string; plate: string; trailerPlate?: string; customerName: string; deliverySite: string; loadingSite: string; product: string
   driver: { name: string; nationalId?: string; phone?: string; masked: boolean }
   stages: { preFill: { done: boolean; at?: string }; postFill: { done: boolean; at?: string; loadedQty?: number; loadedFromTrip: boolean }; arrival: { done: boolean; at?: string; meterBefore?: number; secretMeterSerial?: string }; postUnload: { done: boolean; at?: string; meterAfter?: number; outcome: 'Full' | 'Partial' | 'Failed'; outcomeReason?: string; tankState?: string } }
   quantities: { requested: number; loaded?: number; delivered?: number; difference?: number; allowed: number }
@@ -55,7 +55,7 @@ export default function FillReports() {
 
   if (openId) return <ReportView id={openId} canEdit={can(me, 'FillReports', 'Edit')} canApproveTrip={can(me, 'Approve', 'Edit')} onBack={() => nav('/fill-reports')} />
   const cols: Column<Row>[] = [
-    { key: 'no', header: 'رقم التقرير', sm: 'lead', render: r => <CellText main={r.no} sub={r.tripNo} mainNum subNum strong /> },
+    { key: 'no', header: 'رقم التقرير', sm: 'lead', render: r => <CellText main={r.no} sub={<TripLink id={r.tripId} no={r.tripNo} />} mainNum strong /> },
     { key: 'at', header: 'التاريخ', render: r => <DateCell iso={r.submittedAt ?? r.startedAt} /> },
     { key: 'who', header: 'السائق / اللوحة', render: r => <PersonCell name={r.driverName} sub={r.plate} /> },
     { key: 'cust', header: 'العميل', render: r => <CellText main={r.customerName} sub={r.deliverySite} /> },
@@ -146,7 +146,7 @@ function ReportView({ id, canEdit, canApproveTrip, onBack }: { id: string; canEd
       <div className="fr-plate"><Truck size={16} aria-hidden /> <span className="num">{r.plate}</span>{r.trailerPlate && <small> · مقطورة <span className="num">{r.trailerPlate}</span></small>}</div>
       <FactList items={[
         orderLink && { k: 'طلب العميل', v: <>{orderLink}{r.customerRef && <span className="sub num">أمر الشراء {r.customerRef}</span>}</> },
-        { k: 'الرحلة', v: <><span className="num">{r.tripNo}</span>{r.trip && <span className="sub">{r.trip.statusLabel}</span>}</> },
+        { k: 'الرحلة', v: <><TripLink id={r.tripId} no={r.tripNo} />{r.trip && <span className="sub">{r.trip.statusLabel}</span>}</> },
         { k: 'العميل', v: <>{r.customerName}<span className="sub">{r.deliverySite}</span></> },
         { k: 'التعبئة من', v: r.loadingSite },
         { k: 'المنتج', v: r.product },
@@ -228,7 +228,7 @@ function ReportView({ id, canEdit, canApproveTrip, onBack }: { id: string; canEd
     <>
       <PageHeader crumbs={[{ label: 'تقارير التعبئة', to: '/fill-reports' }]} icon={FileCheck} title={<span className="num">{r.no}</span>}
         chips={<StatusChip kind="fill" value={r.status} label={statusLabel[r.status]} />}
-        subtitle={<>{r.customerName} — {r.deliverySite} · الرحلة <span className="num">{r.tripNo}</span>{r.submittedAt && <> · أُرسل <span className="num" title={fullDate(r.submittedAt)}>{shortDate(r.submittedAt)}</span></>}</>}
+        subtitle={<>{r.customerName} — {r.deliverySite} · الرحلة <TripLink id={r.tripId} no={r.tripNo} />{r.submittedAt && <> · أُرسل <span className="num" title={fullDate(r.submittedAt)}>{shortDate(r.submittedAt)}</span></>}</>}
         actions={<>
           <Button icon={Camera} to={`/loading-docs/${r.id}`}>توثيق التعبئة</Button>
           <ActionMenu items={[

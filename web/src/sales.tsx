@@ -17,6 +17,8 @@ export interface Carrier {
 export interface Contract {
   id: string; no: string; customerId: string; customerName: string; title: string; from: string; to?: string; paymentDays: number; status: 'Draft' | 'Active' | 'Suspended' | 'Ended'
   statusLabel: string; supportTerms?: string; notes?: string; createdAt: string; tariffs: number; inForce: boolean
+  /** «تعرفة الانتظار»: free minutes at each gate, then a rate per hour (customer) and optionally the carrier's */
+  waitFreeMinutes?: number | null; waitRatePerHour?: number | null; waitCarrierRatePerHour?: number | null
 }
 export interface Tariff {
   id: string; side: Side; sideLabel: string; contractId?: string; contractNo?: string; customerId?: string; customer?: string; carrierId?: string; carrier?: string

@@ -85,7 +85,7 @@ public class TripOpsController(FuelUpDb db, ActorAccessor actor, TripService svc
         var stageViews = t.Stages.OrderBy(s => s.Seq).Select(s => new
         {
             s.Id, s.Seq, s.CarrierId, s.CarrierName, s.VehicleId, s.Plate, s.DriverId, s.DriverName, s.From, s.To, cost = money ? s.Cost : null, costSource = money ? s.CostSource : null,
-            status = s.Status, statusLabel = StageCost.Label(s.Status), s.StartedAt, s.EndedAt, s.Note,
+            status = StageCost.Effective(s, t.Status), statusLabel = StageCost.Label(StageCost.Effective(s, t.Status)), s.StartedAt, s.EndedAt, s.Note,
             bill = money ? bills.Where(b => b.StageId == s.Id).Select(b => new { b.Id, b.No, b.Status, b.Amount }).FirstOrDefault() : null,
         }).ToList();
         var handovers = t.Handovers.OrderBy(h => h.At).Select(h => new
@@ -290,7 +290,7 @@ public class TripOpsController(FuelUpDb db, ActorAccessor actor, TripService svc
     /// «تزويد مباشر لمعدة»: a stop fuels equipment from the tanker (name / number, hour or km meter, operator) instead of a site tank; empty equipment
     /// sets it back to the tank. Not after approval (the tank receipt is posted then).
     /// </summary>
-    [HttpPut("{id:guid}/stops/{seq:int}/equipment")]
+    [HttpPut("{id:guid}/stops/{seq}/equipment")]
     public async Task<IActionResult> Equipment(Guid id, int seq, EquipmentInput i)
     {
         var a = await actor.GetAsync();

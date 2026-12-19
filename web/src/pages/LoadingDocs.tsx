@@ -4,7 +4,7 @@ import { Link, useParams } from 'react-router-dom'
 import { Camera, CircleCheck, CloudUpload, Download, ExternalLink, FileImage, FileSpreadsheet, FileText, History, MapPin, MapPinOff, RefreshCw, Send, TriangleExclamationPoint, Truck, UserRound } from 'lucide-react'
 import { api, can, download, fmt, ksa, post } from '../api'
 import { useMe } from '../App'
-import { useAction, useBlobs } from '../ui'
+import { TripLink, useAction, useBlobs } from '../ui'
 import {
   ActionMenu, Alert, AsidePanel, Badge, Button, CellText, Collapsible, DataTable, DateCell, DateFilter, DetailLayout, Drawer, EmptyState, FactList, Field, ListCard, Meta, Modal,
   PageHeader, Pager, PersonCell, PhotoGallery, PhotoProgress, PhotoTile, PhotoTool, QtyChain, SearchInput, Skeleton, StatusCell, StatusTabs, Toolbar, shortDate, fullDate, useDebounced, useLightbox, useToast,
@@ -77,7 +77,7 @@ function LoadingList() {
   const reset = <T,>(set: (v: T) => void) => (v: T) => { set(v); setPage(1) }
 
   const cols: Column<Row>[] = [
-    { key: 'ord', header: 'الطلب / الرحلة', sm: 'lead', render: r => <CellText main={r.orderNo ?? r.tripNo} sub={r.orderNo ? r.tripNo : 'بدون طلب عميل'} mainNum subNum={!!r.orderNo} strong /> },
+    { key: 'ord', header: 'الطلب / الرحلة', sm: 'lead', render: r => <CellText main={r.orderNo ?? <TripLink id={r.tripId} no={r.tripNo} />} sub={r.orderNo ? <TripLink id={r.tripId} no={r.tripNo} /> : 'بدون طلب عميل'} mainNum subNum={!!r.orderNo} strong /> },
     { key: 'at', header: 'أول صورة', render: r => <DateCell iso={r.firstPhotoAt} /> },
     { key: 'drv', header: 'السائق / الشاحنة', render: r => <PersonCell name={r.driverName} sub={r.plate} /> },
     { key: 'src', header: 'مصدر التحميل', sm: 'hide', render: r => <CellText main={r.sourceLabel} sub={`${r.facility}${r.city ? ` — ${r.city}` : ''}`} /> },
@@ -138,7 +138,7 @@ function Preview({ r, onClose }: { r: Row; onClose: () => void }) {
       <div className="ld-pv-h">
         <Badge tone={statusTone[r.status]} dot>{r.statusLabel}</Badge>
         <PhotoProgress slots={r.stages.map(x => ({ key: x.kind, label: x.stage, done: !!x.photo }))} />
-        <span className="sub">الرحلة <span className="num">{r.tripNo}</span> · {r.driverName} · <span className="num">{r.plate}</span></span>
+        <span className="sub">الرحلة <TripLink id={r.tripId} no={r.tripNo} /> · {r.driverName} · <span className="num">{r.plate}</span></span>
       </div>
       {reasonsOf(r).length > 0 && <Alert tone={r.status === 'NeedsReview' ? 'crit' : 'warn'}><ul className="ld-reasons">{reasonsOf(r).map((x, i) => <li key={i}>{x}</li>)}</ul></Alert>}
       <PhotoGallery min={240}>
@@ -255,7 +255,7 @@ function LoadingRecord({ id }: { id: string }) {
     <AsidePanel title="العملية">
       <div className="fr-plate"><Truck size={16} aria-hidden /> <span className="num">{r.plate}</span>{r.trailerPlate && <small> · مقطورة <span className="num">{r.trailerPlate}</span></small>}</div>
       <FactList items={[
-        { k: 'طلب العميل', v: orderEl }, { k: 'الرحلة', v: <span className="num">{r.tripNo}</span> },
+        { k: 'طلب العميل', v: orderEl }, { k: 'الرحلة', v: <TripLink id={r.tripId} no={r.tripNo} /> },
         { k: 'السائق', v: r.driverName }, { k: 'العميل', v: <>{d.report.customerName}<span className="sub">{d.report.deliverySite}</span></> },
         { k: 'مصدر التحميل', v: <>{r.sourceLabel}<span className="sub">{r.facility}{r.city && ` — ${r.city}`}</span></> },
         { k: r.loadingDocLabel, v: <><span className="num">{r.loadingDocNo ?? '—'}</span>{r.loadingDocNoFrom && <span className="sub">{docFrom[r.loadingDocNoFrom]}</span>}</> },
@@ -319,7 +319,7 @@ function LoadingRecord({ id }: { id: string }) {
     <>
       <PageHeader crumbs={[{ label: 'توثيق التعبئة', to: '/loading-docs' }]} icon={Camera} title={<span className="num">{r.orderNo ?? r.tripNo}</span>}
         chips={<Badge tone={statusTone[r.status]} dot data-status={r.status}>{r.statusLabel}</Badge>}
-        subtitle={<>الرحلة <span className="num">{r.tripNo}</span> · {r.driverName} · {d.report.customerName} — {d.report.deliverySite}</>}
+        subtitle={<>الرحلة <TripLink id={r.tripId} no={r.tripNo} /> · {r.driverName} · {d.report.customerName} — {d.report.deliverySite}</>}
         actions={<>
           <Button icon={FileText} to={`/fill-reports/${r.id}`}>تقرير التعبئة الكامل {r.no}</Button>
           <ActionMenu items={[{ label: 'طلب إعادة تصوير صورة…', icon: RefreshCw, onClick: () => { act.clear(); setAskOther(true) }, hidden: !d.canRequestRetake }]} />

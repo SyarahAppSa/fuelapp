@@ -211,7 +211,7 @@ function TripChain({ t, r, f, busy, open, setTank, charges }: { t: TripRow; r: R
       <div className="rc-trip-h">
         <div className="rc-trip-t">
           <Truck size={18} aria-hidden />
-          <h3 className="num"><Link to={`/trips?open=${t.id}`}>{t.no}</Link></h3>
+          <h3 className="num"><Link to={`/trips/${t.id}`}>{t.no}</Link></h3>
           <StatusChip kind="trip" value={t.status} label={t.statusLabel} />
           {t.firstDiffStage ? <Badge tone={t.stages[firstIdx]?.withinTolerance ? 'warn' : 'crit'} icon={TriangleExclamationPoint} data-first-diff={t.firstDiffStage}>أول فرق: {t.firstDiffLabel}</Badge> : <Badge tone="ok" icon={CircleCheck}>الكميات متطابقة</Badge>}
         </div>

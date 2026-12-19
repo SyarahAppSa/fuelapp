@@ -183,7 +183,7 @@ export default function SiteOps() {
   }
   const ledger = o.ledgers.find(l => l.tankId === ledgerTab) ?? o.ledgers[0]
   const shipCols: Column<Shipment>[] = [
-    { key: 'no', header: 'الرحلة والسائق', sm: 'lead', render: s => <span className="ds-cell"><Link className="num ds-cell-m b" to={`/trips?open=${s.tripId}`}>{s.tripNo}</Link><span className="ds-cell-s">{s.orderNo && <Link className="num" to={`/orders/${s.orderId}`}>{s.orderNo}</Link>}{s.orderNo && ' · '}{s.driver} <span className="num">{s.plate}</span></span></span> },
+    { key: 'no', header: 'الرحلة والسائق', sm: 'lead', render: s => <span className="ds-cell"><Link className="num ds-cell-m b" to={`/trips/${s.tripId}`}>{s.tripNo}</Link><span className="ds-cell-s">{s.orderNo && <Link className="num" to={`/orders/${s.orderId}`}>{s.orderNo}</Link>}{s.orderNo && ' · '}{s.driver} <span className="num">{s.plate}</span></span></span> },
     { key: 'st', header: 'الحالة', render: s => <span className="ds-stcell"><StatusChip kind="trip" value={s.status} label={s.statusLabel} />{s.disrupted && <Link className="ds-reason t-crit so-disr" to={`/disruptions?trip=${s.tripId}`} title={s.disruption ?? ''}><span className="ds-reason-t">متعثرة: {s.disruption}</span></Link>}</span> },
     { key: 'qty', header: 'الكمية', num: true, render: s => <CellText mainNum main={f.qty(s.qty)} sub={s.tank ?? undefined} /> },
     { key: 'exp', header: 'الوصول المتوقع', render: s => <span title={`المجدول ${s.plannedEtaText} — ${s.basis}`}><CellText mainNum main={s.expected ? clockText(s.expected) : s.expectedText} sub={`المجدول ${s.plannedEtaText.split(' ').slice(-1)[0]}`} /></span> },
@@ -203,9 +203,9 @@ export default function SiteOps() {
     { key: 'k', header: 'الحركة', render: m => <Badge tone={m.kind === 'Receipt' ? 'ok' : m.kind === 'Count' ? (m.qty !== 0 ? 'warn' : 'neutral') : m.kind.startsWith('Transfer') ? 'info' : 'neutral'}>{m.kindLabel}</Badge> },
     { key: 'q', header: 'الكمية', num: true, render: m => <span className={m.qty > 0 ? 'so-in' : m.qty < 0 ? 'so-out' : ''}>{f.signedQty(m.qty)}</span> },
     { key: 'b', header: 'الرصيد بعدها', num: true, render: m => f.qty(m.balanceAfter, false) },
-    { key: 'r', header: 'المرجع', render: m => <>{m.tripId ? <Link className="num" to={`/trips?open=${m.tripId}`}>{m.tripNo}</Link> : null} <span className="sub">{m.ref}</span></> },
+    { key: 'r', header: 'المرجع', render: m => <>{m.tripId ? <Link className="num" to={`/trips/${m.tripId}`}>{m.tripNo}</Link> : null} <span className="sub">{m.ref}</span></> },
     { key: 'n', header: 'ملاحظة / ربط الجرد', wrap: true, sm: 'full', render: m => <>{m.kind === 'Count' && <div className="sub num">الدفتر {f.qty(m.bookBefore, false)} · المقاس {f.qty(m.actual, false)}</div>}
-      {m.countLink && <div className="so-link">{m.countLink.receipt?.tripId ? <Link to={`/trips?open=${m.countLink.receipt.tripId}`}>{m.countLink.text}</Link> : m.countLink.text}</div>}
+      {m.countLink && <div className="so-link">{m.countLink.receipt?.tripId ? <Link to={`/trips/${m.countLink.receipt.tripId}`}>{m.countLink.text}</Link> : m.countLink.text}</div>}
       {m.equipment && <div className="so-link" data-equipment>المعدة: {m.equipment}{m.equipmentMeter != null && <> · العداد <span className="num">{m.equipmentMeter}</span></>}{m.receivedBy && <> · المستلم {m.receivedBy}</>}</div>}
       <span className="sub">{m.note}</span></> },
   ]
@@ -264,7 +264,7 @@ export default function SiteOps() {
                   </div>
                   <div className="so-proj"><div className="so-proj-h"><b>التوقع مقابل أقرب وصول</b><span className="sub">الحساب على: {t.rateBasis}</span></div>
                     <Projection t={t} />
-                    <div className="so-arr">{t.nextArrival ? <><Truck size={15} aria-hidden /><span className="so-arr-t">أقرب وصول مؤكد <b className="num">{t.nextArrival.atText}</b> · <Link to={`/trips?open=${t.nextArrival.tripId}`} className="num nowrap">{t.nextArrival.tripNo}</Link> · <span className="num">{f.qty(t.nextArrival.qty)}</span>
+                    <div className="so-arr">{t.nextArrival ? <><Truck size={15} aria-hidden /><span className="so-arr-t">أقرب وصول مؤكد <b className="num">{t.nextArrival.atText}</b> · <Link to={`/trips/${t.nextArrival.tripId}`} className="num nowrap">{t.nextArrival.tripNo}</Link> · <span className="num">{f.qty(t.nextArrival.qty)}</span>
                       {t.nextArrival.late && <> <Badge tone="crit">متأخرة</Badge></>}<span className="sub">{t.nextArrival.basis}</span></span></> : <span className="sub">لا يوجد وصول مؤكد.</span>}</div>
                   </div>
                 </Card>)

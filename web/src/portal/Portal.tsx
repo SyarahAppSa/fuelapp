@@ -3,11 +3,11 @@
 // Every number comes from /api/portal/*, which the server filters by the carrier or the sites bound to the account.
 import { NavLink, Navigate, Route, Routes, useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Building, ClipboardCheck, ClipboardList, LogOut, Receipt, Truck, Wallet, PackageCheck, type LucideIcon } from 'lucide-react'
+import { Building, ClipboardCheck, ClipboardList, Handshake, LogOut, PackageCheck, Receipt, Truck, Wallet, type LucideIcon } from 'lucide-react'
 import { api, logout, type Me } from '../api'
 import { ThemeToggle } from '../shell'
 import { Alert } from '../ds'
-import { CarrierBills, CarrierOrders, CarrierTrips } from './carrier'
+import { CarrierBills, CarrierHandovers, CarrierOrders, CarrierTrips } from './carrier'
 import { ContractorDeliveries, ContractorSite, ContractorSites, SiteCosts } from './contractor'
 import { PortalCertificate, PortalCertificates } from './certificates'
 import './portal.css'
@@ -18,6 +18,7 @@ interface Item { to: string; label: string; icon: LucideIcon }
 const CARRIER: Item[] = [
   { to: '/portal/orders', label: 'طلباتي', icon: ClipboardList },
   { to: '/portal/trips', label: 'رحلاتي', icon: Truck },
+  { to: '/portal/handovers', label: 'التسليم بين المراحل', icon: Handshake },
   { to: '/portal/bills', label: 'فواتيري ومدفوعاتي', icon: Wallet },
 ]
 const CONTRACTOR: Item[] = [
@@ -62,6 +63,7 @@ export default function Portal({ me }: { me: Me }) {
             {carrier ? <>
               <Route path="/portal/orders" element={<CarrierOrders />} />
               <Route path="/portal/trips" element={<CarrierTrips />} />
+              <Route path="/portal/handovers" element={<CarrierHandovers />} />
               <Route path="/portal/bills" element={<CarrierBills />} />
             </> : <>
               <Route path="/portal/sites" element={<ContractorSites />} />

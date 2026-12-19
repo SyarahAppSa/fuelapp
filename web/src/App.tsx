@@ -5,13 +5,15 @@ import qrcode from 'qrcode-generator'
 import {
   Building, Camera, ChartColumn, CircleX, ClipboardList, Clock, Database, Eye, EyeOff, FileChartColumn, FileCheck, Gauge, IdCard, KeyRound, ListTodo, LoaderCircle,
   Lock, LogIn, Package, FileText, FileSignature, Handshake, Wallet, Receipt, CircleDollarSign, ChartNoAxesCombined, PackageCheck, Scale, ShieldCheck, Siren, Truck, User, UserRoundCheck, Users as UsersIcon, Workflow, type LucideIcon,
-  ClipboardCheck, GitCompareArrows, HardHat,
+  ClipboardCheck, GitCompareArrows, HardHat, Timer,
 } from 'lucide-react'
 import { api, can, enrollMfa, login, verifyMfa, type LoginStep, type Me } from './api'
 import { Sidebar, Topbar, type NavItem } from './shell'
 import { Spinner } from './ds'
 import Dashboard from './pages/Dashboard'
 import Trips from './pages/Trips'
+import TripPage from './pages/TripPage'
+import WaitingReport from './pages/WaitingReport'
 import FillReport from './pages/FillReport'
 import Security from './pages/Security'
 import MasterData from './pages/MasterData'
@@ -191,6 +193,7 @@ function Layout() {
     { to: '/profit', label: 'الربحية', icon: ChartNoAxesCombined, group: 'المالية', show: can(me, 'Costs') },
     { to: '/attendance', label: 'الحضور والانصراف', icon: Clock, group: 'الموارد', show: true },
     { to: '/dashboard', label: 'لوحة التحكم', icon: ChartColumn, group: 'التقارير', show: can(me, 'Ops') },
+    { to: '/reports/waiting', label: 'الانتظار عند البوابات', icon: Timer, group: 'التقارير', show: can(me, 'Ops') },
     { to: '/master', label: 'البيانات الأساسية', icon: Database, group: 'الإدارة', show: can(me, 'Master') },
     { to: '/users', label: 'المستخدمون والصلاحيات', icon: UsersIcon, group: 'الإدارة', show: can(me, 'Users') },
     { to: '/security', label: 'الأمان والجلسات', icon: ShieldCheck, group: 'الإدارة', show: true },
@@ -210,6 +213,8 @@ function Layout() {
             <Route path="/" element={<Home driver={me?.role === 'Driver'} fallback={shown.find(l => !['/', '/dashboard', '/attendance', '/my-custody', '/security'].includes(l.to))?.to ?? (me?.driverId ? '/my-custody' : '/attendance')} />} />
             <Route path="/dashboard" element={can(me, 'Ops') ? <Dashboard /> : <Navigate to="/" replace />} />
             <Route path="/trips" element={<Trips />} />
+            <Route path="/trips/:id" element={<TripPage />} />
+            <Route path="/reports/waiting" element={can(me, 'Ops') ? <WaitingReport /> : <Navigate to="/" replace />} />
             <Route path="/fill-report" element={<FillReport />} />
             <Route path="/security" element={<Security />} />
             <Route path="/attendance" element={<Attendance />} />

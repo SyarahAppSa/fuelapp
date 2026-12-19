@@ -32,7 +32,7 @@ public class WaitingService(FuelUpDb db, AuditWriter audit)
         var c = await ContractAsync(t, ct);
         var charges = db.TripCharges.Local.Where(x => x.TripId == t.Id && x.Source == "auto" && db.Entry(x).State != EntityState.Deleted).ToList();
         foreach (var x in await db.TripCharges.Where(x => x.TripId == t.Id && x.Source == "auto").ToListAsync(ct))
-            if (!charges.Contains(x) && db.Entry(x).State != EntityState.Deleted) charges.Add(x);
+            if (x.Source == "auto" && !charges.Contains(x) && db.Entry(x).State != EntityState.Deleted) charges.Add(x);
         var carrierOf = await CarriersAsync(t, ct);
         var list = new List<GateWait>();
         foreach (var g in WaitingRules.Gates(t))
@@ -90,7 +90,8 @@ public class WaitingService(FuelUpDb db, AuditWriter audit)
             {
                 if (x is not null)
                 {
-                    db.TripCharges.Remove(x);
+                    // rows are never deleted (the application role has no DELETE): the proposal is closed as withdrawn, out of every total
+                    (x.Status, x.Source, x.DecidedAt, x.DecisionNote) = (ApprovalState.Rejected, "withdrawn", DateTimeOffset.UtcNow, "سُحب تلقائيًا: الانتظار ضمن الدقائق المجانية");
                     audit.Write(a, "trip", t.Id, "سحب مقترح رسوم الانتظار", $"{label}: الانتظار ضمن الدقائق المجانية", $"{x.Amount:0.00}", null);
                 }
                 result.Add(w with { Charge = null });

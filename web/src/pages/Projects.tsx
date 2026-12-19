@@ -12,6 +12,7 @@ import {
   AsidePanel, Badge, Button, Card, CellText, Collapsible, DataTable, DateCell, DetailLayout, EmptyState, FactList, Field, ListCard, Modal, PageHeader, SearchInput,
   StatStrip, StatTile, StatusTabs, Toolbar, shortDate, useDebounced, type Column, type Tone,
 } from '../ds'
+import { TripLink } from '../ui'
 import './projects.css'
 
 // ── types (as the API returns them) ─────────────────────────────────────────────────────────────────────────────
@@ -348,7 +349,7 @@ export function ChangeOrdersList() {
   const count = (s: string) => (all.data ?? []).filter(r => r.status === s).length
   const cols: Column<ChangeOrder>[] = [
     { key: 'no', header: 'أمر التغيير', sm: 'lead', render: r => <CellText main={<Link to={`/projects/change-orders/${r.id}`} className="num">{r.no}</Link>} sub={r.kindLabel} /> },
-    { key: 'ref', header: 'الطلب / الرحلة', render: r => <CellText main={r.tripNo ?? r.orderNo ?? '—'} sub={r.contractNo} mainNum /> },
+    { key: 'ref', header: 'الطلب / الرحلة', render: r => <CellText main={r.tripNo ? <TripLink id={r.tripId} no={r.tripNo} /> : r.orderNo ?? '—'} sub={r.contractNo} mainNum /> },
     { key: 'chg', header: 'الأصل ← المعدّل', wrap: true, sm: 'full', render: r => <span className="pj-chg"><s>{r.originalValue}</s> ← <b>{r.newValue}</b></span> },
     { key: 'price', header: 'أثر السعر', num: true, render: r => <span className={r.priceImpact < 0 ? 'pj-neg' : undefined}>{signed(r.priceImpact)}</span> },
     { key: 'days', header: 'أثر الموعد', render: r => r.scheduleDays != null ? `${r.scheduleDays > 0 ? '+' : ''}${r.scheduleDays} يوم` : r.newDate ?? '—' },
@@ -494,7 +495,7 @@ export function ChangeOrderView() {
             !!c.contractNo && { k: 'العقد', v: <Link to={`/projects/contracts/${c.contractId}/items`}>{c.contractNo}</Link> },
             !!c.item && { k: 'بند العقد', v: c.item },
             !!c.orderNo && { k: 'الطلب', v: <Link to={`/orders/${c.orderId}`}>{c.orderNo}</Link> },
-            !!c.tripNo && { k: 'الرحلة', v: <span className="num">{c.tripNo}</span> },
+            !!c.tripNo && { k: 'الرحلة', v: <TripLink id={c.tripId} no={c.tripNo} /> },
             { k: 'أنشأه', v: `${c.createdBy ?? ''} · ${shortDate(c.createdAt)}` },
             !!c.submittedAt && { k: 'أرسله', v: `${c.submittedBy ?? ''} · ${shortDate(c.submittedAt)}` },
             !!c.decidedAt && { k: c.status === 'Rejected' ? 'رفضه' : 'اعتمده', v: <span data-decided-by>{c.decidedBy} · {shortDate(c.decidedAt)}</span> },

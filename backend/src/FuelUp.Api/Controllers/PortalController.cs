@@ -135,12 +135,12 @@ public class PortalController(FuelUpDb db, ActorAccessor actor, AuditWriter audi
         if (format != "xlsx") return Ok(new { summary, rows });
         using var wb = new XLWorkbook();
         var ws = wb.AddWorksheet("رحلاتي"); ws.RightToLeft = true;
-        string[] head = ["رقم الرحلة", "المرحلة", "التاريخ (السعودية)", "الحالة", "الشاحنة", "السائق", "الموقع", "رقم الطلب", "المنتج", "المحمّل / المستلم (لتر)", "المسلّم (لتر)", "المبلغ المستحق", "فاتورتي", "حالة الفاتورة"];
+        string[] head = ["رقم الرحلة", "التاريخ (السعودية)", "الحالة", "الشاحنة", "السائق", "الموقع", "رقم الطلب", "المنتج", "المحمّل / المستلم (لتر)", "المسلّم (لتر)", "المبلغ المستحق", "فاتورتي", "حالة الفاتورة", "المرحلة"];
         for (var k = 0; k < head.Length; k++) ws.Cell(1, k + 1).Value = head[k];
         var n = 2;
         foreach (var r in rows)
         {
-            object?[] v = [r.TripNo, r.Stage ?? "الرحلة كاملة", r.Date, r.Status, r.Plate, r.Driver, r.Site, r.OrderNo, r.Product, r.Loaded, r.Delivered, r.Amount, r.BillNo, r.BillStatus];
+            object?[] v = [r.TripNo, r.Date, r.Status, r.Plate, r.Driver, r.Site, r.OrderNo, r.Product, r.Loaded, r.Delivered, r.Amount, r.BillNo, r.BillStatus, r.Stage ?? "الرحلة كاملة"];
             for (var k = 0; k < v.Length; k++) ws.Cell(n, k + 1).Value = v[k] switch { null => Blank.Value, decimal d => d, string s => s, var o => o.ToString() };
             n++;
         }

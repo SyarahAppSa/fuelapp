@@ -148,3 +148,12 @@ tr.sl-off td { color: var(--ink-3) }
 }
 .linklike { border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; text-align: start }
 .linklike:hover { color: var(--brand); text-decoration: underline }
+
+/* ── contract: gate waiting tariff ───────────────────────────────────────── */
+.ct-wait { margin: 0; padding: 12px 14px 14px; border: 1px solid var(--line); border-radius: var(--r-md, 10px); background: var(--surface-2); display: grid; gap: 8px; min-width: 0 }
+.ct-wait legend { padding: 0 6px; font-weight: 700; font-size: var(--fs-sm); color: var(--ink) }
+.ct-wait .sub { color: var(--ink-3); font-size: var(--fs-xs); line-height: 1.6 }
+
+/* ── «الانتظار عند البوابات» ─────────────────────────────────────────────── */
+.wr-over { color: var(--warn-ink, var(--warn)) }
+.wr-tabs { padding: 10px 16px 0 }

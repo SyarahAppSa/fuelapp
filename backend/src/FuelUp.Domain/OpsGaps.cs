@@ -144,5 +144,9 @@ public static class StageCost
             ? new Part(s.Seq, s.CarrierId, b.Amount, b.Approved, $"فاتورة {b.BillNo}")
             : new Part(s.Seq, s.CarrierId, s.Cost ?? 0, false, s.CostSource == "tariff" ? "تعرفة الناقل" : s.CostSource == "trip" ? "سعر الرحلة" : "تكلفة المرحلة")).ToList();
 
+    /// <summary>The last stage is running until the trip is delivered; from then on it reads as done (no hand-over closes it).</summary>
+    public static StageStatus Effective(TripStage s, TripStatus trip) =>
+        s.Status == StageStatus.Active && trip is TripStatus.AwaitingApproval or TripStatus.Approved or TripStatus.UnderReview ? StageStatus.Done : s.Status;
+
     public static string Label(StageStatus s) => s switch { StageStatus.Active => "جارية", StageStatus.Done => "منتهية", _ => "مخططة" };
 }

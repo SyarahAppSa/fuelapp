@@ -136,7 +136,7 @@ const C = await portalLogin(carrierUser);
 let p = C.page;
 ok(new URL(p.url()).pathname === '/portal/orders', `carrier lands on «طلباتي» (${new URL(p.url()).pathname})`);
 const cNav = (await p.locator('.pt-nav a').allTextContents()).map(x => x.trim());
-ok(JSON.stringify(cNav) === JSON.stringify(['طلباتي', 'رحلاتي', 'فواتيري ومدفوعاتي']), `carrier nav: ${cNav.join(' · ')}`);
+ok(JSON.stringify(cNav) === JSON.stringify(['طلباتي', 'رحلاتي', 'التسليم بين المراحل', 'فواتيري ومدفوعاتي']), `carrier nav: ${cNav.join(' · ')}`);
 ok((await p.locator('[data-account]').textContent()).includes(cr.name), 'carrier header names its company');
 await noOffice(C, 'carrier');
 

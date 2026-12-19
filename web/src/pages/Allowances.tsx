@@ -37,7 +37,7 @@ export default function Allowances() {
   const driverName = d?.drivers.find(x => x.driverId === driver)?.driverName
 
   const cols: Column<Allowance>[] = [
-    { key: 't', header: 'الرحلة', sm: 'lead', render: a => <CellText main={<Link to={`/trips?open=${a.tripId}`} className="num" onClick={e => e.stopPropagation()}>{a.tripNo}</Link>} sub={a.source === 'manual' ? 'يدوي' : 'من التعرفة'} /> },
+    { key: 't', header: 'الرحلة', sm: 'lead', render: a => <CellText main={<Link to={`/trips/${a.tripId}`} className="num" onClick={e => e.stopPropagation()}>{a.tripNo}</Link>} sub={a.source === 'manual' ? 'يدوي' : 'من التعرفة'} /> },
     { key: 'd', header: 'السائق', render: a => <button type="button" className="linklike" onClick={() => setDriver(driver === a.driverId ? '' : a.driverId)} title="تصفية بهذا السائق">{a.driverName}</button> },
     { key: 'a', header: 'المبلغ', num: true, render: a => <b className="num">{sr(a.amount)}</b> },
     { key: 'p', header: 'المسدد / المبلغ', num: true, sm: 'hide', render: a => a.status === 'Approved' ? <PaidBar total={a.amount} paid={a.paid} /> : <span className="sub">—</span> },
@@ -116,7 +116,7 @@ function GenerateModal({ onClose }: { onClose: () => void }) {
           {res.missing.length > 0 && <>
             <h3 className="sl-sec">رحلات بلا تعرفة رد لمسارها</h3>
             <p className="sl-note">أضف سطر «رد السائق» لمسارها من <Link to="/contracts?tab=tariffs">التعرفة</Link> ثم أعد الاحتساب، أو أدخل الرد يدويًا بسبب.</p>
-            <ul className="sl-missing" data-missing>{res.missing.map(m => <li key={m.id}><Link to={`/trips?open=${m.id}`} className="num">{m.no}</Link><span className="sub">{[m.customer, m.station].filter(Boolean).join(' · ')}</span>
+            <ul className="sl-missing" data-missing>{res.missing.map(m => <li key={m.id}><Link to={`/trips/${m.id}`} className="num">{m.no}</Link><span className="sub">{[m.customer, m.station].filter(Boolean).join(' · ')}</span>
               {done.includes(m.id) ? <Badge tone="ok" dot>أُدخل</Badge> : <Button size="sm" variant="quiet" icon={Plus} onClick={() => setManual(m)}>رد يدوي</Button>}</li>)}</ul>
           </>}
         </>}
