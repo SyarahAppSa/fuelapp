@@ -38,6 +38,10 @@ public class User : Entity
     public string DisplayName { get; set; } = "";
     public Role Role { get; set; }
     public Guid? DriverId { get; set; }
+    /// <summary>Portal: the carrier a Carrier user belongs to.</summary>
+    public Guid? CarrierId { get; set; }
+    /// <summary>Portal: the delivery sites (customer rows) a Contractor user may see.</summary>
+    public List<Guid> SiteIds { get; set; } = new();
     public bool IsActive { get; set; } = true;
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
     public List<UserPermission> Permissions { get; set; } = new();
@@ -741,6 +745,10 @@ public class CustomerOrder : Entity
     /// <summary>Carrier chosen on the quote (dispatch suggests its trucks) and its buy price per the basis.</summary>
     public Guid? CarrierId { get; set; }
     public decimal? CarrierRate { get; set; }
+    /// <summary>The carrier's answer from its portal: null = awaiting, true = accepted, false = declined (with a note).</summary>
+    public bool? CarrierAccepted { get; set; }
+    public DateTimeOffset? CarrierRespondedAt { get; set; }
+    public string? CarrierResponseNote { get; set; }
 }
 
 /// <summary>Per-company, per-month counter for customer order numbers SO-yyMM-0001.</summary>

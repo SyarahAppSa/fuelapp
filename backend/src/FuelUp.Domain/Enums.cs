@@ -34,7 +34,8 @@ public enum Section
 
 public enum PermissionLevel { None = 0, View = 1, Edit = 2 }
 
-public enum Role { Admin, OpsSupervisor, Storekeeper, Driver, Viewer, Custom }
+/// <summary>Carrier and Contractor are external portal users: no office section at all; they see only /api/portal, scoped to their carrier or sites.</summary>
+public enum Role { Admin, OpsSupervisor, Storekeeper, Driver, Viewer, Custom, Carrier, Contractor }
 
 public enum PartStatus { Stock, Issued, Installed, Repair, ReturnedToSupplier, Damaged, Lost, Scrapped }
 

@@ -830,6 +830,10 @@ namespace FuelUp.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<bool?>("CarrierAccepted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("carrier_accepted");
+
                     b.Property<Guid?>("CarrierId")
                         .HasColumnType("uuid")
                         .HasColumnName("carrier_id");
@@ -837,6 +841,14 @@ namespace FuelUp.Infrastructure.Migrations
                     b.Property<decimal?>("CarrierRate")
                         .HasColumnType("numeric(14,4)")
                         .HasColumnName("carrier_rate");
+
+                    b.Property<DateTimeOffset?>("CarrierRespondedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("carrier_responded_at");
+
+                    b.Property<string>("CarrierResponseNote")
+                        .HasColumnType("text")
+                        .HasColumnName("carrier_response_note");
 
                     b.Property<DateTimeOffset?>("ClosedAt")
                         .HasColumnType("timestamp with time zone")
@@ -4060,6 +4072,10 @@ namespace FuelUp.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<Guid?>("CarrierId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("carrier_id");
+
                     b.Property<Guid>("CompanyId")
                         .HasColumnType("uuid")
                         .HasColumnName("company_id");
@@ -4131,6 +4147,11 @@ namespace FuelUp.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("role");
+
+                    b.Property<string>("SiteIds")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("site_ids");
 
                     b.Property<string>("Username")
                         .IsRequired()

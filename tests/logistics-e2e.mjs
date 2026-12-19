@@ -3,7 +3,7 @@
 // customer invoice → trip profit, and the per-truck Excel matched cell by cell against the on-screen report.
 // Run on a fresh database with the demo seed: API=http://127.0.0.1:5005 node tests/logistics-e2e.mjs
 import { randomUUID } from 'node:crypto';
-import { call as rawCall, token, B } from './fuauth.mjs';
+import { call as rawCall, token, login, B } from './fuauth.mjs';
 import { attachRequiredDocs } from './order-docs.mjs';
 import { readXlsx } from './xlsx-read.mjs';
 async function call(...args) { for (let i = 0; ; i++) { const r = await rawCall(...args); if (r.s !== 429 || i > 30) return r; await new Promise(res => setTimeout(res, 3000)); } }
@@ -115,12 +115,30 @@ const tank = await P(admin, `/api/sites/${C1.id}/tanks`, { name: `خزان ال�
 const setTank = await PUT(admin, `/api/orders/${order.id}/tank`, { tankId: tank.j.id });
 ok(tank.s === 200 && setTank.s === 200, `the order's deliveries go to tank «${tank.j.name}» at ${C1.name}`);
 
+// ── portal accounts, and the carrier answers the order from its account before dispatch ──
+const PW = 'Portal-Accounts-2026x';
+const mk = (username, role, extra) => P(admin, '/api/users', { username, displayName: username, password: PW, role, ...extra });
+const badRole = await mk(`cr.bad.${tag}`, 'Carrier', {});
+const badLevels = await mk(`cr.bad2.${tag}`, 'Carrier', { carrierId: cr.j.id, levels: { Ops: 'View' } });
+ok(badRole.s === 400 && badLevels.s === 400, 'a carrier account needs its carrier and can never carry office rights');
+const uc = await mk(`carrier.${tag}`, 'Carrier', { carrierId: cr.j.id }), uk = await mk(`contractor.${tag}`, 'Contractor', { siteIds: [C1.id] });
+ok(uc.s === 200 && uk.s === 200, 'carrier account (bound to the carrier) and contractor account (bound to site 1 only) created by the admin');
+const ctok = (await login(`carrier.${tag}`, PW)).token, ktok = (await login(`contractor.${tag}`, PW)).token;
+ok(ctok && ktok, 'both portal accounts sign in (two-step verification enrolled)');
+const decl0 = await P(ctok, `/api/portal/carrier/orders/${orderB.id}/respond`, { accept: false });
+const acc = await P(ctok, `/api/portal/carrier/orders/${orderB.id}/respond`, { accept: true, note: 'جاهزون' });
+ok(decl0.s === 400 && acc.s === 200 && acc.j.accepted === true, 'carrier accepts the order from its portal (declining without a reason is refused)');
+const supN = (await G(sup, '/api/notifications')).j;
+ok(JSON.stringify(supN).includes(`قبل الناقل «${cr.j.name}» الطلب ${orderB.no}`), 'operations are notified of the carrier\'s answer');
+
 // ════ 3. Dispatch: own truck 12,000 L, carrier truck 8,000 L ════════════════════════════════════════════════════════
 const disp = (o, v, qty) => P(sup, `/api/orders/${o.id}/trips`, { vehicleId: v.id, stationId: aramco.id, sourceRef: `AR-${tag}-${qty}`, qty });
 const a1 = (await disp(order, V1, 12000)).j, a2 = (await disp(orderB, V2, 8000)).j;
 ok(a1.tripId && a2.tripId, `two trips, one per site: ${a1.tripNo} (${V1.plate}, own) and ${a2.tripNo} (${V2.plate}, carrier)`);
 const t2 = (await G(sup, `/api/trips/${a2.tripId}`)).j.view.trip;
 ok(t2.carrierId === cr.j.id && near(t2.carrierCost, 560), `carrier trip priced at the quoted carrier rate: ${t2.carrierCost} (0.07 × 8,000, source ${t2.carrierCostSource})`);
+const declLate = await P(ctok, `/api/portal/carrier/orders/${orderB.id}/respond`, { accept: false, note: 'لا توجد شاحنة' });
+ok(declLate.s === 400 && /بدأ تنفيذ/.test(declLate.j.error), 'once its truck is dispatched the carrier can no longer decline from the portal');
 
 // ════ 4. Delivery by the drivers, operations approval ═══════════════════════════════════════════════════════════════
 const r1 = await runTrip(d1, a1.tripId, V1, { loaded: 12000, delivered: 11995 });
@@ -209,4 +227,39 @@ const billNow = (await G(admin, `/api/carrier-bills/${bill.j.id}`)).j;
 ok(k1.s === 200 && k2.s === 200 && near(billNow.paid ?? billNow.bill?.paid, 400), `the same payment sent twice (same key) is recorded once: paid ${billNow.paid ?? billNow.bill?.paid} of 644`);
 const over = await P(admin, `/api/allowances/${al1.id}/pay`, { amount: 1, method: 'تحويل' });
 ok(over.s >= 400, 'paying an allowance beyond its amount is refused');
+
+// ════ 9. Portal: the carrier and the contractor review from their own accounts ═══════════════════════════════════════
+
+const me = (await G(ctok, '/api/portal/me')).j;
+const co = (await G(ctok, '/api/portal/carrier/orders')).j;
+const coB = co.find?.(x => x.id === orderB.id);
+ok(me.kind === 'carrier' && coB && near(coB.rate, 0.07) && near(coB.expected, 560) && coB.qty === 8000, `carrier sees order ${orderB.no}: 8,000 L at its own price 0.07 → ${coB?.expected} SAR`);
+ok(!JSON.stringify(co).includes('0.12') && !JSON.stringify(co).includes('transportRate') && !JSON.stringify(co).includes('fuelPrice'), 'the selling price never reaches the carrier');
+const ctp = (await G(ctok, '/api/portal/carrier/trips')).j;
+const ctr = ctp.rows.find(r => r.tripId === a2.tripId);
+ok(ctr && near(ctr.amount, 560) && ctr.billNo === bill.j.no && near(ctr.delivered, 7998) && !ctp.rows.some(r => r.tripId === a1.tripId), `carrier's trips: ${a2.tripNo} delivered 7,998 L, due 560, bill ${ctr?.billNo}; our own truck's trip is not visible`);
+const cbx = await fetch(`${B}/api/portal/carrier/trips?format=xlsx`, { headers: { authorization: 'Bearer ' + ctok } });
+const cbw = readXlsx(Buffer.from(await cbx.arrayBuffer())); const cbr = cbw.rows('رحلاتي');
+ok(cbx.status === 200 && cbr.slice(1).filter(r => r[0]).length === ctp.rows.length && near(cbr.find(r => r[0] === a2.tripNo)?.[10], 560), 'carrier\'s Excel has the same trips and amounts as its screen');
+const cb = (await G(ctok, '/api/portal/carrier/bills')).j;
+ok(near(cb.summary.total, 644) && near(cb.summary.paid, 400) && near(cb.summary.remaining, 244) && cb.bills[0].payments.length === 2, `carrier's bills: total 644, paid ${cb.summary.paid}, remaining ${cb.summary.remaining}`);
+const denied = await Promise.all(['/api/orders', '/api/quotes', '/api/reports/trip-profit', '/api/carriers', '/api/master/vehicles', '/api/portal/sites'].map(u => G(ctok, u)));
+ok(denied.every(r => r.s === 403), `carrier account is refused by the office and contractor endpoints (${denied.map(r => r.s).join(',')})`);
+
+const ks = (await G(ktok, '/api/portal/sites')).j;
+ok(ks.length === 1 && ks[0].id === C1.id && ks[0].tanks.some(t => t.id === tank.j.id), `contractor sees its one site «${ks[0]?.name}» with its tank`);
+const kc = (await G(ktok, `/api/portal/sites/${C1.id}/consumption?from=${today}&to=${today}`)).j;
+const kOther = await G(ktok, `/api/portal/sites/${S2.id}/consumption`);
+ok(kc.equipment?.some(e => e.equipment === 'مولد 3' && near(e.litersPerUnit, 30)) && kOther.s === 404, 'contractor sees consumption per equipment on its site; the other site is not found for it');
+const kd = (await G(ktok, '/api/portal/deliveries')).j;
+const kd1 = kd.rows.find(r => r.id === a1.tripId);
+ok(kd1 && near(kd1.delivered, 11995) && near(kd1.meter, 11995) && near(kd1.received, 11995) && kd1.receiptNo && !kd.rows.some(r => r.id === a2.tripId) && !JSON.stringify(kd).includes('carrier'), `contractor's deliveries: ${a1.tripNo} 11,995 L (meter = receipt ${kd1?.receiptNo}); nothing of the other site, no carrier`);
+const kcost = (await G(ktok, '/api/portal/site-costs')).j;
+const ks1 = kcost.sites.find(x => x.siteId === C1.id);
+ok(ks1 && near(ks1.total, iss.j.total) && near(ks1.paid, 1000) && near(ks1.liters, 11995) && near(ks1.perLiter, Math.round(iss.j.total / 11995 * 10000) / 10000, 0.0001), `cost per site: ${ks1?.site} invoiced ${ks1?.total}, paid ${ks1?.paid}, ${ks1?.liters} L → ${ks1?.perLiter} SAR/L`);
+const kx = await fetch(`${B}/api/portal/site-costs?format=xlsx`, { headers: { authorization: 'Bearer ' + ktok } });
+const kw = readXlsx(Buffer.from(await kx.arrayBuffer())); const kr = kw.rows('تكلفة المواقع').find(r => r[0] === ks1?.site);
+ok(kx.status === 200 && near(kr?.[6], ks1.total) && near(kr?.[3], ks1.liters) && near(kr?.[9], ks1.perLiter, 0.0001), 'contractor\'s Excel matches its screen (total, litres, cost per litre)');
+const kden = await Promise.all(['/api/orders', '/api/invoices', `/api/sites/${C1.id}/consumption`, '/api/portal/carrier/orders', '/api/reports/truck-profit'].map(u => G(ktok, u)));
+ok(kden.every(r => r.s === 403), `contractor account is refused by the office and carrier endpoints (${kden.map(r => r.s).join(',')})`);
 console.log(process.exitCode ? '\nlogistics-e2e: FAILURES' : '\nlogistics-e2e: all passed');

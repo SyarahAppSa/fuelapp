@@ -167,5 +167,7 @@ public static class Permissions
         [Role.Driver] = new Dictionary<Section, PermissionLevel> { [Section.Driver] = PermissionLevel.Edit, [Section.VehicleFile] = PermissionLevel.Edit },
         [Role.Viewer] = Enum.GetValues<Section>().Where(s => s is not (Section.Driver or Section.Approve)).ToDictionary(s => s, s => s == Section.Export ? PermissionLevel.Edit : PermissionLevel.View),
         [Role.Custom] = new Dictionary<Section, PermissionLevel>(),
+        [Role.Carrier] = new Dictionary<Section, PermissionLevel>(),
+        [Role.Contractor] = new Dictionary<Section, PermissionLevel>(),
     };
 }

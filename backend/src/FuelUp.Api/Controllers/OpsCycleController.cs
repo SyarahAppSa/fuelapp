@@ -193,62 +193,7 @@ public class SitesController(FuelUpDb db, ActorAccessor actor, AuditWriter audit
     {
         await Need(PermissionLevel.View);
         var site = await db.Customers.FirstOrDefaultAsync(c => c.Id == customerId) ?? throw new NotFoundException("الموقع");
-        var (fs, te) = KsaPeriod.Bounds(from, to);
-        var tanks = await db.SiteTanks.Where(x => x.CustomerId == customerId).OrderBy(x => x.Name).ToListAsync();
-        var ids = tanks.Select(x => x.Id).ToList();
-        var all = await db.TankMovements.Where(m => ids.Contains(m.TankId)).OrderBy(m => m.Seq).ToListAsync();
-        bool In(TankMovement m) => (fs == null || m.At >= fs) && (te == null || m.At < te);
-        var rows = all.Where(In).ToList();
-        var tripIds = rows.Where(m => m.TripId != null).Select(m => m.TripId!.Value).Distinct().ToList();
-        var trips = await db.Trips.Include(t => t.Deliveries).Where(t => tripIds.Contains(t.Id)).ToDictionaryAsync(t => t.Id);
-        var orderIds = trips.Values.Where(t => t.OrderId != null).Select(t => t.OrderId!.Value).Distinct().ToList();
-        var orderNos = await db.Orders.Where(o => orderIds.Contains(o.Id)).ToDictionaryAsync(o => o.Id, o => o.No);
-        var perTank = tanks.Select(t =>
-        {
-            var mine = all.Where(m => m.TankId == t.Id).ToList();
-            var period = mine.Where(In).ToList();
-            var opening = mine.Where(m => fs != null && m.At < fs).Sum(m => m.Qty);
-            decimal S(TankMovementKind k) => period.Where(m => m.Kind == k).Sum(m => m.Qty);
-            var closing = opening + period.Sum(m => m.Qty);
-            return new
-            {
-                t.Id, t.Name, t.Product, opening, received = S(TankMovementKind.Receipt), issued = -S(TankMovementKind.Issue),
-                transfers = S(TankMovementKind.TransferIn) + S(TankMovementKind.TransferOut), counts = S(TankMovementKind.Count), closing,
-                balanceNow = t.Balance, sensor = t.SensorReading,
-                receipts = period.Where(m => m.Kind == TankMovementKind.Receipt).Select(m =>
-                {
-                    var tr = m.TripId is { } x ? trips.GetValueOrDefault(x) : null;
-                    return new
-                    {
-                        m.At, m.Qty, m.TripId, tripNo = tr?.No, orderNo = tr?.OrderId is { } o ? orderNos.GetValueOrDefault(o) : null,
-                        meterDelivered = tr is null || tr.Deliveries.Count == 0 || tr.Deliveries.Any(d => d.MeterAfter == null || d.MeterBefore == null) ? (decimal?)null : tr.Deliveries.Sum(d => d.MeterAfter!.Value - d.MeterBefore!.Value),
-                        receiptQty = tr is null || tr.Deliveries.All(d => d.Received == null) ? (decimal?)null : tr.Deliveries.Sum(d => d.Received ?? 0),
-                        receiptNo = tr is null ? null : string.Join("، ", tr.Deliveries.Select(d => d.ReceiptNo).Where(n => !string.IsNullOrWhiteSpace(n))),
-                    };
-                }),
-            };
-        }).ToList();
-        var issues = rows.Where(m => m.Kind == TankMovementKind.Issue).ToList();
-        var equipment = issues.GroupBy(m => m.Equipment ?? "بدون معدة").Select(g =>
-        {
-            var metered = g.Where(m => m.EquipmentMeter != null).OrderBy(m => m.At).ToList();
-            decimal? span = metered.Count >= 2 ? metered[^1].EquipmentMeter - metered[0].EquipmentMeter : null;
-            // litres after the first reading cover the span (the first fill is before the measured period)
-            var spanLiters = metered.Count >= 2 ? metered.Skip(1).Sum(m => -m.Qty) : 0;
-            return new
-            {
-                equipment = g.Key, liters = -g.Sum(m => m.Qty), times = g.Count(), last = g.Max(m => m.At),
-                meterFrom = metered.FirstOrDefault()?.EquipmentMeter, meterTo = metered.LastOrDefault()?.EquipmentMeter, meterSpan = span,
-                litersPerUnit = span is > 0 ? Math.Round(spanLiters / span.Value, 2) : (decimal?)null,
-                issues = g.OrderBy(m => m.At).Select(m => new { m.Id, m.TankId, m.At, liters = -m.Qty, m.EquipmentMeter, m.ReceivedBy, m.Ref, m.Note }),
-            };
-        }).OrderByDescending(x => x.liters).ToList();
-        return Ok(new
-        {
-            site = new { site.Id, site.Name, site.Site }, from, to,
-            totals = new { received = perTank.Sum(x => x.received), issued = perTank.Sum(x => x.issued), closing = perTank.Sum(x => x.closing), withoutEquipment = issues.Where(m => m.Equipment == null).Sum(m => -m.Qty) },
-            tanks = perTank, equipment,
-        });
+        return Ok(await SiteConsumption.BuildAsync(db, site, from, to));
     }
 
     private static void Check(TankInput i)
@@ -423,5 +368,70 @@ public class TripTankController(FuelUpDb db, ActorAccessor actor, TripService tr
         await db.SaveChangesAsync();
         if (tx != null) await tx.CommitAsync();
         return Ok(new { t.Id, t.TankId, receipt = m is null ? null : new { m.Id, m.TankId, m.Qty, m.BalanceAfter, m.Seq } });
+    }
+}
+
+/// <summary>«رصيد الموقع والاستهلاك» for one site and period (used by the office site page and the contractor portal).</summary>
+public static class SiteConsumption
+{
+    public static async Task<object> BuildAsync(FuelUpDb db, Customer site, DateOnly? from, DateOnly? to)
+    {
+        var customerId = site.Id;
+        var (fs, te) = KsaPeriod.Bounds(from, to);
+        var tanks = await db.SiteTanks.Where(x => x.CustomerId == customerId).OrderBy(x => x.Name).ToListAsync();
+        var ids = tanks.Select(x => x.Id).ToList();
+        var all = await db.TankMovements.Where(m => ids.Contains(m.TankId)).OrderBy(m => m.Seq).ToListAsync();
+        bool In(TankMovement m) => (fs == null || m.At >= fs) && (te == null || m.At < te);
+        var rows = all.Where(In).ToList();
+        var tripIds = rows.Where(m => m.TripId != null).Select(m => m.TripId!.Value).Distinct().ToList();
+        var trips = await db.Trips.Include(t => t.Deliveries).Where(t => tripIds.Contains(t.Id)).ToDictionaryAsync(t => t.Id);
+        var orderIds = trips.Values.Where(t => t.OrderId != null).Select(t => t.OrderId!.Value).Distinct().ToList();
+        var orderNos = await db.Orders.Where(o => orderIds.Contains(o.Id)).ToDictionaryAsync(o => o.Id, o => o.No);
+        var perTank = tanks.Select(t =>
+        {
+            var mine = all.Where(m => m.TankId == t.Id).ToList();
+            var period = mine.Where(In).ToList();
+            var opening = mine.Where(m => fs != null && m.At < fs).Sum(m => m.Qty);
+            decimal S(TankMovementKind k) => period.Where(m => m.Kind == k).Sum(m => m.Qty);
+            var closing = opening + period.Sum(m => m.Qty);
+            return new
+            {
+                t.Id, t.Name, t.Product, opening, received = S(TankMovementKind.Receipt), issued = -S(TankMovementKind.Issue),
+                transfers = S(TankMovementKind.TransferIn) + S(TankMovementKind.TransferOut), counts = S(TankMovementKind.Count), closing,
+                balanceNow = t.Balance, sensor = t.SensorReading,
+                receipts = period.Where(m => m.Kind == TankMovementKind.Receipt).Select(m =>
+                {
+                    var tr = m.TripId is { } x ? trips.GetValueOrDefault(x) : null;
+                    return new
+                    {
+                        m.At, m.Qty, m.TripId, tripNo = tr?.No, orderNo = tr?.OrderId is { } o ? orderNos.GetValueOrDefault(o) : null,
+                        meterDelivered = tr is null || tr.Deliveries.Count == 0 || tr.Deliveries.Any(d => d.MeterAfter == null || d.MeterBefore == null) ? (decimal?)null : tr.Deliveries.Sum(d => d.MeterAfter!.Value - d.MeterBefore!.Value),
+                        receiptQty = tr is null || tr.Deliveries.All(d => d.Received == null) ? (decimal?)null : tr.Deliveries.Sum(d => d.Received ?? 0),
+                        receiptNo = tr is null ? null : string.Join("، ", tr.Deliveries.Select(d => d.ReceiptNo).Where(n => !string.IsNullOrWhiteSpace(n))),
+                    };
+                }),
+            };
+        }).ToList();
+        var issues = rows.Where(m => m.Kind == TankMovementKind.Issue).ToList();
+        var equipment = issues.GroupBy(m => m.Equipment ?? "بدون معدة").Select(g =>
+        {
+            var metered = g.Where(m => m.EquipmentMeter != null).OrderBy(m => m.At).ToList();
+            decimal? span = metered.Count >= 2 ? metered[^1].EquipmentMeter - metered[0].EquipmentMeter : null;
+            // litres after the first reading cover the span (the first fill is before the measured period)
+            var spanLiters = metered.Count >= 2 ? metered.Skip(1).Sum(m => -m.Qty) : 0;
+            return new
+            {
+                equipment = g.Key, liters = -g.Sum(m => m.Qty), times = g.Count(), last = g.Max(m => m.At),
+                meterFrom = metered.FirstOrDefault()?.EquipmentMeter, meterTo = metered.LastOrDefault()?.EquipmentMeter, meterSpan = span,
+                litersPerUnit = span is > 0 ? Math.Round(spanLiters / span.Value, 2) : (decimal?)null,
+                issues = g.OrderBy(m => m.At).Select(m => new { m.Id, m.TankId, m.At, liters = -m.Qty, m.EquipmentMeter, m.ReceivedBy, m.Ref, m.Note }),
+            };
+        }).OrderByDescending(x => x.liters).ToList();
+        return new
+        {
+            site = new { site.Id, site.Name, site.Site }, from, to,
+            totals = new { received = perTank.Sum(x => x.received), issued = perTank.Sum(x => x.issued), closing = perTank.Sum(x => x.closing), withoutEquipment = issues.Where(m => m.Equipment == null).Sum(m => -m.Qty) },
+            tanks = perTank, equipment,
+        };
     }
 }

@@ -89,6 +89,7 @@ public class FuelUpDb(DbContextOptions<FuelUpDb> options, TenantContext? tenant 
             e.HasIndex(x => x.Username).IsUnique();   // global: the username identifies the company at sign-in
             e.HasMany(x => x.Permissions).WithOne().HasForeignKey(p => p.UserId);
             e.Property(x => x.Role).HasConversion<string>();
+            Json(e.Property(x => x.SiteIds));
             Json(e.Property(x => x.RecoveryCodeHashes));
         });
         b.Entity<UserSession>(e => { e.ToTable("user_sessions"); e.HasIndex(x => x.UserId); });
