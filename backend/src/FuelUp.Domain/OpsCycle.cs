@@ -57,6 +57,8 @@ public class TankMovement : Entity
     /// <summary>Issue only: the equipment that took the fuel (generator, excavator, plate…), its hour/km meter at the time and who received it,
     /// so a site's consumption is traceable per equipment.</summary>
     public string? Equipment { get; set; }
+    /// <summary>The registered equipment (<see cref="FuelUp.Domain.Equipment"/>) when the issue picked or matched one; <see cref="Equipment"/> keeps its name.</summary>
+    public Guid? EquipmentId { get; set; }
     public decimal? EquipmentMeter { get; set; }
     public string? ReceivedBy { get; set; }
     /// <summary>When it happened (business time); <see cref="RecordedAt"/> is when it was written.</summary>
@@ -70,6 +72,8 @@ public class TripCharge : Entity
 {
     public Guid TripId { get; set; }
     public Guid? OrderId { get; set; }
+    /// <summary>Return charges: the returnable batch (late return, loss or damage) it was raised for.</summary>
+    public Guid? ReturnableBatchId { get; set; }
     /// <summary>Waiting (انتظار) | Other (أخرى) | Toll (رسوم طريق) | Return (إرجاع).</summary>
     public string Kind { get; set; } = "Waiting";
     public decimal Amount { get; set; }

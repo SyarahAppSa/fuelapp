@@ -81,6 +81,12 @@ public class ErrorFilter(SecurityEvents events) : IAsyncExceptionFilter
             ctx.ExceptionHandled = true;
             return;
         }
+        if (ctx.Exception is ModuleDisabledException md)   // a module the company switched off: not an attack, no security event
+        {
+            ctx.Result = new ObjectResult(new { error = md.Message, module = md.Key }) { StatusCode = 403 };
+            ctx.ExceptionHandled = true;
+            return;
+        }
         var tenant = ctx.HttpContext.RequestServices.GetRequiredService<TenantContext>();
         Guid? uid = Guid.TryParse(ctx.HttpContext.User.FindFirstValue(JwtRegisteredClaimNames.Sub), out var u) ? u : null;
         (int code, string msg) = ctx.Exception switch

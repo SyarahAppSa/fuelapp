@@ -84,6 +84,11 @@ public class FuelUpDb(DbContextOptions<FuelUpDb> options, TenantContext? tenant 
     public DbSet<ProgressCertificate> Certificates => Set<ProgressCertificate>();
     public DbSet<CertificateLine> CertificateLines => Set<CertificateLine>();
     public DbSet<CertificateEvent> CertificateEvents => Set<CertificateEvent>();
+    public DbSet<OrderImportBatch> OrderImports => Set<OrderImportBatch>();
+    public DbSet<ReturnableBatch> ReturnableBatches => Set<ReturnableBatch>();
+    public DbSet<ReturnableMovement> ReturnableMovements => Set<ReturnableMovement>();
+    public DbSet<Equipment> EquipmentRegister => Set<Equipment>();
+    public DbSet<EquipmentTransfer> EquipmentTransfers => Set<EquipmentTransfer>();
 
     public bool IsPostgres => Database.ProviderName == "Npgsql.EntityFrameworkCore.PostgreSQL";
 
@@ -308,6 +313,38 @@ public class FuelUpDb(DbContextOptions<FuelUpDb> options, TenantContext? tenant 
         });
         b.Entity<CertificateEvent>(e => { e.ToTable("certificate_events"); e.HasIndex(x => new { x.CertificateId, x.At }); });
         b.Entity<CustomerOrder>().HasIndex(x => x.ContractId);
+
+        // ── نواقص المواقع: modules, order import, returnables, equipment register ──
+        b.Entity<Company>(e => Json(e.Property(x => x.DisabledModules)));   // the migration fills existing companies with [] (every module on)
+        b.Entity<Customer>().HasIndex(x => new { x.CompanyId, x.Code }).IsUnique().HasFilter("code IS NOT NULL");
+        // one order per imported row, ever: confirming a batch twice (or twice at once) cannot create a second order
+        b.Entity<CustomerOrder>().HasIndex(x => new { x.ImportBatchId, x.ImportRow }).IsUnique().HasFilter("import_batch_id IS NOT NULL");
+        b.Entity<OrderImportBatch>(e =>
+        {
+            e.ToTable("order_import_batches"); e.HasIndex(x => new { x.CompanyId, x.No }).IsUnique();
+            e.Property(x => x.Status).HasConversion<string>(); e.Property(x => x.Type).HasConversion<string>(); e.Property(x => x.Priority).HasConversion<string>();
+            Json(e.Property(x => x.Rows));
+        });
+        b.Entity<ReturnableBatch>(e =>
+        {
+            e.ToTable("returnable_batches"); e.HasIndex(x => new { x.CompanyId, x.Code }).IsUnique(); e.HasIndex(x => x.CustomerId); e.HasIndex(x => x.TripId);
+            e.Property(x => x.Kind).HasConversion<string>();
+        });
+        b.Entity<ReturnableMovement>(e =>
+        {
+            e.ToTable("returnable_movements"); e.HasIndex(x => new { x.BatchId, x.At }); e.HasIndex(x => new { x.CustomerId, x.Kind }); e.HasIndex(x => x.TripId);
+            e.Property(x => x.Kind).HasConversion<string>(); e.Property(x => x.Type).HasConversion<string>();
+            e.ToTable(t => t.HasCheckConstraint("ck_returnable_movements_qty", "qty > 0"));
+        });
+        b.Entity<Equipment>(e =>
+        {
+            e.ToTable("equipment"); e.HasIndex(x => new { x.CompanyId, x.Code }).IsUnique(); e.HasIndex(x => new { x.CompanyId, x.Name }).IsUnique(); e.HasIndex(x => x.CustomerId);
+            e.Property(x => x.MeterType).HasConversion<string>();
+        });
+        b.Entity<EquipmentTransfer>(e => { e.ToTable("equipment_transfers"); e.HasIndex(x => new { x.EquipmentId, x.At }); e.HasIndex(x => x.ToCustomerId); });
+        b.Entity<TankMovement>().HasIndex(x => x.EquipmentId);
+        b.Entity<TripCharge>().HasIndex(x => x.ReturnableBatchId);
+        b.Entity<TankMovement>().HasIndex(x => x.Equipment);
 
         foreach (var p in b.Model.GetEntityTypes().SelectMany(t => t.GetProperties()).Where(p => p.ClrType == typeof(decimal) || p.ClrType == typeof(decimal?)))
             p.SetColumnType("numeric(14,2)");

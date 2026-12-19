@@ -436,6 +436,7 @@ public class UsersController(FuelUpDb db, ActorAccessor actor, AuditWriter audit
     /// <summary>Portal users: a Carrier user belongs to one approved carrier, a Contractor user to one or more sites. Office users have neither.</summary>
     private async Task<(Guid?, List<Guid>)> PortalScopeAsync(UserInput r)
     {
+        if (r.Role is Role.Carrier or Role.Contractor && !await ModuleGate.IsOnAsync(db, Modules.Portal)) throw new ModuleDisabledException(Modules.Portal);
         switch (r.Role)
         {
             case Role.Carrier:

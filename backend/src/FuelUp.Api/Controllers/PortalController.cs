@@ -16,7 +16,7 @@ public record CarrierResponseInput(bool Accept, [StringLength(500)] string? Note
 /// caller chooses). A carrier sees its orders, trips, its own price and bills — never the selling price, other carriers or other trips.
 /// A contractor sees its sites: deliveries with receipt and meter, tank balances and consumption per equipment, invoices and cost per site.
 /// </summary>
-[ApiController, Route("api/portal"), Authorize]
+[ApiController, Route("api/portal"), Authorize, Module(Modules.Portal)]
 public class PortalController(FuelUpDb db, ActorAccessor actor, AuditWriter audit) : ControllerBase
 {
     private async Task<(Actor A, Carrier C)> CarrierAsync()
@@ -178,6 +178,20 @@ public class PortalController(FuelUpDb db, ActorAccessor actor, AuditWriter audi
     {
         var (_, sites) = await ContractorAsync();
         return Ok(await SiteConsumption.BuildAsync(db, Mine(sites, siteId), from, to));
+    }
+
+    /// <summary>
+    /// «القابلة للإرجاع» at the contractor's sites: per site the balance per kind (delivered, returned, lost, damaged, still there, overdue) and the
+    /// batches with their QR code and due-back date. No values or charges (those are the company's).
+    /// </summary>
+    [HttpGet("returnables")]
+    public async Task<IActionResult> Returnables()
+    {
+        var (_, sites) = await ContractorAsync();
+        await ModuleGate.RequireAsync(db, Modules.Returnables);
+        var list = new List<object>();
+        foreach (var s in sites) list.Add(await Controllers.Returnables.SiteAsync(db, s, money: false, canEdit: false, canCharge: false));
+        return Ok(list);
     }
 
     /// <summary>Approved deliveries to the contractor's sites: quantity, meter and receipt; no transport cost or carrier.</summary>
