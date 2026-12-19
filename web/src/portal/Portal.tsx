@@ -3,11 +3,11 @@
 // Every number comes from /api/portal/*, which the server filters by the carrier or the sites bound to the account.
 import { NavLink, Navigate, Route, Routes, useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Boxes, Building, ClipboardCheck, ClipboardList, GitCompareArrows, LogOut, Receipt, Truck, Wallet, PackageCheck, type LucideIcon } from 'lucide-react'
+import { Boxes, Building, ClipboardCheck, ClipboardList, GitCompareArrows, Handshake, LogOut, PackageCheck, Receipt, Truck, Wallet, type LucideIcon } from 'lucide-react'
 import { api, logout, moduleOn, type Me } from '../api'
 import { ThemeToggle } from '../shell'
 import { Alert } from '../ds'
-import { CarrierBills, CarrierOrders, CarrierTrips } from './carrier'
+import { CarrierBills, CarrierHandovers, CarrierOrders, CarrierTrips } from './carrier'
 import { ContractorDeliveries, ContractorReturnables, ContractorSite, ContractorSites, SiteCosts } from './contractor'
 import { PortalCertificate, PortalCertificates } from './certificates'
 import { ConsultantChangeOrder, ConsultantChangeOrders } from './consultant'
@@ -22,6 +22,7 @@ interface Item { to: string; label: string; icon: LucideIcon }
 const CARRIER: Item[] = [
   { to: '/portal/orders', label: 'طلباتي', icon: ClipboardList },
   { to: '/portal/trips', label: 'رحلاتي', icon: Truck },
+  { to: '/portal/handovers', label: 'التسليم بين المراحل', icon: Handshake },
   { to: '/portal/bills', label: 'فواتيري ومدفوعاتي', icon: Wallet },
 ]
 const CONTRACTOR: Item[] = [
@@ -43,7 +44,7 @@ export default function Portal({ me }: { me: Me }) {
   const pm = usePortalMe()
   const nav = useNavigate()
   const qc = useQueryClient()
-  const items = carrier ? CARRIER : consultant ? CONSULTANT : CONTRACTOR.filter(i => i.to !== '/portal/returnables' || moduleOn(me, 'returnables'))
+  const items = carrier ? CARRIER.filter(i => i.to !== '/portal/handovers' || moduleOn(me, 'logistics')) : consultant ? CONSULTANT : CONTRACTOR.filter(i => i.to !== '/portal/returnables' || moduleOn(me, 'returnables'))
   const sites = pm.data?.sites ?? [], contracts = pm.data?.contracts ?? []
   const account = carrier ? pm.data?.carrier?.name
     : consultant ? (contracts.length === 0 ? undefined : contracts.length <= 2 ? contracts.map(c => c.no).join('، ') : `${contracts[0].no} و${contracts.length - 1} عقود أخرى`)
@@ -73,6 +74,7 @@ export default function Portal({ me }: { me: Me }) {
             {carrier ? <>
               <Route path="/portal/orders" element={<CarrierOrders />} />
               <Route path="/portal/trips" element={<CarrierTrips />} />
+              <Route path="/portal/handovers" element={<CarrierHandovers />} />
               <Route path="/portal/bills" element={<CarrierBills />} />
             </> : consultant ? <>
               <Route path="/portal/review" element={<PortalCertificates consultant />} />

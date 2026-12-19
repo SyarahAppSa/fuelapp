@@ -11,6 +11,7 @@ import {
   Alert, AsidePanel, Badge, Button, Card, CellText, DataTable, DateCell, DetailLayout, EmptyState, FactList, Field, ListCard, Modal, PageHeader, Skeleton, StatStrip, StatTile, useToast, type Column,
 } from '../ds'
 import { day, eqQr, n0, useSitePicks } from '../sitegaps'
+import { TripLink } from '../ui'
 
 type MeterType = 'Hours' | 'Km'
 interface TypeNorm { type: string; hours?: number | null; km?: number | null }
@@ -28,7 +29,8 @@ interface Detail {
   equipment: EqRow & { createdAt: string; qr: string }
   usage: { liters: number; times: number; meterFrom?: number | null; meterTo?: number | null; span?: number | null; rate?: number | null; norm?: number | null; anomalies: number; tolerance: number }
   issues: { id: string; at: string; liters: number; meter?: number | null; meterFrom?: number | null; span?: number | null; rate?: number | null; anomaly?: string | null; anomalyCode?: string | null
-    tank?: string | null; site?: string | null; siteId?: string | null; receivedBy?: string | null; ref?: string | null; note?: string | null; linked: boolean }[]
+    tank?: string | null; site?: string | null; siteId?: string | null; receivedBy?: string | null; ref?: string | null; note?: string | null; linked: boolean
+    source?: 'tank' | 'direct'; tripId?: string | null; tripNo?: string | null }[]
   transfers: Transfer[]; can: { edit: boolean }
 }
 
@@ -194,11 +196,11 @@ export function EquipmentView() {
           <Card flush title="الصرف من الخزانات" icon={Fuel} className="ds-list">
             <DataTable className="ds-table stack" rows={d.issues} rowKey={i => i.id} rowClass={i => i.anomaly ? 'sg-anom-row flag' : undefined} rowAttrs={i => ({ 'data-anomaly': i.anomalyCode ?? undefined })}
               empty={<EmptyState icon={Fuel} title="لا صرف لهذه المعدة بعد." text={`اختر «${e.name}» في خانة المعدة عند الصرف من خزان الموقع.`} />} columns={[
-                { key: 'at', header: 'التاريخ', sm: 'lead', render: i => <CellText main={<DateCell iso={i.at} />} sub={i.tank ?? undefined} /> },
+                { key: 'at', header: 'التاريخ', sm: 'lead', render: i => <CellText main={<DateCell iso={i.at} />} sub={i.source === 'direct' ? <>تزويد مباشر · <TripLink id={i.tripId} no={i.tripNo} /></> : i.tank ?? undefined} /> },
                 { key: 'l', header: 'لترات', num: true, render: i => n0(i.liters) },
                 { key: 'm', header: 'العداد', num: true, render: i => <CellText mainNum main={n0(i.meter)} sub={i.span != null ? `+${n0(i.span)}` : undefined} /> },
                 { key: 'r', header: 'المعدل', num: true, render: i => <Rate rate={i.rate} norm={u.norm} unit={e.rateUnit} /> },
-                { key: 'a', header: 'ملاحظة', sm: 'full', wrap: true, render: i => i.anomaly ? <span className="sg-anom"><TriangleExclamationPoint size={14} aria-hidden />{i.anomaly}</span> : <span className="sub">{[i.receivedBy, i.ref, i.note].filter(Boolean).join(' · ') || '—'}{!i.linked && ' · بالاسم'}</span> },
+                { key: 'a', header: 'ملاحظة', sm: 'full', wrap: true, render: i => i.anomaly ? <span className="sg-anom"><TriangleExclamationPoint size={14} aria-hidden />{i.anomaly}</span> : <span className="sub">{[i.receivedBy, i.ref, i.note].filter(Boolean).join(' · ') || '—'}{!i.linked && i.source !== 'direct' && ' · بالاسم'}</span> },
               ]} />
           </Card>
           <Card flush title="النقل بين المواقع" icon={ArrowLeftRight} className="ds-list">

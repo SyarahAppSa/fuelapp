@@ -1,5 +1,6 @@
 // Small shared pieces for the operations pages.
 import { useEffect, useState, type ReactNode } from 'react'
+import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, blobUrl } from './api'
 import { DEF } from './glossary'
@@ -97,4 +98,10 @@ export function useBlobs(ids: (string | null | undefined)[]) {
     return () => { live = false; made.forEach(u => URL.revokeObjectURL(u)) }
   }, [key])
   return urls
+}
+
+/** A trip number that opens «صفحة الرحلة» (/trips/:id); plain text when the id is unknown. Clicks do not reach the row behind it. */
+export function TripLink({ id, no, className = '' }: { id?: string | null; no?: string | null; className?: string }) {
+  if (!no) return <span className="sub">—</span>
+  return id ? <Link to={`/trips/${id}`} className={`num ${className}`.trim()} data-trip-link onClick={e => e.stopPropagation()}>{no}</Link> : <span className={`num ${className}`.trim()}>{no}</span>
 }

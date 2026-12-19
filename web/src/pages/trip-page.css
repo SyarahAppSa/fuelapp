@@ -1,0 +1,70 @@
+/* «صفحة الرحلة» (/trips/:id): gates and waiting, delivery stops with the recipient's confirmation, charges, stages and hand-overs between carriers,
+   and the profit panel. Tokens only (dark mode follows); class prefix .tp-. Holds at 390 px. */
+
+.tp-src { margin-inline-start: 6px; font-size: 10.5px }
+.tp-ev { display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-sm); overflow-wrap: anywhere }
+.tp-tm { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 2px 4px }
+.tp-wait { font-weight: 600 }
+.tp-wait.over { color: var(--warn-ink, var(--warn)) }
+.tp-amt { display: inline-flex; flex-direction: column; line-height: 1.3 }
+.tp-note { padding: 10px 16px 12px; font-size: var(--fs-xs); line-height: 1.7; border-top: 1px solid var(--line) }
+.tp-more { padding-top: 10px; font-size: var(--fs-sm) }
+.tp-chg { overflow-wrap: anywhere }
+
+/* inline forms inside cards */
+.tp-form { display: grid; gap: 12px; padding: 14px 16px; margin: 0; border-top: 1px solid var(--line); background: var(--surface-2); min-width: 0 }
+.tp-form .tr-actions { display: flex; gap: 8px; flex-wrap: wrap }
+
+/* delivery stops */
+.tp-stoplist { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px }
+.tp-stoplist > li { display: grid; gap: 10px; padding-bottom: 14px; border-bottom: 1px solid var(--line); min-width: 0 }
+.tp-stoplist > li:last-child { padding-bottom: 0; border-bottom: 0 }
+.tp-stop-h { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0 }
+.tp-seq { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; flex: none; font-weight: 700; font-size: var(--fs-sm);
+  background: var(--brand-soft); color: var(--brand); border: 1px solid var(--brand-line, var(--line)) }
+.tp-stop-t { display: flex; flex-direction: column; min-width: 0; flex: 1 }
+.tp-stop-t b { overflow-wrap: anywhere }
+.tp-stop-g { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start }
+.tp-rcp { display: grid; gap: 4px; padding: 10px 12px; border-radius: var(--r-md, 10px); border: 1px dashed var(--line); background: var(--surface-2); font-size: var(--fs-sm); min-width: 0; overflow-wrap: anywhere }
+.tp-rcp.ok { border-style: solid; border-inline-start: 3px solid var(--ok) }
+.tp-rcp-h { display: flex; align-items: center; gap: 6px; color: var(--ink-2) }
+.tp-rcp.ok .tp-rcp-h svg { color: var(--ok) }
+.tp-sig { display: block; padding: 4px; margin-top: 4px; border: 1px solid var(--line); border-radius: 8px; background: #fff; cursor: zoom-in; max-width: 100% }
+.tp-sig img { display: block; max-width: 100%; max-height: 110px; object-fit: contain }
+
+/* charges */
+.tp-ck { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap }
+.tp-dec { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end }
+
+/* stages and hand-overs between carriers */
+.tp-stages { list-style: none; margin: 0; padding: 0; display: grid; gap: 0 }
+.tp-stages > li { position: relative; display: grid; gap: 10px; padding: 12px 0; min-width: 0 }
+.tp-stages > li + li { border-top: 1px solid var(--line) }
+.tp-stages > li.st-Active .tp-seq { background: var(--brand); color: var(--brand-ink) }
+.tp-stages > li.st-Done .tp-seq { background: var(--ok-soft, var(--surface-2)); color: var(--ok); border-color: var(--ok) }
+.tp-ho { display: flex; align-items: flex-start; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border-radius: var(--r-md, 10px); background: var(--surface-2); border: 1px solid var(--line); font-size: var(--fs-sm); min-width: 0 }
+.tp-ho > svg { color: var(--accent); flex: none; margin-top: 2px }
+.tp-ho > div { flex: 1; min-width: 180px; overflow-wrap: anywhere }
+.tp-ho[data-handover="Disputed"] { border-inline-start: 3px solid var(--crit) }
+.tp-ho[data-handover="Confirmed"] { border-inline-start: 3px solid var(--ok) }
+.tp-ho[data-handover="Pending"] { border-inline-start: 3px solid var(--warn) }
+.tp-stage { display: flex; align-items: flex-start; gap: 10px; flex-wrap: wrap; min-width: 0 }
+.tp-stage-b { flex: 1; min-width: 160px; display: grid; gap: 2px; overflow-wrap: anywhere }
+.tp-stage-t { display: flex; align-items: center; gap: 8px; flex-wrap: wrap }
+.tp-stage-c { display: flex; flex-direction: column; align-items: flex-end; text-align: end; font-weight: 700; line-height: 1.3 }
+.tp-stage-a { display: flex; gap: 6px; align-items: center; flex-wrap: wrap }
+
+/* profit panel */
+.tp-profit { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-top: 10px; padding: 10px 12px; border-radius: var(--r-md, 10px); background: var(--ok-soft, var(--surface-2)); border: 1px solid var(--line) }
+.tp-profit > span { flex: 1; font-weight: 600 }
+.tp-profit > b { font-size: var(--fs-lg, 17px); color: var(--ok) }
+.tp-profit small { color: var(--ink-3) }
+.tp-profit.neg { background: var(--crit-soft, var(--surface-2)) }
+.tp-profit.neg > b { color: var(--crit) }
+
+@media (max-width: 640px) {
+  .tp-stop-g { grid-template-columns: minmax(0, 1fr) }
+  .tp-stage-c { align-items: flex-start; text-align: start; width: 100% }
+  .tp-form { padding: 12px }
+}
+@media print { .tp-form, .tp-stage-a, .tp-dec { display: none !important } }

@@ -2,7 +2,7 @@
 // corrected to the carrier's invoice), or a direct supplier bill with free lines. A supplier invoice number is entered once per party.
 // Approved (Approve: Edit) then paid in one or several payments (Costs: Edit).
 import { useMemo, useState, type FormEvent } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { AlarmClock, BadgeCheck, Banknote, CircleCheck, FileStack, Hourglass, Plus, Receipt, Trash2, Truck } from 'lucide-react'
 import { api, can, post } from '../api'
@@ -19,7 +19,9 @@ interface Bill {
   vatRate: number; subtotal: number; vat: number; total: number; paid: number; remaining: number; note?: string; createdAt: string; approvedAt?: string; lines: Line[]
 }
 interface Payment { id: string; amount: number; date: string; method?: string; ref?: string; note?: string; createdAt: string }
-interface Unbilled { id: string; no: string; status: string; plate?: string; customer?: string; qty: number; estimate?: number; source?: string; vehicleId?: string }
+interface Unbilled { id: string; no: string; stageId?: string | null; stageSeq?: number | null; from?: string | null; to?: string | null; status: string; plate?: string; customer?: string; qty: number; estimate?: number; source?: string; vehicleId?: string }
+/** a whole trip, or one stage of a trip carried by several carriers (billed per stage) */
+const ukey = (t: Unbilled) => t.stageId ?? t.id
 
 const overdue = (b: Bill) => b.status === 'Approved' && b.remaining > 0 && !!b.dueDate && b.dueDate < today()
 
@@ -27,7 +29,8 @@ export default function CarrierBills() {
   const { data: me } = useMe()
   const [st, setSt] = useState('')
   const [q, setQ] = useState('')
-  const [open, setOpen] = useState<string | 'new' | null>(null)
+  const [params] = useSearchParams()
+  const [open, setOpen] = useState<string | 'new' | null>(params.get('open'))
   const list = useQuery({ queryKey: ['carrier-bills'], queryFn: () => api<Bill[]>('/api/carrier-bills') })
   const rows = list.data ?? []
   const match = (b: Bill, s = st) => !s || (s === 'unpaid' ? b.status === 'Approved' && b.remaining > 0 : s === 'overdue' ? overdue(b) : b.status === s)
@@ -81,14 +84,14 @@ function NewBill({ onDone }: { onDone: (id: string) => void }) {
   const [carrierId, setCarrierId] = useState('')
   const [date, setDate] = useState(today())
   const [vat, setVat] = useState('')
-  const [picked, setPicked] = useState<Record<string, string>>({})   // tripId → amount
+  const [picked, setPicked] = useState<Record<string, string>>({})   // trip id (or stage id) → amount
   const [free, setFree] = useState<{ description: string; amount: string; vehicleId: string }[]>([{ description: '', amount: '', vehicleId: '' }])
   const unbilled = useQuery({ queryKey: ['carrier-bills', 'unbilled', carrierId], enabled: kind === 'carrier' && !!carrierId,
     queryFn: () => api<Unbilled[]>(`/api/carrier-bills/unbilled?carrierId=${carrierId}`) })
   const carrier = carriers.data?.find(c => c.id === carrierId)
   const vatRate = vat !== '' ? Number(vat) / 100 : settings.data?.settings.vatRate ?? 0.15
   const lines = kind === 'carrier'
-    ? Object.entries(picked).map(([tripId, amount]) => ({ tripId, amount: Number(amount) || 0 }))
+    ? Object.entries(picked).map(([k, amount]) => { const u = unbilled.data?.find(x => ukey(x) === k); return { tripId: u?.id ?? k, stageId: u?.stageId ?? undefined, amount: Number(amount) || 0 } })
     : free.filter(l => l.description.trim() || Number(l.amount)).map(l => ({ description: l.description.trim() || undefined, amount: Number(l.amount) || 0, vehicleId: l.vehicleId || undefined }))
   const subtotal = lines.reduce((s, l) => s + l.amount, 0)
   const totals = useMemo(() => ({ vat: Math.round(subtotal * vatRate * 100) / 100 }), [subtotal, vatRate])
@@ -125,13 +128,14 @@ function NewBill({ onDone }: { onDone: (id: string) => void }) {
           : unbilled.isLoading ? <div className="sl-empty-line">جارٍ التحميل…</div>
           : !unbilled.data?.length ? <div className="sl-empty-line">لا رحلات غير مفوترة لهذا الناقل.</div>
           : <>
-            <div className="row" style={{ gap: 8 }}><Button size="sm" variant="quiet" onClick={() => setPicked(Object.fromEntries(unbilled.data!.map(t => [t.id, t.estimate != null ? String(t.estimate) : ''])))}>تحديد الكل</Button>
+            <div className="row" style={{ gap: 8 }}><Button size="sm" variant="quiet" onClick={() => setPicked(Object.fromEntries(unbilled.data!.map(t => [ukey(t), t.estimate != null ? String(t.estimate) : ''])))}>تحديد الكل</Button>
               <Button size="sm" variant="quiet" onClick={() => setPicked({})}>إلغاء التحديد</Button></div>
-            <div className="sl-lines" data-unbilled>{unbilled.data.map(t => { const on = t.id in picked
-              return <div key={t.id} className={`sl-line${on ? '' : ' off'}`}>
-                <input type="checkbox" checked={on} aria-label={`تضمين الرحلة ${t.no}`} onChange={() => { const n = { ...picked }; if (on) delete n[t.id]; else n[t.id] = t.estimate != null ? String(t.estimate) : ''; setPicked(n) }} />
-                <span className="sl-lane"><b><span className="num">{t.no}</span> · {t.customer ?? ''}</b><span><span className="num">{t.plate}</span> · {t.status} · تقدير {t.estimate != null ? sr(t.estimate) : '—'}{t.source ? ` (${t.source === 'quote' ? 'سعر العرض' : 'تعرفة الناقل'})` : ''}</span></span>
-                <input type="number" step="0.01" min={0.01} disabled={!on} value={picked[t.id] ?? ''} aria-label={`مبلغ الرحلة ${t.no}`} placeholder="المبلغ" onChange={e => setPicked({ ...picked, [t.id]: e.target.value })} />
+            <div className="sl-lines" data-unbilled>{unbilled.data.map(t => { const k = ukey(t), on = k in picked
+              return <div key={k} className={`sl-line${on ? '' : ' off'}`} data-stage={t.stageSeq ?? undefined}>
+                <input type="checkbox" checked={on} aria-label={`تضمين الرحلة ${t.no}${t.stageSeq ? ` المرحلة ${t.stageSeq}` : ''}`} onChange={() => { const n = { ...picked }; if (on) delete n[k]; else n[k] = t.estimate != null ? String(t.estimate) : ''; setPicked(n) }} />
+                <span className="sl-lane"><b><span className="num">{t.no}</span>{t.stageSeq ? <> · المرحلة <span className="num">{t.stageSeq}</span></> : null} · {t.customer ?? ''}</b>
+                  <span>{t.stageSeq ? <>{t.from} ← {t.to} · </> : null}<span className="num">{t.plate}</span> · {t.status} · تقدير {t.estimate != null ? sr(t.estimate) : '—'}{t.source ? ` (${t.source === 'quote' ? 'سعر العرض' : t.source === 'trip' ? 'سعر الرحلة' : t.source === 'manual' ? 'تكلفة المرحلة' : 'تعرفة الناقل'})` : ''}</span></span>
+                <input type="number" step="0.01" min={0.01} disabled={!on} value={picked[k] ?? ''} aria-label={`مبلغ الرحلة ${t.no}`} placeholder="المبلغ" onChange={e => setPicked({ ...picked, [k]: e.target.value })} />
               </div> })}</div>
           </>}
       </> : <>
@@ -185,7 +189,7 @@ function BillView({ id }: { id: string }) {
       <DataTable rows={b.lines} rowKey={l => l.id} columns={[
         { key: 'n', header: '#', render: l => <span className="num">{l.lineNo}</span> },
         { key: 'd', header: 'الوصف', sm: 'lead', wrap: true, render: l => <span className="sl-lane"><b style={{ whiteSpace: 'normal' }}>{l.description}</b>
-          {l.tripId ? <Link to={`/trips?open=${l.tripId}`} className="num">{l.tripNo}</Link> : l.vehicleId && <span className="num">{vehicles.data?.find(v => v.id === l.vehicleId)?.plate}</span>}</span> },
+          {l.tripId ? <Link to={`/trips/${l.tripId}`} className="num">{l.tripNo}</Link> : l.vehicleId && <span className="num">{vehicles.data?.find(v => v.id === l.vehicleId)?.plate}</span>}</span> },
         { key: 'a', header: 'المبلغ', num: true, render: l => <b className="num">{sr(l.amount)}</b> },
       ]} footer={<><tr><td colSpan={2}>المجموع قبل الضريبة</td><td className="num">{sr(b.subtotal)}</td></tr><tr><td colSpan={2}>الضريبة ({Math.round(b.vatRate * 10000) / 100}%)</td><td className="num">{sr(b.vat)}</td></tr>
         <tr><td colSpan={2}><b>الإجمالي</b></td><td className="num"><b>{sr(b.total)}</b></td></tr></>} />

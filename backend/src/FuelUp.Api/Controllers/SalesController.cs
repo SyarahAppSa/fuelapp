@@ -20,7 +20,9 @@ public record ContractInput(Guid CustomerId, [Required, StringLength(150)] strin
     BundleUnit? BundleUnit = null, [Range(typeof(decimal), "0", "100000000")] decimal? BundleQty = null, DateOnly? BundleFrom = null, DateOnly? BundleTo = null,
     [Range(typeof(decimal), "0", "1000000000")] decimal? BundlePrice = null,
     /// <summary>«حجز سعة أسبوعية»: trips per week, split between the customer's sites.</summary>
-    [Range(0, 10000)] int? WeeklyTrips = null, [MaxLength(50)] List<AllocationInput>? Allocations = null);
+    [Range(0, 10000)] int? WeeklyTrips = null, [MaxLength(50)] List<AllocationInput>? Allocations = null,
+    /// <summary>«تعرفة الانتظار»: free minutes at each gate, then a rate per hour for the customer (and optionally the carrier).</summary>
+    [Range(0, 1440)] int? WaitFreeMinutes = null, [Range(typeof(decimal), "0", "100000")] decimal? WaitRatePerHour = null, [Range(typeof(decimal), "0", "100000")] decimal? WaitCarrierRatePerHour = null);
 public record AllocationInput(Guid SiteId, [Range(1, 10000)] int TripsPerWeek);
 public record ContractStep([StringLength(500)] string? Note, [StringLength(150)] string? Recipient = null, [StringLength(150)] string? SignedBy = null,
     [StringLength(100)] string? SignedByTitle = null, DateOnly? SignedOn = null, Guid? AttachmentId = null);
@@ -138,7 +140,7 @@ public class ContractsController(FuelUpDb db, ActorAccessor actor, ContractServi
             r.Id, r.No, r.CustomerId, r.CustomerName, r.Title, r.From, r.To, r.PaymentDays, status = r.Status, statusLabel = LogisticsLabels.Contract(r.Status),
             r.SupportTerms, r.Notes, r.CreatedAt, tariffs = lines.GetValueOrDefault(r.Id), items = items.GetValueOrDefault(r.Id), inForce = InForce(r, today),
             version = r.CurrentVersion, openVersion = open.GetValueOrDefault(r.Id) is { } o ? new { no = o.No, status = o.Status, statusLabel = ContractRules.Label(o.Status) } : null,
-            r.BundleUnit, r.BundleQty, r.BundleFrom, r.BundleTo, r.BundlePrice, r.WeeklyTrips, r.Allocations,
+            r.BundleUnit, r.BundleQty, r.BundleFrom, r.BundleTo, r.BundlePrice, r.WeeklyTrips, r.Allocations, r.WaitFreeMinutes, r.WaitRatePerHour, r.WaitCarrierRatePerHour,
         }));
     }
 
@@ -155,7 +157,7 @@ public class ContractsController(FuelUpDb db, ActorAccessor actor, ContractServi
         {
             c.Id, c.No, c.CustomerId, c.CustomerName, c.Title, c.From, c.To, c.PaymentDays, c.Status, statusLabel = LogisticsLabels.Contract(c.Status), c.SupportTerms, c.Notes, c.CreatedAt, c.CreatedBy,
             version = c.CurrentVersion, draftVersion = draft is null ? null : new { no = draft.No, status = draft.Status, statusLabel = ContractRules.Label(draft.Status) }, message = msg,
-            c.BundleUnit, c.BundleQty, c.BundleFrom, c.BundleTo, c.BundlePrice, c.WeeklyTrips, c.Allocations,
+            c.BundleUnit, c.BundleQty, c.BundleFrom, c.BundleTo, c.BundlePrice, c.WeeklyTrips, c.Allocations, c.WaitFreeMinutes, c.WaitRatePerHour, c.WaitCarrierRatePerHour,
         });
     }
 }

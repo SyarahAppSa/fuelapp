@@ -12,7 +12,7 @@ namespace FuelUp.Api.Controllers;
 // history, tariffs, items (project) and invoices — in ONE call, so the page does not fan out into many requests (rate limiter).
 // Reading: Sales: View. Flow steps and files: Sales: Edit; the internal approval is by another Sales: Edit user than the author.
 
-[ApiController, Route("api/contracts")]
+[ApiController, Route("api/contracts"), Module(Modules.Logistics, Modules.Projects)]
 public class ContractFlowController(FuelUpDb db, ActorAccessor actor, ContractService svc, FileStore store, SecurityEvents events) : ControllerBase
 {
     [HttpGet("{id:guid}")]
@@ -74,7 +74,7 @@ public class ContractFlowController(FuelUpDb db, ActorAccessor actor, ContractSe
     }
 
     /// <summary>Weekly reservation and bundle usage for another week (week navigation on the page).</summary>
-    [HttpGet("{id:guid}/usage")]
+    [HttpGet("{id:guid}/usage"), Module(Modules.Logistics)]
     public async Task<IActionResult> Usage(Guid id, [FromQuery] DateOnly? weekOf)
     {
         var a = await actor.GetAsync(); a.Require(Section.Sales, PermissionLevel.View);
@@ -83,7 +83,7 @@ public class ContractFlowController(FuelUpDb db, ActorAccessor actor, ContractSe
     }
 
     /// <summary>Would new work (trips / litres) exceed the contract's bundle? Used by the quote and order screens before converting or linking.</summary>
-    [HttpGet("{id:guid}/bundle-check")]
+    [HttpGet("{id:guid}/bundle-check"), Module(Modules.Logistics)]
     public async Task<IActionResult> BundleCheck(Guid id, [FromQuery] int trips = 1, [FromQuery] decimal liters = 0)
     {
         var a = await actor.GetAsync(); if (!a.Can(Section.Sales) && !a.Can(Section.Ops)) a.Require(Section.Sales, PermissionLevel.View);

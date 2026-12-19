@@ -22,6 +22,8 @@ export interface Contract {
   /** «أنماط التعاقد»: a bundle of N trips / litres for a period at a price, and a weekly capacity reservation split between the customer's sites */
   bundleUnit?: 'Trips' | 'Liters' | null; bundleQty?: number | null; bundleFrom?: string | null; bundleTo?: string | null; bundlePrice?: number | null
   weeklyTrips?: number | null; allocations?: { siteId: string; siteName: string; tripsPerWeek: number }[]
+  /** «تعرفة الانتظار»: free minutes at each gate, then a rate per hour (customer) and optionally the carrier's */
+  waitFreeMinutes?: number | null; waitRatePerHour?: number | null; waitCarrierRatePerHour?: number | null
 }
 export type VersionStatus = 'Draft' | 'Submitted' | 'Approved' | 'Sent' | 'Signed' | 'Superseded'
 export const VERSION_TONE: Record<VersionStatus, 'neutral' | 'ok' | 'warn' | 'muted' | 'info' | 'brand'> = { Draft: 'neutral', Submitted: 'warn', Approved: 'info', Sent: 'brand', Signed: 'ok', Superseded: 'muted' }

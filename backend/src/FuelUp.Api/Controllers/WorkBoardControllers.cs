@@ -102,7 +102,7 @@ public class SearchController(FuelUpDb db, ActorAccessor actor) : ControllerBase
                 .Select(o => new Hit("order", "طلبات العملاء", o.Id, o.No, $"{o.CustomerName} · {OrderRules.StatusLabel(o.Status)}" + (o.CustomerRef is null ? "" : $" · أمر الشراء {o.CustomerRef}"), $"/orders/{o.Id}")));
             ids = await IdsAsync("trips", ["no", "source_ref"], p, take);
             hits.AddRange((await db.Trips.AsNoTracking().Where(t => ids.Contains(t.Id)).OrderByDescending(t => t.CreatedAt).ToListAsync())
-                .Select(t => new Hit("trip", "الرحلات", t.Id, t.No, $"{TripWorkflow.Label(t.Status)} · {t.Snapshot?.DriverName} · {t.Snapshot?.Plate}", $"/trips?open={t.Id}")));
+                .Select(t => new Hit("trip", "الرحلات", t.Id, t.No, $"{TripWorkflow.Label(t.Status)} · {t.Snapshot?.DriverName} · {t.Snapshot?.Plate}", $"/trips/{t.Id}")));
         }
         if (a.Can(Section.FillReports))
         {

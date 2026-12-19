@@ -50,6 +50,7 @@ function ContractsTab({ edit }: { edit: boolean }) {
       {!(c.items ?? 0) && !c.bundleUnit && !c.weeklyTrips && <span className="sub">حسب الطلب · <span className="num">{c.tariffs}</span> سطر تعرفة</span>}</span> },
     { key: 'ver', header: 'الإصدار', render: c => <span className="row" style={{ gap: 4, flexWrap: 'wrap' }}>{c.version ? <span className="num sub">ساري: إ{c.version}</span> : null}
       {c.openVersion && <Badge tone={VERSION_TONE[c.openVersion.status]} data-version={c.openVersion.status}>{`إ${c.openVersion.no} ${c.openVersion.statusLabel}`}</Badge>}</span> },
+    { key: 'w', header: 'الانتظار', sm: 'hide', render: c => c.waitRatePerHour != null ? <span className="num" title="دقائق مجانية ثم سعر الساعة">{c.waitFreeMinutes} د ثم {c.waitRatePerHour}/س</span> : <span className="sub">—</span> },
     { key: 's', header: 'الحالة', sm: 'full', render: c => <span className="row" style={{ gap: 6 }}><Badge tone={CONTRACT_TONE[c.status]} dot>{c.statusLabel}</Badge>{c.inForce && <span className="sl-tag ok">نافذ اليوم</span>}</span> },
   ]
   return (
@@ -101,6 +102,7 @@ export function ContractForm({ contract, onDone }: { contract?: Contract; onDone
       supportTerms: g('supportTerms'), notes: g('notes'),
       bundleUnit: mode || null, bundleQty: mode ? n('bundleQty') : null, bundleFrom: mode ? g('bundleFrom') ?? null : null, bundleTo: mode ? g('bundleTo') ?? null : null,
       bundlePrice: mode ? n('bundlePrice') : null, weeklyTrips: weekly ? n('weeklyTrips') : null,
+      waitFreeMinutes: n('waitFreeMinutes'), waitRatePerHour: n('waitRatePerHour'), waitCarrierRatePerHour: n('waitCarrierRatePerHour'),
       allocations: weekly ? alloc.filter(a => a.siteId && Number(a.tripsPerWeek) > 0).map(a => ({ siteId: a.siteId, tripsPerWeek: Number(a.tripsPerWeek) })) : [],
     }
     act.run(async () => {
@@ -149,6 +151,15 @@ export function ContractForm({ contract, onDone }: { contract?: Contract; onDone
             <div><Button size="sm" icon={Plus} onClick={() => setAlloc([...alloc, { siteId: '', tripsPerWeek: '' }])}>توزيع على موقع</Button></div>
           </div>
         </>}
+      </fieldset>
+      <fieldset className="ct-wait" data-wait-tariff>
+        <legend>تعرفة الانتظار عند البوابة</legend>
+        <div className="sub">تُحتسب لكل بوابة (التحميل وكل محطة تفريغ) من الوصول حتى بدء التحميل أو التفريغ، وتُقترح رسوم الانتظار تلقائيًا بعد الدقائق المجانية.</div>
+        <div className="adm-grid two">
+          <Field label="الدقائق المجانية"><input name="waitFreeMinutes" type="number" min={0} max={1440} defaultValue={contract?.waitFreeMinutes ?? ''} placeholder="مثال: 60" /></Field>
+          <Field label="سعر الساعة للعميل (ريال)"><input name="waitRatePerHour" type="number" min={0} step="0.01" defaultValue={contract?.waitRatePerHour ?? ''} /></Field>
+          <Field label="سعر الساعة للناقل (ريال)" hint="اختياري: حصة الناقل، تُحسب تكلفةً عند الاعتماد"><input name="waitCarrierRatePerHour" type="number" min={0} step="0.01" defaultValue={contract?.waitCarrierRatePerHour ?? ''} /></Field>
+        </div>
       </fieldset>
       <Field label="شروط الدعم" hint="ساعات التغطية وزمن الاستجابة المتفق عليها."><textarea name="supportTerms" rows={2} maxLength={1000} defaultValue={contract?.supportTerms} /></Field>
       <Field label="ملاحظات"><textarea name="notes" rows={2} maxLength={1000} defaultValue={contract?.notes} /></Field>

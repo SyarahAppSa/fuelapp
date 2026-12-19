@@ -33,7 +33,7 @@ const ORDER: Record<Group, number> = { ready: 0, busy: 1, blocked: 2 }
 /** Open trips of a truck / driver as small chips: phase (running, booking with its day, stale to close) + the trip number, each opening the trip. */
 function TripLines({ list }: { list: BoardTrip[] }) {
   if (list.length === 0) return null
-  return <span className="dp-trips">{list.map(t => <Link key={t.id} to={`/trips?open=${t.id}`} onClick={e => e.stopPropagation()} className={`chip dp-trip ph-${t.phase}`} title={t.staleReason ?? (t.eta ? `${t.phaseLabel} · ${dateOnly(t.eta)}` : t.phaseLabel)}>
+  return <span className="dp-trips">{list.map(t => <Link key={t.id} to={`/trips/${t.id}`} onClick={e => e.stopPropagation()} className={`chip dp-trip ph-${t.phase}`} title={t.staleReason ?? (t.eta ? `${t.phaseLabel} · ${dateOnly(t.eta)}` : t.phaseLabel)}>
     <i className="dot" aria-hidden />{t.phaseLabel} <span className="num">{t.no}</span></Link>)}</span>
 }
 /** Trip-phase states are shown by the trip chips themselves. */
@@ -115,7 +115,7 @@ export default function Dispatch() {
   return (
     <>
       {header}
-      {result && <div className="okmsg dp-result" role="status"><CircleCheck size={17} aria-hidden /><div>أُسندت الرحلة <Link to={`/trips?open=${result.tripId}`} className="num">{result.tripNo}</Link> وأُرسل إشعار للسائق.
+      {result && <div className="okmsg dp-result" role="status"><CircleCheck size={17} aria-hidden /><div>أُسندت الرحلة <Link to={`/trips/${result.tripId}`} className="num">{result.tripNo}</Link> وأُرسل إشعار للسائق.
         {result.warnings.map((w, i) => <div key={i} className="dp-warn">تنبيه: {w}</div>)}</div></div>}
 
       <ol className="dp-steps" aria-label="خطوات الإسناد">

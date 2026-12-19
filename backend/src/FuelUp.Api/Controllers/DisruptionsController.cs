@@ -129,7 +129,7 @@ public class DisruptionsController(FuelUpDb db, ActorAccessor actor, DisruptionS
         var owner = order?.CreatedBy ?? t.CreatedBy;
         db.Notifications.Add(new Notification
         {
-            UserId = owner, At = now, Ref = order != null ? $"/orders/{order.Id}" : $"/trips?open={t.Id}",
+            UserId = owner, At = now, Ref = order != null ? $"/orders/{order.Id}" : $"/trips/{t.Id}",
             Text = $"{action} — الرحلة {t.No}" + (order != null ? $" في الطلب {order.No}" : "") + $": {note}",
         });
         await db.SaveChangesAsync();

@@ -51,7 +51,7 @@ export default function OrderHub() {
     <div className={`oh-q-r q-${k}`} title={title}><span className="oh-q-l">{l}</span><span className="num" data-q={k}>{v}</span>{sub && <small className="sub num">{sub}</small>}</div>
   const tripCols: Column<HubTrip>[] = [
     { key: 'no', header: 'الرحلة', sm: 'lead', render: x => <span className="oh-tno">
-      <Link to={`/trips?open=${x.id}`} className="num"><b>{x.no}</b></Link>
+      <Link to={`/trips/${x.id}`} className="num"><b>{x.no}</b></Link>
       <Tooltip text={`أُنشئت ${ksa(x.createdAt)} · تحميل ${ksa(x.loadedAt)} · تسليم ${ksa(x.deliveredAt)}`}><span className="oh-when num" tabIndex={0}><Clock size={12} aria-hidden />{dateOnly(x.createdAt)}</span></Tooltip></span> },
     { key: 'st', header: 'الحالة', render: x => <span className={`chip st-${x.status}`}><i className="dot" aria-hidden />{x.statusLabel}</span> },
     { key: 'who', header: 'السائق / الشاحنة', wrap: true, render: x => <div className="oh-who"><b>{x.driver}</b><span className="num sub">{x.plate}{x.trailerPlate && ` · مقطورة ${x.trailerPlate}`}</span></div> },

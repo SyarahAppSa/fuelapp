@@ -165,11 +165,17 @@ public record CreateTrip(Guid CustomerId, Guid? DriverId, Guid? VehicleId, Guid 
 public record LoadInput(Guid VehicleId, [Range(typeof(decimal), "0", "200000")] decimal Qty, [Required, StringLength(60)] string DocNo, [Range(typeof(decimal), "0", "9999999")] decimal? Odometer, [Range(typeof(decimal), "0", "999999999")] decimal? MeterBaseline, [Range(typeof(decimal), "0", "999999999")] decimal? MeterStart, [Range(typeof(decimal), "0", "999999999")] decimal? MeterEnd, [StringLength(200)] string? OutletSeals, [StringLength(200)] string? Location, [Range(-90, 90)] double? Lat, [Range(-180, 180)] double? Lng, DateTimeOffset? CapturedAt);
 public record ArriveInput([Required, StringLength(200)] string Location, [Range(-90, 90)] double? Lat, [Range(-180, 180)] double? Lng);
 public record UnloadInput(bool SealsOk, [StringLength(1000)] string? SealNotes);
-public record DeliverInput([Range(typeof(decimal), "0", "999999999")] decimal? MeterBefore, [Range(typeof(decimal), "0", "999999999")] decimal? MeterAfter, [StringLength(60)] string? TicketNo, [Range(typeof(decimal), "0", "200000")] decimal Received, [Range(typeof(decimal), "0", "200000")] decimal LeftInTank, [Range(typeof(decimal), "0", "200000")] decimal Returned, [Required, StringLength(60)] string ReceiptNo, bool HasMoreStops, DateTimeOffset? CapturedAt);
+/// <param name="Equipment">«تزويد مباشر»: the stop fuelled this equipment from the tanker (not a site tank), with its hour/km meter and operator.</param>
+public record DeliverInput([Range(typeof(decimal), "0", "999999999")] decimal? MeterBefore, [Range(typeof(decimal), "0", "999999999")] decimal? MeterAfter, [StringLength(60)] string? TicketNo, [Range(typeof(decimal), "0", "200000")] decimal Received, [Range(typeof(decimal), "0", "200000")] decimal LeftInTank, [Range(typeof(decimal), "0", "200000")] decimal Returned, [Required, StringLength(60)] string ReceiptNo, bool HasMoreStops, DateTimeOffset? CapturedAt,
+    [StringLength(80)] string? Equipment = null, [Range(typeof(decimal), "0", "99999999")] decimal? EquipmentMeter = null, [StringLength(80)] string? Operator = null);
 public record HandoverInput(Guid ToDriverId, Guid? VehicleId, [Range(typeof(decimal), "0", "200000")] decimal? Remaining, [Range(typeof(decimal), "0", "999999999")] decimal? MeterReading, [Required, StringLength(1000)] string Note, bool MoveVehicle, [StringLength(500)] string? OverrideReason = null);
 
-public class TripService(FuelUpDb db, MeterLedger meters, AssignmentService assign, AuditWriter audit)
+public class TripService(FuelUpDb db, MeterLedger meters, AssignmentService assign, AuditWriter audit, WaitingService? waitingService = null)
 {
+    private readonly WaitingService waiting = waitingService ?? new WaitingService(db, audit);
+    /// <summary>Where a time recorded by a trip step comes from: the trip's driver (his app, or the fill report he documents) or the office typing it.</summary>
+    public static TimeSource SourceOf(Actor a, Trip t, string? fromReport = null) => fromReport != null || a.DriverId == t.DriverId ? TimeSource.App : TimeSource.Manual;
+
     /// <summary>The customer site's tank ledger: approving a delivered trip adds its receipt to the tank (both approval paths).</summary>
     private readonly TankLedger tanks = new(db, audit);
 
@@ -181,6 +187,8 @@ public class TripService(FuelUpDb db, MeterLedger meters, AssignmentService assi
         decimal P(string k, decimal d) => s.TryGetValue(k, out var v) && decimal.TryParse(v, NumberStyles.Number, CultureInfo.InvariantCulture, out var x) ? x : d;
         return new Tolerance(P("tolAbs", 20m), P("tolPct", 0.3m));
     }
+
+    public Task<Trip> GetTripAsync(Guid id, CancellationToken ct = default) => GetAsync(id, ct);
 
     public Task<Trip?> FindAsync(Guid id, CancellationToken ct = default) =>
         db.Trips.Include(t => t.Loading).Include(t => t.Deliveries).Include(t => t.Handovers).Include(t => t.Corrections).FirstOrDefaultAsync(t => t.Id == id, ct);
@@ -200,7 +208,7 @@ public class TripService(FuelUpDb db, MeterLedger meters, AssignmentService assi
 
     private static string From(string? report) => report is null ? "" : $" · من تقرير التعبئة {report}";
 
-    private static void RequireDriverOf(Actor a, Trip t)
+    public static void RequireDriverOf(Actor a, Trip t)
     {
         a.Require(Section.Driver, PermissionLevel.Edit);
         if (a.DriverId != t.DriverId && !a.Can(Section.Ops, PermissionLevel.Edit)) throw new ForbiddenException();
@@ -339,6 +347,7 @@ public class TripService(FuelUpDb db, MeterLedger meters, AssignmentService assi
         t.Snapshot = await SnapshotAsync(t, ct);
         audit.Write(a, "trip", t.Id, "بدء التنفيذ واعتماد التحميل", $"{input.Qty} لتر · سند {input.DocNo}" + (input.MeterStart is { } s ? $" · عداد {s}←{input.MeterEnd}" : "") + From(fromReport));
         await SyncOrderAsync(a, t, ct);
+        await waiting.ProposeAsync(a, t, ct);
         await db.SaveChangesAsync(ct);
         if (tx != null) await tx.CommitAsync(ct);
         return t;
@@ -347,7 +356,7 @@ public class TripService(FuelUpDb db, MeterLedger meters, AssignmentService assi
     public async Task<Trip> DepartAsync(Actor a, Guid id, CancellationToken ct = default, DateTimeOffset? at = null, string? fromReport = null)
     {
         var t = await GetAsync(id, ct); RequireDriverOf(a, t);
-        TripWorkflow.Move(t, TripStatus.EnRoute); t.DepartedAt = at ?? DateTimeOffset.UtcNow;
+        TripWorkflow.Move(t, TripStatus.EnRoute); t.DepartedAt = at ?? DateTimeOffset.UtcNow; t.DepartedSource = SourceOf(a, t, fromReport);
         audit.Write(a, "trip", t.Id, "بدء الرحلة", fromReport is null ? null : From(fromReport)[3..]); await db.SaveChangesAsync(ct); return t;
     }
 
@@ -358,7 +367,7 @@ public class TripService(FuelUpDb db, MeterLedger meters, AssignmentService assi
         var site = await db.Customers.Where(c => c.Id == t.CustomerId).Select(c => c.Site).FirstAsync(ct);
         var location = fromReport != null && string.IsNullOrWhiteSpace(input.Location) ? site : input.Location;
         TripWorkflow.Move(t, TripStatus.Arrived);
-        t.Deliveries.Add(new TripDelivery { TripId = t.Id, Seq = t.Deliveries.Count + 1, Site = site, ArrivedAt = at ?? DateTimeOffset.UtcNow, ArrivalLocation = location, Lat = input.Lat, Lng = input.Lng, SiteMismatch = location != site });
+        t.Deliveries.Add(new TripDelivery { TripId = t.Id, Seq = t.Deliveries.Count + 1, Site = site, ArrivedAt = at ?? DateTimeOffset.UtcNow, ArrivedSource = SourceOf(a, t, fromReport), ArrivalLocation = location, Lat = input.Lat, Lng = input.Lng, SiteMismatch = location != site });
         audit.Write(a, "trip", t.Id, "الوصول للتفريغ", location + From(fromReport)); await db.SaveChangesAsync(ct); return t;
     }
 
@@ -367,9 +376,11 @@ public class TripService(FuelUpDb db, MeterLedger meters, AssignmentService assi
         var t = await GetAsync(id, ct); RequireDriverOf(a, t);
         var d = t.Deliveries.OrderBy(x => x.Seq).Last();
         TripWorkflow.Move(t, TripStatus.Unloading);
-        d.SealsBroken = !input.SealsOk; d.SealNotes = input.SealNotes; d.UnloadStartAt = at ?? DateTimeOffset.UtcNow;
+        d.SealsBroken = !input.SealsOk; d.SealNotes = input.SealNotes; d.UnloadStartAt = at ?? DateTimeOffset.UtcNow; d.UnloadStartSource = SourceOf(a, t, fromReport);
         audit.Write(a, "trip", t.Id, fromReport is null ? "فحص الأختام وبدء التفريغ" : "بدء التفريغ",
-            fromReport is not null ? $"لم يُسجَّل فحص الأختام{From(fromReport)}" : input.SealsOk ? "الأختام سليمة" : "أختام مختلفة: " + input.SealNotes); await db.SaveChangesAsync(ct); return t;
+            fromReport is not null ? $"لم يُسجَّل فحص الأختام{From(fromReport)}" : input.SealsOk ? "الأختام سليمة" : "أختام مختلفة: " + input.SealNotes);
+        await waiting.ProposeAsync(a, t, ct);
+        await db.SaveChangesAsync(ct); return t;
     }
 
     public async Task<Trip> DeliverAsync(Actor a, Guid id, DeliverInput input, CancellationToken ct = default, DateTimeOffset? at = null, string? fromReport = null)
@@ -385,11 +396,18 @@ public class TripService(FuelUpDb db, MeterLedger meters, AssignmentService assi
         var d = t.Deliveries.OrderBy(x => x.Seq).Last();
         d.MeterBefore = input.MeterBefore; d.MeterAfter = input.MeterAfter; d.TicketNo = input.TicketNo; d.Received = input.Received; d.LeftInTank = input.LeftInTank;
         d.Returned = input.Returned; d.ReceiptNo = input.ReceiptNo; d.HasMoreStops = input.HasMoreStops; d.SubmittedAt = at ?? DateTimeOffset.UtcNow;
+        if (!string.IsNullOrWhiteSpace(input.Equipment))
+        {
+            var eqName = await EquipmentMeterRules.ResolveAsync(db, input.Equipment, ct);
+            await EquipmentMeterRules.CheckMeterAsync(db, eqName, input.EquipmentMeter, d.SubmittedAt.Value, d.Id, ct);
+            (d.Equipment, d.EquipmentMeter, d.Operator) = (eqName, input.EquipmentMeter, string.IsNullOrWhiteSpace(input.Operator) ? null : input.Operator.Trim());
+        }
+        else if (input.EquipmentMeter != null) throw new DomainException("اكتب المعدة التي قُرئ عدادها.");
         var (status, reason) = TripWorkflow.Finalize(t, await ToleranceAsync(ct), await meters.BaselinePendingAsync(t.MeterId, ct));
         TripWorkflow.Move(t, status);
         if (status == TripStatus.UnderReview) t.ReviewReason = reason;
         t.Snapshot = await SnapshotAsync(t, ct);
-        audit.Write(a, "trip", t.Id, "تسجيل التسليم", $"عداد {d.MeterQty} لتر · سند {d.Received}" + From(fromReport));
+        audit.Write(a, "trip", t.Id, "تسجيل التسليم", $"عداد {d.MeterQty} لتر · سند {d.Received}" + (d.Equipment is null ? "" : $" · تزويد مباشر للمعدة «{d.Equipment}»") + From(fromReport));
         if (status != TripStatus.EnRoute) audit.Write(a, "trip", t.Id, status == TripStatus.AwaitingApproval ? "مطابقة سليمة، بانتظار اعتماد المشرف" : "تحويل للمراجعة", reason);
         await SyncOrderAsync(a, t, ct);
         await db.SaveChangesAsync(ct);
@@ -399,6 +417,104 @@ public class TripService(FuelUpDb db, MeterLedger meters, AssignmentService assi
 
     /// <param name="withReport">«اعتماد العملية» also approves the trip's sent fill report (same save, audited on both). False when the
     /// report's own approval calls this.</param>
+    private static DateTimeOffset When(DateTimeOffset? at)
+    {
+        var now = DateTimeOffset.UtcNow;
+        if (at is not { } x) return now;
+        if (x > now.AddMinutes(5)) throw new DomainException("الوقت المدخل في المستقبل.");
+        if (x < now.AddDays(-60)) throw new DomainException("الوقت المدخل أقدم من 60 يومًا.");
+        return x;
+    }
+
+    /// <summary>«الوصول لموقع التحميل» (بوابة التحميل): before loading; the waiting at loading runs from here to the start of loading.</summary>
+    public async Task<Trip> StationArrivalAsync(Actor a, Guid id, DateTimeOffset? at, CancellationToken ct = default)
+    {
+        var t = await GetAsync(id, ct); RequireDriverOf(a, t);
+        if (t.Status != TripStatus.WaitingLoad) throw new DomainException($"الرحلة {t.No} «{TripWorkflow.Label(t.Status)}»: يُسجَّل الوصول لموقع التحميل قبل التحميل فقط.");
+        if (t.StationArrivedAt != null) throw new DomainException("سُجّل الوصول لموقع التحميل من قبل.");
+        (t.StationArrivedAt, t.StationArrivedSource) = (When(at), SourceOf(a, t));
+        audit.Write(a, "trip", t.Id, "الوصول لموقع التحميل", $"{t.Snapshot?.StationName} · المصدر {WaitingRules.SourceLabel(t.StationArrivedSource)}");
+        await db.SaveChangesAsync(ct); return t;
+    }
+
+    /// <summary>«المغادرة من موقع العميل»: closes the gate visit of the current stop (after unloading started).</summary>
+    public async Task<Trip> SiteDepartureAsync(Actor a, Guid id, DateTimeOffset? at, CancellationToken ct = default)
+    {
+        var t = await GetAsync(id, ct); RequireDriverOf(a, t);
+        if (t.Status is TripStatus.Approved or TripStatus.Cancelled) throw new DomainException($"الرحلة {t.No} «{TripWorkflow.Label(t.Status)}».");
+        var d = t.Deliveries.OrderBy(x => x.Seq).LastOrDefault() ?? throw new DomainException("لم يُسجَّل الوصول لموقع العميل بعد.");
+        if (d.UnloadStartAt is null) throw new DomainException("سجّل بدء التفريغ قبل المغادرة.");
+        if (d.DepartedAt != null) throw new DomainException("سُجّلت المغادرة من هذا الموقع من قبل.");
+        var when = When(at);
+        if (when < d.ArrivedAt) throw new DomainException("وقت المغادرة قبل وقت الوصول.");
+        (d.DepartedAt, d.DepartedSource) = (when, SourceOf(a, t));
+        audit.Write(a, "trip", t.Id, "المغادرة من موقع العميل", $"{d.Site} (المحطة {d.Seq}) · المصدر {WaitingRules.SourceLabel(d.DepartedSource)}");
+        await db.SaveChangesAsync(ct); return t;
+    }
+
+    public static readonly string[] TimePoints = ["stationArrival", "loadStart", "departure", "stopArrival", "unloadStart", "siteDeparture"];
+
+    /// <summary>
+    /// The office records or corrects a gate time (typed from a gate log, or taken from GPS), with its source and a reason; audited with the old value.
+    /// Not on an approved or cancelled trip. Pending automatic waiting charges follow the new times.
+    /// </summary>
+    public async Task<(Trip Trip, List<WaitingService.GateWait> Gates)> SetTimeAsync(Actor a, Guid id, string point, int? seq, DateTimeOffset at, TimeSource source, string reason, CancellationToken ct = default)
+    {
+        a.Require(Section.Ops, PermissionLevel.Edit);
+        if (!TimePoints.Contains(point)) throw new DomainException("نوع الوقت غير معروف.");
+        if (source == TimeSource.App) throw new DomainException("وقت «التطبيق» يسجّله السائق من التطبيق؛ اختر «يدوي» أو «GPS».");
+        if (string.IsNullOrWhiteSpace(reason) || reason.Trim().Length < 3) throw new DomainException("اكتب سبب تسجيل الوقت أو تصحيحه.");
+        await using var tx = await BeginAsync(ct);
+        await LockAsync(id, ct);
+        var t = await GetAsync(id, ct);
+        if (t.Status is TripStatus.Approved or TripStatus.Cancelled) throw new DomainException($"الرحلة {t.No} «{TripWorkflow.Label(t.Status)}»: أوقاتها لا تتغير.");
+        if (at > DateTimeOffset.UtcNow.AddMinutes(5)) throw new DomainException("الوقت المدخل في المستقبل.");
+        string label; DateTimeOffset? old;
+        TripDelivery Stop() => t.Deliveries.FirstOrDefault(d => d.Seq == (seq ?? t.Deliveries.Count)) ?? throw new DomainException("محطة التفريغ غير موجودة.");
+        switch (point)
+        {
+            case "stationArrival": label = "الوصول لموقع التحميل"; old = t.StationArrivedAt; (t.StationArrivedAt, t.StationArrivedSource) = (at, source); break;
+            case "loadStart": label = "بدء التحميل"; old = t.LoadStartAt; (t.LoadStartAt, t.LoadStartSource) = (at, source); break;
+            case "departure":
+                if (t.DepartedAt is null) throw new DomainException("لم تبدأ الرحلة بعد؛ يُسجَّل بدء الرحلة من سيرها.");
+                label = "بدء الرحلة"; old = t.DepartedAt; (t.DepartedAt, t.DepartedSource) = (at, source); break;
+            case "stopArrival": { var d = Stop(); label = $"الوصول لموقع العميل (المحطة {d.Seq})"; old = d.ArrivedAt; (d.ArrivedAt, d.ArrivedSource) = (at, source); break; }
+            case "unloadStart":
+            {
+                var d = Stop();
+                if (d.UnloadStartAt is null) throw new DomainException("لم يبدأ التفريغ في هذه المحطة بعد.");
+                label = $"بدء التفريغ (المحطة {d.Seq})"; old = d.UnloadStartAt; (d.UnloadStartAt, d.UnloadStartSource) = (at, source); break;
+            }
+            default:
+            {
+                var d = Stop();
+                if (d.UnloadStartAt is null) throw new DomainException("لم يبدأ التفريغ في هذه المحطة بعد.");
+                label = $"المغادرة من موقع العميل (المحطة {d.Seq})"; old = d.DepartedAt; (d.DepartedAt, d.DepartedSource) = (at, source); break;
+            }
+        }
+        foreach (var g in WaitingRules.Gates(t))
+            if (g.Arrived is { } ar && ((g.Start is { } st && st < ar) || (g.Departed is { } dp && dp < ar)))
+                throw new DomainException($"{WaitingRules.GateLabel(g.Key)}: الوقت بعد الوصول لا يكون قبله.");
+        audit.Write(a, "trip", t.Id, "تسجيل وقت يدويًا", $"{label} · المصدر {WaitingRules.SourceLabel(source)} — {reason.Trim()}", old?.ToString("o"), at.ToString("o"));
+        var gates = await waiting.ProposeAsync(a, t, ct);
+        await db.SaveChangesAsync(ct);
+        if (tx != null) await tx.CommitAsync(ct);
+        return (t, gates);
+    }
+
+    /// <summary>Recomputes the automatic waiting charges of a trip now (Ops: Edit).</summary>
+    public async Task<List<WaitingService.GateWait>> ProposeWaitingAsync(Actor a, Guid id, CancellationToken ct = default)
+    {
+        a.Require(Section.Ops, PermissionLevel.Edit);
+        var t = await GetAsync(id, ct);
+        if (t.Status == TripStatus.Cancelled) throw new DomainException("لا تُقترح رسوم على رحلة ملغاة.");
+        var gates = await waiting.ProposeAsync(a, t, ct);
+        await db.SaveChangesAsync(ct);
+        return gates;
+    }
+
+    public Task<(Contract? Contract, List<WaitingService.GateWait> Gates)> WaitingAsync(Trip t, CancellationToken ct = default) => waiting.EvaluateAsync(t, ct);
+
     public async Task<Trip> ApproveAsync(Actor a, Guid id, string? note, CancellationToken ct = default, bool withReport = true)
     {
         a.Require(Section.Approve, PermissionLevel.Edit);
@@ -578,11 +694,13 @@ public class TripService(FuelUpDb db, MeterLedger meters, AssignmentService assi
     public async Task<Trip> AckHandoverAsync(Actor a, Guid id, bool confirmed, string? note, CancellationToken ct = default)
     {
         var t = await GetAsync(id, ct);
-        var h = t.Handovers.OrderBy(x => x.At).LastOrDefault() ?? throw new DomainException("لا يوجد نقل لهذا الطلب.");
-        if (a.DriverId != h.ToDriverId) throw new ForbiddenException();
+        // the latest hand-over addressed to this driver that waits for his answer (a stage hand-over to another carrier is not his)
+        var h = (a.DriverId is { } me ? t.Handovers.Where(x => x.ToDriverId == me && x.Ack == AckState.Pending).OrderBy(x => x.At).LastOrDefault() : null)
+                ?? t.Handovers.OrderBy(x => x.At).LastOrDefault() ?? throw new DomainException("لا يوجد نقل لهذا الطلب.");
+        if (a.DriverId is null || a.DriverId != h.ToDriverId) throw new ForbiddenException();
         if (h.Ack != AckState.Pending) throw new DomainException("تم الرد على هذا النقل مسبقًا.");
         if (!confirmed && string.IsNullOrWhiteSpace(note)) throw new DomainException("اكتب سبب عدم المطابقة.");
-        h.Ack = confirmed ? AckState.Confirmed : AckState.Disputed; h.AckAt = DateTimeOffset.UtcNow; h.AckNote = note;
+        h.Ack = confirmed ? AckState.Confirmed : AckState.Disputed; h.AckAt = DateTimeOffset.UtcNow; h.AckNote = note; h.AckBy = a.UserId;
         audit.Write(a, "trip", t.Id, confirmed ? "تأكيد استلام الحمولة بعد النقل" : "اعتراض على النقل", note);
         await db.SaveChangesAsync(ct); return t;
     }

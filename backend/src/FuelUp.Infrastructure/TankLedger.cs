@@ -78,11 +78,12 @@ public class TankLedger(FuelUpDb db, AuditWriter audit)
         var existing = db.TankMovements.Local.FirstOrDefault(m => m.TripId == t.Id && m.Kind == TankMovementKind.Receipt)
                        ?? await db.TankMovements.FirstOrDefaultAsync(m => m.TripId == t.Id && m.Kind == TankMovementKind.Receipt, ct);
         if (existing is not null) return existing;
-        var qty = OrderRules.Receipt(t);
+        // direct fueling of equipment from the tanker («تزويد مباشر») is consumption, never stock: only the tank stops enter the tank
+        var qty = DirectFuel.TankReceipt(t);
         if (qty is not > 0) return null;
         var (tankId, _) = await ResolveAsync(t, ct);
         if (tankId is not { } id) return null;
-        var receipts = string.Join("، ", t.Deliveries.Where(d => d.SubmittedAt != null && !string.IsNullOrEmpty(d.ReceiptNo)).Select(d => d.ReceiptNo));
+        var receipts = string.Join("، ", t.Deliveries.Where(d => d.SubmittedAt != null && !DirectFuel.IsEquipment(d) && !string.IsNullOrEmpty(d.ReceiptNo)).Select(d => d.ReceiptNo));
         var at = t.Deliveries.Where(d => d.SubmittedAt != null).Select(d => d.SubmittedAt).Max() ?? t.ApprovedAt ?? DateTimeOffset.UtcNow;
         var m = await PostAsync(a, id, TankMovementKind.Receipt, qty.Value, at, t.Id, t.OrderId, null, string.IsNullOrEmpty(receipts) ? t.No : receipts, $"الرحلة {t.No}", ct);
         audit.Write(a, "trip", t.Id, "إضافة الكمية لرصيد خزان الموقع", $"{Num(m.Qty)} لتر · الرصيد بعدها {Num(m.BalanceAfter)}");

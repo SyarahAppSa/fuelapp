@@ -38,12 +38,17 @@ public class ContractTerms
     public decimal? BundlePrice { get; set; }
     public int? WeeklyTrips { get; set; }
     public List<CapacityAllocation> Allocations { get; set; } = [];
+    /// <summary>«تعرفة الانتظار» (ops): free minutes at each gate, then a rate per hour for the customer and optionally the carrier's.</summary>
+    public int? WaitFreeMinutes { get; set; }
+    public decimal? WaitRatePerHour { get; set; }
+    public decimal? WaitCarrierRatePerHour { get; set; }
 
     public static ContractTerms Of(Contract c) => new()
     {
         Title = c.Title, From = c.From, To = c.To, PaymentDays = c.PaymentDays, SupportTerms = c.SupportTerms, Notes = c.Notes,
         BundleUnit = c.BundleUnit, BundleQty = c.BundleQty, BundleFrom = c.BundleFrom, BundleTo = c.BundleTo, BundlePrice = c.BundlePrice,
         WeeklyTrips = c.WeeklyTrips, Allocations = c.Allocations.Select(x => new CapacityAllocation { SiteId = x.SiteId, SiteName = x.SiteName, TripsPerWeek = x.TripsPerWeek }).ToList(),
+        WaitFreeMinutes = c.WaitFreeMinutes, WaitRatePerHour = c.WaitRatePerHour, WaitCarrierRatePerHour = c.WaitCarrierRatePerHour,
     };
 
     /// <summary>Puts these terms in force on the contract.</summary>
@@ -52,7 +57,12 @@ public class ContractTerms
         (c.Title, c.From, c.To, c.PaymentDays, c.SupportTerms, c.Notes) = (Title, From, To, PaymentDays, SupportTerms, Notes);
         (c.BundleUnit, c.BundleQty, c.BundleFrom, c.BundleTo, c.BundlePrice) = (BundleUnit, BundleQty, BundleFrom, BundleTo, BundlePrice);
         (c.WeeklyTrips, c.Allocations) = (WeeklyTrips, Allocations.Select(x => new CapacityAllocation { SiteId = x.SiteId, SiteName = x.SiteName, TripsPerWeek = x.TripsPerWeek }).ToList());
+        (c.WaitFreeMinutes, c.WaitRatePerHour, c.WaitCarrierRatePerHour) = (WaitFreeMinutes, WaitRatePerHour, WaitCarrierRatePerHour);
     }
+
+    /// <summary>The waiting tariff in words (version diff and audit).</summary>
+    public static string WaitText(int? free, decimal? rate, decimal? carrier) => rate is { } r
+        ? $"{free ?? 0} دقيقة مجانية ثم {r.ToString("0.##", CultureInfo.InvariantCulture)} ر.س/ساعة" + (carrier is { } b ? $" (للناقل {b.ToString("0.##", CultureInfo.InvariantCulture)})" : "") : "بدون تعرفة انتظار";
 }
 
 /// <summary>A tariff line of the contract as it stood when the version was submitted (for the record; live prices stay in <see cref="Tariff"/>).</summary>
@@ -164,6 +174,8 @@ public static class ContractRules
             d.Add($"الباقة: {BundleText(before)} ← {BundleText(after)}");
         if (before.WeeklyTrips != after.WeeklyTrips || !before.Allocations.Select(a => (a.SiteId, a.TripsPerWeek)).SequenceEqual(after.Allocations.Select(a => (a.SiteId, a.TripsPerWeek))))
             d.Add($"السعة الأسبوعية: {before.WeeklyTrips?.ToString(CultureInfo.InvariantCulture) ?? "—"} ← {after.WeeklyTrips?.ToString(CultureInfo.InvariantCulture) ?? "—"} رحلة");
+        if (before.WaitFreeMinutes != after.WaitFreeMinutes || before.WaitRatePerHour != after.WaitRatePerHour || before.WaitCarrierRatePerHour != after.WaitCarrierRatePerHour)
+            d.Add($"تعرفة الانتظار: {ContractTerms.WaitText(before.WaitFreeMinutes, before.WaitRatePerHour, before.WaitCarrierRatePerHour)} ← {ContractTerms.WaitText(after.WaitFreeMinutes, after.WaitRatePerHour, after.WaitCarrierRatePerHour)}");
         return d;
         static string BundleText(ContractTerms t) => t.BundleUnit is null ? "بلا باقة" : $"{N(t.BundleQty)} {(t.BundleUnit == Domain.BundleUnit.Trips ? "رحلة" : "لتر")} بـ{N(t.BundlePrice)}";
     }

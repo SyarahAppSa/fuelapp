@@ -190,3 +190,12 @@ tr.sl-off td { color: var(--ink-3) }
   .inv-head { display: flex; justify-content: space-between; align-items: center; padding-bottom: 8px; border-bottom: 2px solid #000; margin-bottom: 12px }
   .inv-head > div { display: grid } .inv-no { font-size: 20px; font-weight: 700 }
 }
+
+/* ── contract: gate waiting tariff ───────────────────────────────────────── */
+.ct-wait { margin: 0; padding: 12px 14px 14px; border: 1px solid var(--line); border-radius: var(--r-md, 10px); background: var(--surface-2); display: grid; gap: 8px; min-width: 0 }
+.ct-wait legend { padding: 0 6px; font-weight: 700; font-size: var(--fs-sm); color: var(--ink) }
+.ct-wait .sub { color: var(--ink-3); font-size: var(--fs-xs); line-height: 1.6 }
+
+/* ── «الانتظار عند البوابات» ─────────────────────────────────────────────── */
+.wr-over { color: var(--warn-ink, var(--warn)) }
+.wr-tabs { padding: 10px 16px 0 }

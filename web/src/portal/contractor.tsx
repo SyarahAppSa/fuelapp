@@ -1,11 +1,12 @@
 // Contractor portal: «مواقعي» (tank balances, low-balance warning, open orders), a site's balance equation per tank with its receipts
 // (meter vs. customer receipt) and «الاستهلاك حسب المعدة», «التوريدات», and «تكلفة المواقع» (invoiced, paid, due, cost per litre, Excel).
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Boxes, Building, Cog, Container, Droplets, Fuel, PackageCheck, Receipt, TriangleExclamationPoint } from 'lucide-react'
-import { api } from '../api'
+import { Boxes, Building, Cog, Container, Droplets, Fuel, KeyRound, PackageCheck, PenLine, Receipt, TriangleExclamationPoint } from 'lucide-react'
+import { api, blobUrl } from '../api'
 import {
-  Badge, Card, CellText, DataTable, DateCell, EmptyState, ListCard, PageHeader, Progress, Skeleton, StatStrip, StatTile, Toolbar, type Column,
+  Badge, Button, Card, CellText, DataTable, DateCell, EmptyState, ListCard, Modal, PageHeader, Progress, Skeleton, StatStrip, StatTile, Toolbar, type Column,
 } from '../ds'
 import { ExcelButton, liters, money, usePeriod } from './common'
 import { usePortalSites } from './sites'
@@ -55,9 +56,9 @@ export function ContractorSites() {
 // ── a site: balance equation, receipts, consumption per equipment ────────────────────────────────────────────
 interface Receipt { at: string; qty: number; tripId?: string; tripNo?: string; orderNo?: string; meterDelivered?: number; receiptQty?: number; receiptNo?: string }
 interface TankCons { id: string; name: string; product: string; opening: number; received: number; issued: number; transfers: number; counts: number; closing: number; balanceNow: number; sensor?: number; receipts: Receipt[] }
-interface Equip { equipment: string; liters: number; times: number; last: string; meterFrom?: number; meterTo?: number; meterSpan?: number; litersPerUnit?: number
-  issues: { id: string; tankId: string; at: string; liters: number; equipmentMeter?: number; receivedBy?: string; ref?: string; note?: string }[] }
-interface Consumption { site: { id: string; name: string; site: string }; totals: { received: number; issued: number; closing: number; withoutEquipment: number }; tanks: TankCons[]; equipment: Equip[] }
+interface Equip { equipment: string; liters: number; fromTank: number; direct: number; times: number; last: string; meterFrom?: number; meterTo?: number; meterSpan?: number; litersPerUnit?: number
+  issues: { id: string; tankId?: string; source: 'tank' | 'direct'; sourceLabel: string; tripNo?: string; at: string; liters: number; equipmentMeter?: number; receivedBy?: string; ref?: string; note?: string }[] }
+interface Consumption { site: { id: string; name: string; site: string }; totals: { received: number; issued: number; direct: number; consumed: number; closing: number; withoutEquipment: number }; tanks: TankCons[]; equipment: Equip[] }
 
 const sign = (v: number) => (v >= 0 ? '+ ' : '− ') + liters(Math.abs(v))
 /** Meter vs. customer receipt of one tank receipt: equal (within 0.5 L), different, or not comparable. */
@@ -85,7 +86,7 @@ export function ContractorSite() {
   ]
   const ecols: Column<Equip>[] = [
     { key: 'e', header: 'المعدة', sm: 'lead', render: e => <CellText main={<b>{e.equipment}</b>} sub={`${e.times} مرة صرف`} /> },
-    { key: 'l', header: 'اللترات', num: true, render: e => <b>{liters(e.liters)}</b> },
+    { key: 'l', header: 'اللترات', num: true, render: e => <CellText main={<b>{liters(e.liters)}</b>} sub={e.direct > 0 ? `خزان ${liters(e.fromTank)} · مباشر ${liters(e.direct)}` : undefined} subNum /> },
     { key: 'm', header: 'عداد المعدة', num: true, render: e => e.meterFrom != null ? <span className="num">{qtyText(e.meterFrom)} ← {qtyText(e.meterTo)}</span> : '—' },
     { key: 's', header: 'الفرق', num: true, render: e => qtyText(e.meterSpan) },
     { key: 'u', header: 'لتر / وحدة', num: true, title: 'لترات الصرف بعد أول قراءة ÷ فرق عداد المعدة (ساعة أو كم)', render: e => e.litersPerUnit != null ? <b data-lpu>{e.litersPerUnit.toLocaleString('en-US', { maximumFractionDigits: 2 })}</b> : '—' },
@@ -100,6 +101,7 @@ export function ContractorSite() {
       <StatStrip label="خلاصة الفترة" min={150}>
         <StatTile label="المستلم" value={liters(d?.totals.received)} unit="لتر" icon={PackageCheck} scopeLabel={p.label} data-total="received" />
         <StatTile label="المصروف" value={liters(d?.totals.issued)} unit="لتر" icon={Fuel} data-total="issued" />
+        {(d?.totals.direct ?? 0) > 0 && <StatTile label="تزويد مباشر للمعدات" value={liters(d?.totals.direct)} unit="لتر" sub="من الصهريج، خارج رصيد الخزان" data-total="direct" />}
         <StatTile label="رصيد الإقفال" value={liters(d?.totals.closing)} unit="لتر" icon={Droplets} tone="info" data-total="closing" />
         <StatTile label="صرف بلا معدة" value={liters(d?.totals.withoutEquipment)} unit="لتر" tone={d?.totals.withoutEquipment ? 'warn' : ''} data-total="no-equipment" />
       </StatStrip>
@@ -134,8 +136,55 @@ function Term({ k, v, tone, strong, data }: { k: string; v: string; tone?: 'ok';
 }
 
 // ── «التوريدات» ──────────────────────────────────────────────────────────────────────────────────────────────
-interface DeliveryRow { id: string; no: string; site?: string; orderNo?: string; product: string; at?: string; delivered: number; received?: number; meter?: number; receiptNo: string }
-interface DeliveriesResp { summary: { trips: number; delivered: number }; rows: DeliveryRow[] }
+interface DeliveryStop {
+  seq: number; site: string; delivered: number; target: 'tank' | 'equipment'; equipment?: string; equipmentMeter?: number; operator?: string
+  recipient?: { name: string; phone?: string; method: 'Signature' | 'Code'; at: string; signature: boolean } | null
+}
+interface DeliveryRow {
+  id: string; no: string; site?: string; orderNo?: string; product: string; at?: string; delivered: number; received?: number; meter?: number; receiptNo: string
+  direct: number; equipment: string; recipient: string; stops: DeliveryStop[]
+}
+interface DeliveriesResp { summary: { trips: number; delivered: number; direct: number; confirmed: number }; rows: DeliveryRow[] }
+interface DeliveryCode { tripId: string; no: string; seq: number; site: string; driver?: string; plate?: string; expiresAt: string; code?: string }
+
+/** «رموز التسليم»: a driver at the gate asked for a one-time code; the site gives it to him to confirm the delivery. */
+function DeliveryCodes() {
+  const q = useQuery({ queryKey: ['portal', 'delivery-codes'], queryFn: () => api<DeliveryCode[]>('/api/portal/deliveries/codes'), refetchInterval: 30_000 })
+  if (!q.data?.length) return null
+  return (
+    <Card title="رموز التسليم النشطة" icon={KeyRound} className="pt-gap" data-codes>
+      <p className="pt-hint">أعطِ الرمز للسائق عند البوابة بعد التأكد من الكمية؛ يؤكد به استلامكم للتوريد. لا يراه السائق في تطبيقه.</p>
+      <ul className="pt-codes">
+        {q.data.map(c => <li key={c.tripId + c.seq} data-code-trip={c.no}>
+          <span><b className="num">{c.no}</b><small>{c.site}{c.driver ? ` · ${c.driver}` : ''}{c.plate ? ` · ${c.plate}` : ''}</small></span>
+          <b className="num pt-code" data-code>{c.code ?? '—'}</b>
+          <small>ينتهي <DateCell iso={c.expiresAt} /></small>
+        </li>)}
+      </ul>
+    </Card>
+  )
+}
+
+function SignatureButton({ tripId, seq, label }: { tripId: string; seq: number; label: string }) {
+  const [url, setUrl] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  async function open() { setBusy(true); try { setUrl(await blobUrl(`/api/portal/deliveries/${tripId}/signature?seq=${seq}`)) } finally { setBusy(false) } }
+  return <>
+    <Button size="sm" variant="quiet" icon={PenLine} loading={busy} onClick={open} data-signature>التوقيع</Button>
+    <Modal open={!!url} onClose={() => { if (url) URL.revokeObjectURL(url); setUrl(null) }} title={`توقيع المستلم: ${label}`}>
+      {url && <img src={url} alt="توقيع المستلم" className="pt-sig" />}
+    </Modal>
+  </>
+}
+
+function RecipientCell({ r }: { r: DeliveryRow }) {
+  const confirmed = r.stops.filter(s => s.recipient)
+  if (!confirmed.length) return <Badge tone="muted">بلا تأكيد</Badge>
+  return <span className="pt-rcp">{confirmed.map(s => <span key={s.seq} data-recipient={s.recipient!.name}>
+    <CellText main={s.recipient!.name} sub={`${s.recipient!.method === 'Code' ? 'برمز لمرة واحدة' : 'بالتوقيع'}${s.recipient!.phone ? ` · ${s.recipient!.phone}` : ''}`} />
+    {s.recipient!.signature && <SignatureButton tripId={r.id} seq={s.seq} label={`${r.no} / ${s.recipient!.name}`} />}
+  </span>)}</span>
+}
 
 export function ContractorDeliveries() {
   const p = usePeriod()
@@ -151,14 +200,19 @@ export function ContractorDeliveries() {
     { key: 'd', header: 'المسلّم', num: true, render: r => <b>{liters(r.delivered)}</b> },
     { key: 'm', header: 'العداد', num: true, render: r => liters(r.meter) },
     { key: 'r', header: 'سند الاستلام', num: true, render: r => <CellText main={liters(r.received)} sub={r.receiptNo || undefined} subNum /> },
+    { key: 'eq', header: 'تزويد مباشر', num: true, wrap: true, render: r => r.direct > 0 ? <CellText main={liters(r.direct)} sub={r.equipment} /> : '—' },
+    { key: 'rc', header: 'المستلم', wrap: true, sm: 'full', render: r => <RecipientCell r={r} /> },
     { key: 'c', header: 'المطابقة', render: r => <Check r={{ at: '', qty: r.delivered, meterDelivered: r.meter, receiptQty: r.received }} /> },
   ]
   return (
     <>
-      <PageHeader title="التوريدات" icon={PackageCheck} subtitle="الرحلات المعتمدة إلى مواقعك: الكمية المسلّمة وقراءة العداد وسند الاستلام." />
+      <PageHeader title="التوريدات" icon={PackageCheck} subtitle="الرحلات المعتمدة إلى مواقعك: الكمية المسلّمة وقراءة العداد وسند الاستلام، ومن استلمها، والتزويد المباشر للمعدات." />
+      <DeliveryCodes />
       <StatStrip label="إجماليات الفترة" min={170}>
         <StatTile label="التوريدات" value={s ? s.trips : '—'} unit="رحلة" scopeLabel={p.label} data-total="trips" />
         <StatTile label="المسلّم" value={liters(s?.delivered)} unit="لتر" tone="info" data-total="delivered" />
+        <StatTile label="منها تزويد مباشر للمعدات" value={liters(s?.direct)} unit="لتر" data-total="direct" />
+        <StatTile label="مؤكدة من المستلم" value={s ? s.confirmed : '—'} unit="رحلة" tone="ok" data-total="confirmed" />
       </StatStrip>
       <ListCard data-list="deliveries" toolbar={<Toolbar end={<span className="ds-count num">{q.data?.rows.length ?? 0}</span>}>
         {(sites.data?.length ?? 0) > 1 && <select aria-label="الموقع" value={siteId} onChange={e => setSiteId(e.target.value)}><option value="">كل المواقع</option>{sites.data?.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}

@@ -186,6 +186,8 @@ public class EquipmentController(FuelUpDb db, ActorAccessor actor, AuditWriter a
         var transfers = await db.EquipmentTransfers.Where(t => t.EquipmentId == e.Id).OrderByDescending(t => t.At).ToListAsync();
         var sites = await Sites(transfers.SelectMany(t => new[] { t.FromCustomerId, (Guid?)t.ToCustomerId }).Append(e.CustomerId).Concat(tanks.Values.Select(t => (Guid?)t.CustomerId)));
         var byId = issues.ToDictionary(m => m.Id);
+        var direct = (await EquipmentUsage.DirectAsync(db, [e.Name], fs, te)).ToDictionary(d => d.Reading.Id);
+        var directSites = await Sites(direct.Values.Select(d => (Guid?)d.CustomerId));
         var today = Ksa.Day(DateTimeOffset.UtcNow);
         return new
         {
@@ -199,12 +201,20 @@ public class EquipmentController(FuelUpDb db, ActorAccessor actor, AuditWriter a
             usage = new { x.Liters, x.Times, x.MeterFrom, x.MeterTo, x.Span, x.Rate, x.Norm, x.Anomalies, tolerance = EquipmentRules.NormTolerance },
             issues = x.Intervals.OrderByDescending(i => i.At).Select(i =>
             {
+                if (direct.GetValueOrDefault(i.IssueId) is { } dr)
+                    return new
+                    {
+                        id = i.IssueId, i.At, i.Liters, meter = i.MeterTo, i.MeterFrom, i.Span, i.Rate, i.Anomaly, anomalyCode = i.AnomalyCode, tank = (string?)null,
+                        site = directSites.GetValueOrDefault(dr.CustomerId), siteId = (Guid?)dr.CustomerId, ReceivedBy = dr.Reading.ReceivedBy, Ref = dr.Reading.Ref, Note = dr.Reading.Note, linked = false,
+                        source = "direct", tripId = (Guid?)dr.TripId, tripNo = (string?)dr.TripNo,
+                    };
                 var m = byId[i.IssueId];
                 var tank = tanks.GetValueOrDefault(m.TankId);
                 return new
                 {
                     id = i.IssueId, i.At, i.Liters, meter = i.MeterTo, i.MeterFrom, i.Span, i.Rate, i.Anomaly, anomalyCode = i.AnomalyCode, tank = tank?.Name,
                     site = tank is null ? null : sites.GetValueOrDefault(tank.CustomerId), siteId = tank?.CustomerId, m.ReceivedBy, m.Ref, m.Note, linked = m.EquipmentId == e.Id,
+                    source = "tank", tripId = (Guid?)null, tripNo = (string?)null,
                 };
             }),
             transfers = transfers.Select(t => TransferView(t, sites, a.Can(Section.Costs), today, transfers.Where(x => x.ReturnTransferId != null).Select(x => x.ReturnTransferId!.Value).ToHashSet())),
@@ -240,6 +250,22 @@ public static class EquipmentUsage
 
     public static decimal? Norm(Equipment e) => e.NormRate ?? EquipmentRules.TypeNorm(e.Type, e.MeterType);
 
+    /// <summary>
+    /// Direct fueling from the tanker (ops: a stop delivered to equipment, approved trips) for these equipment names — the name is the join key,
+    /// as for tank issues. Litres on the customer's receipt (meter when none); the stop's equipment meter is the reading.
+    /// </summary>
+    public record DirectFill(string Equipment, Guid TripId, string TripNo, Guid CustomerId, EquipmentRules.Reading Reading);
+
+    public static async Task<List<DirectFill>> DirectAsync(FuelUpDb db, List<string> names, DateTimeOffset? from, DateTimeOffset? toExclusive)
+    {
+        if (names.Count == 0) return [];
+        var trips = await db.Trips.Include(t => t.Deliveries).Where(t => t.Status == TripStatus.Approved
+            && t.Deliveries.Any(d => d.Equipment != null && names.Contains(d.Equipment.Trim()) && d.SubmittedAt != null && (from == null || d.SubmittedAt >= from) && (toExclusive == null || d.SubmittedAt < toExclusive))).ToListAsync();
+        return trips.SelectMany(t => t.Deliveries.Where(d => DirectFuel.IsEquipment(d) && names.Contains(d.Equipment!.Trim()) && d.SubmittedAt is { } at && (from == null || at >= from) && (toExclusive == null || at < toExclusive))
+            .Select(d => new DirectFill(d.Equipment!.Trim(), t.Id, t.No, t.CustomerId,
+                new EquipmentRules.Reading(d.Id, d.SubmittedAt!.Value, DirectFuel.Qty(d), d.EquipmentMeter, null, d.Operator ?? d.RecipientName, d.ReceiptNo, "تزويد مباشر من الصهريج")))).ToList();
+    }
+
     public static async Task<Dictionary<Guid, EquipmentRules.Analysis>> AnalyseAsync(FuelUpDb db, List<Equipment> list, DateTimeOffset? from, DateTimeOffset? toExclusive)
     {
         var ids = list.Select(e => e.Id).ToList();
@@ -248,8 +274,10 @@ public static class EquipmentUsage
         if (from != null) q = q.Where(m => m.At >= from);
         if (toExclusive != null) q = q.Where(m => m.At < toExclusive);
         var rows = await q.ToListAsync();
+        var direct = await DirectAsync(db, names, from, toExclusive);
         return list.ToDictionary(e => e.Id, e => EquipmentRules.Analyse(
             rows.Where(m => m.EquipmentId == e.Id || (m.EquipmentId == null && m.Equipment == e.Name))
-                .Select(m => new EquipmentRules.Reading(m.Id, m.At, -m.Qty, m.EquipmentMeter, m.TankId, m.ReceivedBy, m.Ref, m.Note)), Norm(e)));
+                .Select(m => new EquipmentRules.Reading(m.Id, m.At, -m.Qty, m.EquipmentMeter, m.TankId, m.ReceivedBy, m.Ref, m.Note))
+                .Concat(direct.Where(d => d.Equipment == e.Name).Select(d => d.Reading)), Norm(e)));
     }
 }

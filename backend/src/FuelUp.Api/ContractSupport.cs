@@ -81,7 +81,9 @@ public class ContractService(FuelUpDb db, AuditWriter audit, IContractSignature 
             BundleUnit = i.BundleUnit, BundleQty = i.BundleUnit is null ? null : i.BundleQty, BundleFrom = i.BundleUnit is null ? null : i.BundleFrom ?? i.From,
             BundleTo = i.BundleUnit is null ? null : i.BundleTo ?? i.To, BundlePrice = i.BundleUnit is null ? null : i.BundlePrice,
             WeeklyTrips = i.WeeklyTrips is > 0 ? i.WeeklyTrips : null, Allocations = i.WeeklyTrips is > 0 ? allocations : [],
+            WaitFreeMinutes = i.WaitRatePerHour is null ? null : i.WaitFreeMinutes, WaitRatePerHour = i.WaitRatePerHour, WaitCarrierRatePerHour = i.WaitCarrierRatePerHour,
         };
+        WaitingRules.ValidateTariff(i.WaitFreeMinutes, i.WaitRatePerHour, i.WaitCarrierRatePerHour);
         if (ContractRules.Validate(t) is { } err) throw new DomainException(err);
         return t;
     }

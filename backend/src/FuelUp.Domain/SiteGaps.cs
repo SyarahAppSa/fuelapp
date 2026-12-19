@@ -250,7 +250,7 @@ public static class EquipmentRules
     public static string MeterLabel(MeterType m) => m == MeterType.Hours ? "ساعات" : "كم";
     public static string RateUnit(MeterType m) => m == MeterType.Hours ? "لتر/ساعة" : "لتر/كم";
 
-    public record Reading(Guid Id, DateTimeOffset At, decimal Liters, decimal? Meter, Guid TankId, string? ReceivedBy, string? Ref, string? Note);
+    public record Reading(Guid Id, DateTimeOffset At, decimal Liters, decimal? Meter, Guid? TankId, string? ReceivedBy, string? Ref, string? Note);
     public record Interval(Guid IssueId, DateTimeOffset At, decimal Liters, decimal? MeterFrom, decimal? MeterTo, decimal? Span, decimal? Rate, string? Anomaly, string? AnomalyCode);
     public record Analysis(decimal Liters, int Times, decimal? MeterFrom, decimal? MeterTo, decimal? Span, decimal? Rate, decimal? Norm, List<Interval> Intervals, int Anomalies);
 

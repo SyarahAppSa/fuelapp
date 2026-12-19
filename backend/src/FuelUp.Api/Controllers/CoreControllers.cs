@@ -209,7 +209,7 @@ public class AttachmentsController(FuelUpDb db, ActorAccessor actor, FileStore s
     /// The SHA-256 fingerprint flags a picture already used on another operation.
     /// </summary>
     [HttpPost, RequestSizeLimit(MaxBytes + 64 * 1024), RequestFormLimits(MultipartBodyLengthLimit = MaxBytes + 64 * 1024), EnableRateLimiting("upload")]
-    public async Task<IActionResult> Upload([FromForm] IFormFile file, [FromForm, Required, RegularExpression("^(trip|part|workorder|transfer|docversion)$")] string ownerType, [FromForm] Guid ownerId,
+    public async Task<IActionResult> Upload([FromForm] IFormFile file, [FromForm, Required, RegularExpression("^(trip|part|workorder|transfer|docversion|handover)$")] string ownerType, [FromForm] Guid ownerId,
         [FromForm, Required, StringLength(40)] string kind, [FromForm] DateTimeOffset? capturedAt, [FromForm, Range(-90, 90)] double? lat, [FromForm, Range(-180, 180)] double? lng)
     {
         var a = await actor.GetAsync();
@@ -288,6 +288,12 @@ public class AttachmentsController(FuelUpDb db, ActorAccessor actor, FileStore s
                      || (ownerType == "workorder" && (write ? a.Can(Section.VehicleFile, PermissionLevel.Edit) && a.Can(Section.Custody) : CustodyController.SeesTruckFile(a)));
             if (!ok) throw new ForbiddenException();
             return;
+        }
+        if (ownerType == "handover")   // photos of a hand-over between drivers or stages: as for its trip, or the receiving driver
+        {
+            var h = await db.TripHandovers.Where(x => x.Id == ownerId).Select(x => new { x.TripId, x.ToDriverId }).FirstOrDefaultAsync() ?? throw new NotFoundException("التسليم");
+            if (a.DriverId != null && a.DriverId == h.ToDriverId && a.Can(Section.Driver, write ? PermissionLevel.Edit : PermissionLevel.View)) return;
+            (ownerType, ownerId) = ("trip", h.TripId);
         }
         if (ownerType != "trip") throw new NotFoundException("العملية");
         var t = await db.Trips.Where(x => x.Id == ownerId).Select(x => new { x.DriverId }).FirstOrDefaultAsync() ?? throw new NotFoundException("العملية");
