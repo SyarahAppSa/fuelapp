@@ -194,3 +194,16 @@ ok(final.trail.some(e => e.action === 'إعادة للاستكمال' && e.by ==
 const items = (await G(contractor, `/api/contracts/${contract.id}/items`)).j;
 ok(items.items[0].approvedQty === 8 && items.items[0].remaining === 12 && items.items[0].changeOrdersApproved === 350, `contract item 1.1 after the certificate: approved 8 trips, remaining 12, change orders ${money(items.items[0].changeOrdersApproved)}`);
 console.log(JSON.stringify({ contractId: contract.id, certificateId: certId, changeOrderId: co.id, contractor: contractorUser, consultant: consultantUser, password: pw }));
+
+// ── the project owner reviews the certificate from its portal account (read-only, only its own sites) ────────────────────────
+r = await P(admin, '/api/users', { username: `owner.${tag}`, displayName: 'بوابة المقاول', password: pw, role: 'Contractor', siteIds: [siteA.id] });
+const r2 = await P(admin, '/api/users', { username: `owner2.${tag}`, displayName: 'بوابة موقع آخر', password: pw, role: 'Contractor', siteIds: [siteB.id] });
+const owner = (await login(`owner.${tag}`, pw, 'web')).token, other = (await login(`owner2.${tag}`, pw, 'web')).token;
+ok(r.s === 200 && r2.s === 200 && owner && other, 'portal accounts for the project site and for another site sign in');
+const pl = (await G(owner, '/api/portal/certificates')).j;
+const pd = (await G(owner, `/api/portal/certificates/${certId}`)).j;
+ok(pl.some?.(c => c.id === certId) && pd.certificate?.totals.approved === final.certificate.totals.approved && pd.trail?.length === final.trail.length,
+  `the portal shows ${final.certificate.no}: approved ${money(pd.certificate?.totals.approved)}, the same lines and trail as the office`, pd);
+const po = await G(other, `/api/portal/certificates/${certId}`), pol = (await G(other, '/api/portal/certificates')).j;
+const pw1 = await P(owner, `/api/certificates/${certId}/decide`, { lines: [{ lineId: pd.groups[0].lines[0].id, approve: true }] });
+ok(po.s === 404 && Array.isArray(pol) && !pol.some(c => c.id === certId) && pw1.s === 403, 'another site\'s account cannot see it; the portal account cannot decide through the office API');

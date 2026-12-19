@@ -517,7 +517,7 @@ public class CertificatesController(FuelUpDb db, ActorAccessor actor, AuditWrite
         return Ok(rows.Select(r => Summary(r, contracts.GetValueOrDefault(r.ContractId), names)));
     }
 
-    private static object Summary(ProgressCertificate r, Contract? c, IReadOnlyDictionary<Guid, string> names)
+    internal static object Summary(ProgressCertificate r, Contract? c, IReadOnlyDictionary<Guid, string> names)
     {
         var t = ProjectRules.Sum(r.Lines);
         return new
@@ -540,10 +540,10 @@ public class CertificatesController(FuelUpDb db, ActorAccessor actor, AuditWrite
     public async Task<IActionResult> Get(Guid id)
     {
         var a = await actor.GetAsync(); ProjectAccess.Read(a);
-        return Ok(await DetailAsync(id));
+        return Ok(await DetailAsync(db, id));
     }
 
-    private async Task<object> DetailAsync(Guid id)
+    internal static async Task<object> DetailAsync(FuelUpDb db, Guid id)
     {
         var r = await db.Certificates.Include(c => c.Lines).FirstOrDefaultAsync(c => c.Id == id) ?? throw new NotFoundException("المستخلص");
         var c = await db.Contracts.FirstAsync(x => x.Id == r.ContractId);
@@ -602,7 +602,7 @@ public class CertificatesController(FuelUpDb db, ActorAccessor actor, AuditWrite
         Event(r, null, "إنشاء المستخلص", $"{added.Count} بندًا · {ProjectRules.Sum(r.Lines).Claimed.ToString("#,0.00", CultureInfo.InvariantCulture)}", a, me);
         audit.Write(a, "certificate", r.Id, "إنشاء المستخلص", $"{r.No} · العقد {c.No} · {i.PeriodFrom:yyyy-MM-dd} — {i.PeriodTo:yyyy-MM-dd} · {added.Count} بندًا");
         await SaveAsync();
-        return Ok(await DetailAsync(r.Id));
+        return Ok(await DetailAsync(db, r.Id));
     }
 
     /// <summary>Adds executions to the certificate as draft lines: everything new of its period (collect), or the trips / change orders named.</summary>
@@ -658,7 +658,7 @@ public class CertificatesController(FuelUpDb db, ActorAccessor actor, AuditWrite
         r.Status = ProjectRules.State(r.Lines, r.SubmittedAt != null);
         await SaveAsync();
         if (tx != null) await tx.CommitAsync();
-        return Ok(await DetailAsync(r.Id));
+        return Ok(await DetailAsync(db, r.Id));
     }
 
     /// <summary>Removes a line not sent yet (the execution becomes free for another certificate).</summary>
@@ -674,7 +674,7 @@ public class CertificatesController(FuelUpDb db, ActorAccessor actor, AuditWrite
         audit.Write(a, "certificate", r.Id, "حذف بند من المستخلص", $"{r.No}: {l.Ref}");
         r.Status = ProjectRules.State(r.Lines, r.SubmittedAt != null);
         await SaveAsync();
-        return Ok(await DetailAsync(r.Id));
+        return Ok(await DetailAsync(db, r.Id));
     }
 
     /// <summary>
@@ -720,7 +720,7 @@ public class CertificatesController(FuelUpDb db, ActorAccessor actor, AuditWrite
         audit.Write(a, "certificate", r.Id, first ? "إرسال المستخلص للمراجعة" : "إعادة إرسال بنود المستخلص", $"{r.No} · {string.Join("، ", sent.Select(l => l.Ref))} · {amount} → {Reviewer(r)}");
         await SaveAsync();
         if (tx != null) await tx.CommitAsync();
-        return Ok(await DetailAsync(r.Id));
+        return Ok(await DetailAsync(db, r.Id));
     }
 
     /// <summary>The owner's / consultant's decisions (Approve: Edit), line by line: approve (all or a smaller quantity, with a reason) or return with a reason.</summary>
@@ -748,7 +748,7 @@ public class CertificatesController(FuelUpDb db, ActorAccessor actor, AuditWrite
         audit.Write(a, "certificate", r.Id, "قرار المراجع على المستخلص", $"{r.No} · اعتماد {ok} · إعادة {back} · عن {onBehalf} · الحالة {ProjectRules.Label(r.Status)}");
         await SaveAsync();
         if (tx != null) await tx.CommitAsync();
-        return Ok(await DetailAsync(r.Id));
+        return Ok(await DetailAsync(db, r.Id));
     }
 
     private static string Reviewer(ProgressCertificate r) => r.ReviewerName is null ? "المراجع" : r.ReviewerName + (r.ReviewerOrg is null ? "" : $" ({r.ReviewerOrg})");

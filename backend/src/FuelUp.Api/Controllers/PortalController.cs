@@ -262,6 +262,29 @@ public class PortalController(FuelUpDb db, ActorAccessor actor, AuditWriter audi
         return File(ms.ToArray(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"site-costs-{Ksa.Day(DateTimeOffset.UtcNow):yyyyMMdd}.xlsx");
     }
 
+    /// <summary>Certificates of the contractor's contracts, once sent for review (drafts stay internal): what is approved, pending, and who decided.</summary>
+    [HttpGet("certificates")]
+    public async Task<IActionResult> Certificates()
+    {
+        var (_, sites) = await ContractorAsync();
+        var ids = sites.Select(s => s.Id).ToList();
+        var contracts = await db.Contracts.Where(c => ids.Contains(c.CustomerId)).ToDictionaryAsync(c => c.Id);
+        var cids = contracts.Keys.ToList();
+        var rows = await db.Certificates.Include(c => c.Lines).Where(c => cids.Contains(c.ContractId) && c.SubmittedAt != null).OrderByDescending(c => c.SubmittedAt).Take(200).ToListAsync();
+        var names = await ProjectAccess.NamesAsync(db, rows.Select(r => (Guid?)r.CreatedBy));
+        return Ok(rows.Select(r => CertificatesController.Summary(r, contracts.GetValueOrDefault(r.ContractId), names)));
+    }
+
+    [HttpGet("certificates/{id:guid}")]
+    public async Task<IActionResult> Certificate(Guid id)
+    {
+        var (_, sites) = await ContractorAsync();
+        var ids = sites.Select(s => s.Id).ToList();
+        var ok = await db.Certificates.AnyAsync(c => c.Id == id && c.SubmittedAt != null && db.Contracts.Any(k => k.Id == c.ContractId && ids.Contains(k.CustomerId)));
+        if (!ok) throw new NotFoundException("المستخلص");
+        return Ok(await CertificatesController.DetailAsync(db, id));
+    }
+
     private static XLCellValue Cell(object? v) => v switch { null => Blank.Value, decimal d => d, int i => i, string s => s, var o => o.ToString() };
 }
 
