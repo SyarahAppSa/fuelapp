@@ -79,6 +79,11 @@ public class FuelUpDb(DbContextOptions<FuelUpDb> options, TenantContext? tenant 
     public DbSet<OperatingCost> OperatingCosts => Set<OperatingCost>();
     public DbSet<Payment> Payments => Set<Payment>();
     public DbSet<DocCounter> DocCounters => Set<DocCounter>();
+    public DbSet<ContractItem> ContractItems => Set<ContractItem>();
+    public DbSet<ChangeOrder> ChangeOrders => Set<ChangeOrder>();
+    public DbSet<ProgressCertificate> Certificates => Set<ProgressCertificate>();
+    public DbSet<CertificateLine> CertificateLines => Set<CertificateLine>();
+    public DbSet<CertificateEvent> CertificateEvents => Set<CertificateEvent>();
 
     public bool IsPostgres => Database.ProviderName == "Npgsql.EntityFrameworkCore.PostgreSQL";
 
@@ -281,6 +286,29 @@ public class FuelUpDb(DbContextOptions<FuelUpDb> options, TenantContext? tenant 
         b.Entity<CustomerOrder>(e => { e.Property(x => x.RateBasis).HasConversion<string>(); e.HasIndex(x => x.QuoteId); });
         b.Entity<Trip>().HasIndex(x => x.CarrierId);
 
+        // ── المشاريع: contract items, change orders, progress certificates ──
+        b.Entity<ContractItem>(e => { e.ToTable("contract_items"); e.HasIndex(x => new { x.ContractId, x.Code }).IsUnique(); e.Property(x => x.Unit).HasConversion<string>(); });
+        b.Entity<ChangeOrder>(e =>
+        {
+            e.ToTable("change_orders"); e.HasIndex(x => new { x.CompanyId, x.No }).IsUnique(); e.HasIndex(x => x.ContractId); e.HasIndex(x => x.TripId); e.HasIndex(x => x.OrderId);
+            e.Property(x => x.Kind).HasConversion<string>(); e.Property(x => x.Status).HasConversion<string>();
+        });
+        b.Entity<ProgressCertificate>(e =>
+        {
+            e.ToTable("progress_certificates"); e.HasIndex(x => new { x.CompanyId, x.No }).IsUnique(); e.HasIndex(x => x.ContractId);
+            e.Property(x => x.Status).HasConversion<string>(); e.HasMany(x => x.Lines).WithOne().HasForeignKey(l => l.CertificateId);
+        });
+        b.Entity<CertificateLine>(e =>
+        {
+            e.ToTable("certificate_lines"); e.HasIndex(x => x.ContractItemId);
+            e.Property(x => x.Kind).HasConversion<string>(); e.Property(x => x.Status).HasConversion<string>();
+            // one execution in one certificate line, ever
+            e.HasIndex(x => x.TripId).IsUnique().HasFilter("trip_id IS NOT NULL").HasDatabaseName("ux_certificate_lines_trip");
+            e.HasIndex(x => x.ChangeOrderId).IsUnique().HasFilter("change_order_id IS NOT NULL").HasDatabaseName("ux_certificate_lines_change_order");
+        });
+        b.Entity<CertificateEvent>(e => { e.ToTable("certificate_events"); e.HasIndex(x => new { x.CertificateId, x.At }); });
+        b.Entity<CustomerOrder>().HasIndex(x => x.ContractId);
+
         foreach (var p in b.Model.GetEntityTypes().SelectMany(t => t.GetProperties()).Where(p => p.ClrType == typeof(decimal) || p.ClrType == typeof(decimal?)))
             p.SetColumnType("numeric(14,2)");
         b.Entity<Company>().Property(x => x.VatRate).HasColumnType("numeric(6,4)");
@@ -291,6 +319,12 @@ public class FuelUpDb(DbContextOptions<FuelUpDb> options, TenantContext? tenant 
         b.Entity<Quote>().Property(x => x.CarrierRate).HasColumnType("numeric(14,4)");
         b.Entity<CustomerOrder>().Property(x => x.CarrierRate).HasColumnType("numeric(14,4)");
         b.Entity<CarrierBill>().Property(x => x.VatRate).HasColumnType("numeric(6,4)");
+        b.Entity<ContractItem>().Property(x => x.UnitPrice).HasColumnType("numeric(14,4)");
+        b.Entity<ContractItem>().Property(x => x.Qty).HasColumnType("numeric(14,3)");
+        b.Entity<CertificateLine>().Property(x => x.UnitPrice).HasColumnType("numeric(14,4)");
+        b.Entity<CertificateLine>().Property(x => x.Qty).HasColumnType("numeric(14,3)");
+        b.Entity<CertificateLine>().Property(x => x.ApprovedQty).HasColumnType("numeric(14,3)");
+        b.Entity<CertificateEvent>().Property(x => x.Qty).HasColumnType("numeric(14,3)");
 
         // PostgreSQL «timestamptz» accepts only UTC offsets from Npgsql: a time sent by the dashboard as Saudi local time (+03:00, e.g. an ETA or a delivery
         // window) used to fail with a 500. Every DateTimeOffset is stored as the same instant in UTC.

@@ -749,6 +749,8 @@ public class CustomerOrder : Entity
     public bool? CarrierAccepted { get; set; }
     public DateTimeOffset? CarrierRespondedAt { get; set; }
     public string? CarrierResponseNote { get; set; }
+    /// <summary>«بند عقد المشروع» the order's trips execute (progress certificates); null = matched by site / product.</summary>
+    public Guid? ContractItemId { get; set; }
 }
 
 /// <summary>Per-company, per-month counter for customer order numbers SO-yyMM-0001.</summary>
