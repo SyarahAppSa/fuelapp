@@ -167,6 +167,11 @@ else if (MfaService.Exempt.Count > 0) app.Logger.LogWarning("Trial environment: 
         try { await OpsScenario.RunAsync(owner, tenant, cfg, app.Environment, app.Logger); }
         catch (Exception e) { app.Logger.LogError(e, "Ops scenario failed"); tenant.Clear(); }
     }
+    if (cfg.GetValue<bool>("Seed:LogisticsScenario"))
+    {
+        try { await LogisticsScenario.RunAsync(owner, tenant, cfg, app.Environment, app.Logger); }
+        catch (Exception e) { app.Logger.LogError(e, "Logistics scenario failed"); tenant.Clear(); }
+    }
     await WorkBoardDemo.RunAsync(owner, tenant, cfg, app.Logger);
     if (Cs("Migrations") is null)
         app.Logger.LogWarning("ConnectionStrings:Migrations is not set: the API runs with the owner role. Use a separate restricted role in production.");
