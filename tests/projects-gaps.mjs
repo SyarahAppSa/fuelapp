@@ -52,8 +52,9 @@ const staff = (await login(staffUser, pw, 'web')).token, drv = (await login(driv
 const siteA = (await P(admin, '/api/master/customers', { name: `مشروع ينبع ${tag}`, project: 'توسعة ينبع', site: 'الموقع أ — البوابة 2' })).j;
 const siteB = (await P(admin, '/api/master/customers', { name: `مشروع ينبع ${tag}`, project: 'توسعة ينبع', site: 'الموقع ب — الرصيف' })).j;
 const siteC = (await P(admin, '/api/master/customers', { name: `مشروع رابغ ${tag}`, project: 'محطة رابغ', site: 'الموقع الرئيسي' })).j;
-const C1 = (await P(staff, '/api/contracts', { customerId: siteA.id, title: `أعمال مشروع ينبع ${tag}`, from: monthStart, paymentDays: 30, status: 'Active' })).j;
-const C2 = (await P(staff, '/api/contracts', { customerId: siteC.id, title: `أعمال محطة رابغ ${tag}`, from: monthStart, paymentDays: 30, status: 'Active' })).j;
+// an Active contract is registered as already signed: Approve: Edit (admin); the staff account still builds its items
+const C1 = (await P(admin, '/api/contracts', { customerId: siteA.id, title: `أعمال مشروع ينبع ${tag}`, from: monthStart, paymentDays: 30, status: 'Active' })).j;
+const C2 = (await P(admin, '/api/contracts', { customerId: siteC.id, title: `أعمال محطة رابغ ${tag}`, from: monthStart, paymentDays: 30, status: 'Active' })).j;
 ok(C1?.no && C2?.no, `contracts ${C1?.no} (ينبع) and ${C2?.no} (رابغ)`);
 
 // ════ 2. items: per trip, lump-sum, measured ══════════════════════════════════════════════════════════════════════

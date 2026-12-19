@@ -117,7 +117,7 @@ ok((await PUT(d2, `/api/trips/${T.id}/stops/2/equipment`, { equipment: eqName, e
 // one-time code on stop 2: only the site's account sees it
 ok((await P(d2, `/api/trips/${T.id}/recipient`, { name: 'أبو فهد', method: 'Code', code: '123456' })).s === 400, 'a code before one was sent is refused');
 const rc = await P(d2, `/api/trips/${T.id}/recipient/code`, {});
-ok(rc.s === 200 && rc.j.seq === 2 && rc.j.sentTo >= 1 && !JSON.stringify(rc.j).match(/\b\d{6}\b/), `code sent to ${rc.j?.sentTo} site account(s); the driver's answer carries no code`);
+ok(rc.s === 200 && rc.j.seq === 2 && rc.j.sentTo >= 1 && !JSON.stringify(rc.j).replace(/\d{4}-\d\d-\d\dT[\d:.]+(Z|[+-]\d\d:\d\d)/g, '').match(/\b\d{6}\b/), `code sent to ${rc.j?.sentTo} site account(s); the driver's answer carries no code`);
 const codes = (await G(ktok, '/api/portal/deliveries/codes')).j;
 const mine = codes.find?.(c => c.tripId === T.id && c.seq === 2);
 ok(mine && /^\d{6}$/.test(mine.code ?? ''), `the site contractor sees the code for ${T.no} stop 2 in its portal`);
@@ -213,17 +213,18 @@ const kd = (await G(ktok, '/api/portal/deliveries')).j;
 const kRow = kd.rows.find(r => r.id === T.id);
 ok(kRow && near(kRow.direct, 3000) && kRow.equipment === eqName && kRow.recipient.includes('م. سالم') && kRow.stops.length === 2 && kRow.stops[1].recipient?.method === 'Code', 'portal deliveries: recipient per stop and the equipment fueled');
 
-// waiting report
-const wr = await G(admin, `/api/reports/waiting?from=${today}&to=${today}`);
+// waiting report: from the KSA day of the earliest gate time (5 h ago) — after midnight in Riyadh that is yesterday
+const wFrom = new Date(NOW - 300 * 60e3 + 3 * 3600e3).toISOString().slice(0, 10);
+const wr = await G(admin, `/api/reports/waiting?from=${wFrom}&to=${today}`);
 const wrT = wr.j.rows?.filter(r => r.tripId === T.id) ?? [];
 ok(wr.s === 200 && wrT.length === 3 && near(wrT.find(r => r.gate === 'loading')?.approved, 120) && wrT.find(r => r.gate === 'loading').minutes === 120, `waiting report: 3 gates for ${T.no}, loading 120 min, 120 SAR approved`);
 const byC = wr.j.byCustomer.find(x => x.id === C1.id), byK = wr.j.byCarrier.find(x => x.id === crA.id);
 ok(byC && byC.gates >= 3 && byC.approved >= 120 && byK && byK.gates >= 3 && wr.j.bySite.length >= 2, `grouped: ${C1.name} avg ${byC?.avgMinutes} min, carrier «${crA.name}» ${byK?.totalMinutes} min in total`);
-ok((await G(admin, `/api/reports/waiting?from=${today}&to=${today}&carrierId=${crB.id}`)).j.rows.every(r => r.carrierId === crB.id), 'carrier filter');
-const sw = (await G(sup, `/api/reports/waiting?from=${today}&to=${today}`)).j;
+ok((await G(admin, `/api/reports/waiting?from=${wFrom}&to=${today}&carrierId=${crB.id}`)).j.rows.every(r => r.carrierId === crB.id), 'carrier filter');
+const sw = (await G(sup, `/api/reports/waiting?from=${wFrom}&to=${today}`)).j;
 ok(sw.rows.length > 0 && (sw.money ? true : sw.rows.every(r => r.claimed === null)), 'supervisor reads the report (amounts only with Costs: View)');
 ok((await G(d2, '/api/reports/waiting')).s === 403 && (await G(ktok, '/api/reports/waiting')).s === 403, 'drivers and portal accounts cannot read the waiting report');
-const wx = await fetch(`${B}/api/reports/waiting?from=${today}&to=${today}&format=xlsx`, { headers: { authorization: 'Bearer ' + admin } });
+const wx = await fetch(`${B}/api/reports/waiting?from=${wFrom}&to=${today}&format=xlsx`, { headers: { authorization: 'Bearer ' + admin } });
 const wbuf = Buffer.from(await wx.arrayBuffer());
 let sheets = null; try { sheets = await readXlsx(wbuf); } catch { }
 ok(wx.status === 200 && /spreadsheetml/.test(wx.headers.get('content-type') ?? '') && wbuf.length > 1000, `waiting report Excel (${wbuf.length} bytes)` + (sheets ? `, sheets: ${Object.keys(sheets).join('، ')}` : ''));

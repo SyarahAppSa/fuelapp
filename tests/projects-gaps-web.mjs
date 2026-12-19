@@ -35,7 +35,8 @@ const truck = (await P(admin, '/api/master/vehicles', { plate: `و ن ق ${tag.s
 await P(admin, `/api/assignments/vehicles/${truck.id}`, { driverId: driver.id });
 const staffApi = (await login(staffUser, pass, 'web')).token, drv = (await login(driverUser, pass, 'mobile')).token;
 const siteA = (await P(admin, '/api/master/customers', { name: `مشروع نيوم ${tag}`, project: 'نيوم', site: 'الموقع أ' })).j;
-const contract = (await P(staffApi, '/api/contracts', { customerId: siteA.id, title: `أعمال نيوم ${tag}`, from: monthStart, paymentDays: 30, status: 'Active' })).j;
+// an Active contract is registered as already signed: Approve: Edit (admin); the staff account still builds its items
+const contract = (await P(admin, '/api/contracts', { customerId: siteA.id, title: `أعمال نيوم ${tag}`, from: monthStart, paymentDays: 30, status: 'Active' })).j;
 await P(staffApi, `/api/contracts/${contract.id}/items`, { code: '1.1', description: 'نقل ديزل إلى الموقع أ', unit: 'Trip', unitPrice: 1500, qty: 20, siteId: siteA.id, product: 'ديزل' });
 await P(staffApi, `/api/contracts/${contract.id}/items`, { code: '2.1', description: 'تجهيز محطة التزويد', unit: 'Lump', unitPrice: 80000, qty: 1 });
 await P(staffApi, '/api/tariffs', { side: 'Sell', contractId: contract.id, customerId: siteA.id, product: 'ديزل', basis: 'PerTrip', rate: 1500, from: monthStart });
