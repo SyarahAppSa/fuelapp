@@ -1,0 +1,178 @@
+// «الدورة اللوجستية» (phase 1 acceptance): quote → carrier choice with expected margin → approve → convert to order → two trips
+// (own truck + carrier truck) → delivery through the driver flow → approval → driver allowance (tariff), diesel cost, carrier bill →
+// customer invoice → trip profit, and the per-truck Excel matched cell by cell against the on-screen report.
+// Run on a fresh database with the demo seed: API=http://127.0.0.1:5005 node tests/logistics-e2e.mjs
+import { randomUUID } from 'node:crypto';
+import { call as rawCall, token, B } from './fuauth.mjs';
+import { attachRequiredDocs } from './order-docs.mjs';
+import { readXlsx } from './xlsx-read.mjs';
+async function call(...args) { for (let i = 0; ; i++) { const r = await rawCall(...args); if (r.s !== 429 || i > 30) return r; await new Promise(res => setTimeout(res, 3000)); } }
+const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1 };
+const P = (t, p, b) => call(t, 'POST', p, b ?? {});
+const PUT = (t, p, b) => call(t, 'PUT', p, b ?? {});
+const G = (t, p) => call(t, 'GET', p);
+const tag = Date.now().toString(36).slice(-5);
+const near = (a, b, e = 0.01) => a != null && b != null && Math.abs(Number(a) - Number(b)) < e;
+const today = new Date(Date.now() + 3 * 3600e3).toISOString().slice(0, 10);
+
+const admin = await token('admin'), sup = await token('supervisor'), d1 = await token('driver1'), d2 = await token('driver2');
+ok(admin && sup && d1 && d2, 'sign in admin, supervisor and both drivers');
+const vehicles = (await G(admin, '/api/master/vehicles')).j, customers = (await G(admin, '/api/master/customers')).j, stations = (await G(admin, '/api/master/stations')).j;
+const drivers = (await G(admin, '/api/master/drivers')).j;
+const V1 = vehicles.find(v => v.plate === 'ر ط أ 4821'), V2 = vehicles.find(v => v.plate === 'ب ح د 1307');
+const C1 = customers.find(c => c.name === 'مقاولات الجبيل');
+const aramco = stations.find(s => s.type === 'Aramco');
+const meter = { [V1.id]: (await G(admin, `/api/meters/${V1.meterId}/ledger`)).j.last ?? 125000 };
+let m2 = (await G(admin, `/api/meters/${V2.meterId}/ledger`)).j;
+if (m2.last == null) { await P(admin, `/api/meters/${V2.meterId}/baseline`, { reading: 50000 }); await P(sup, `/api/meters/${V2.meterId}/approve-baseline`); m2 = (await G(admin, `/api/meters/${V2.meterId}/ledger`)).j; }
+meter[V2.id] = m2.last;
+
+// ── photos exactly as the app sends them (multipart, clientId, capturedAt, location or the reason it is missing) ─────
+const jpeg = () => Buffer.concat([Buffer.from([0xFF, 0xD8, 0xFF, 0xE0, 0, 16, 0x4A, 0x46, 0x49, 0x46, 0, 1]), Buffer.from(Array.from({ length: 300 }, () => Math.random() * 256 | 0)), Buffer.from([0xFF, 0xD9])]);
+const sent = {};
+async function pace(tok) { const s = (sent[tok] ??= []); while (s.length && Date.now() - s[0] > 61000) s.shift(); if (s.length >= 28) { await new Promise(r => setTimeout(r, 61000 - (Date.now() - s[0]))); return pace(tok); } s.push(Date.now()); }
+async function photo(tok, id, kind, { clientId = randomUUID(), capturedAt = new Date(), lat = 26.95, lng = 49.57, note } = {}) {
+  await pace(tok);
+  const f = new FormData(); f.append('file', new Blob([jpeg()], { type: 'image/jpeg' }), 'p.jpg'); f.append('kind', kind); f.append('clientId', clientId);
+  f.append('capturedAt', capturedAt.toISOString());
+  if (lat != null) { f.append('lat', String(lat)); f.append('lng', String(lng)); } else if (note) f.append('locationNote', note);
+  const r = await fetch(`${B}/api/fill-reports/${id}/photos`, { method: 'POST', headers: { authorization: 'Bearer ' + tok }, body: f });
+  return { s: r.status, j: await r.json().catch(() => null), clientId };
+}
+const stage = (tok, id, st, body = {}) => P(tok, `/api/fill-reports/${id}/stages/${st}`, body);
+
+/**
+ * One truck, driver side, in the order the driver lives it: open the report and photograph the empty tank, load at the station
+ * (trip «load» with the loading meter), photograph after filling + loading document and confirm the loaded quantity, depart, arrive,
+ * photograph the full tank and the secret meter, check seals, unload and record the delivery with the customer's receipt,
+ * photograph the empty tank and the meter, confirm the last stage and send the report.
+ */
+async function runTrip(tok, tripId, v, { loaded, reportLoaded = loaded, delivered, received = delivered, left = 0, outcome = 'Full', outcomeReason, tankState = 'فارغ', photoOpts = {}, docNo }) {
+  const out = { photos: {} };
+  const rep = (await P(tok, '/api/fill-reports/start', { tripId })).j;
+  out.rep = rep;
+  const shot = async (kind) => { out.photos[kind] = await photo(tok, rep.id, kind, photoOpts[kind] ?? {}); return out.photos[kind]; };
+  await shot('tank-pre-fill'); await stage(tok, rep.id, 'pre-fill');
+  const ms = meter[v.id], me = ms + loaded;
+  out.load = await P(tok, `/api/trips/${tripId}/load`, { vehicleId: v.id, qty: loaded, docNo: docNo ?? `ARM-${tag}-${tripId.slice(0, 4)}`, odometer: 1000, meterStart: ms, meterEnd: me, capturedAt: new Date().toISOString() });
+  meter[v.id] = me;
+  await shot('tank-post-fill'); await shot('loading-doc');
+  out.postFill = await stage(tok, rep.id, 'post-fill', { loadedQty: reportLoaded, loadingDocNo: docNo ?? `ARM-${tag}-${tripId.slice(0, 4)}` });
+  out.depart = await P(tok, `/api/trips/${tripId}/depart`);
+  out.arrive = await P(tok, `/api/trips/${tripId}/arrive`, { location: C1.site, lat: 26.95, lng: 49.57 });
+  await shot('tank-arrival'); await shot('meter-before');
+  const mb = meter[v.id], ma = mb + delivered;
+  await stage(tok, rep.id, 'arrival', { meterBefore: mb });
+  out.unload = await P(tok, `/api/trips/${tripId}/unload`, { sealsOk: true });
+  out.deliver = await P(tok, `/api/trips/${tripId}/deliver`, { meterBefore: mb, meterAfter: ma, ticketNo: `TK-${tag}`, received, leftInTank: left, returned: 0, receiptNo: `RC-${tag}-${tripId.slice(0, 4)}`, hasMoreStops: false, capturedAt: new Date().toISOString() });
+  meter[v.id] = ma;
+  await shot('tank-post-unload'); await shot('meter-after');
+  out.postUnload = await stage(tok, rep.id, 'post-unload', { meterAfter: ma, tankState, outcome, outcomeReason });
+  out.submit = await P(tok, `/api/fill-reports/${rep.id}/submit`);
+  return out;
+}
+
+
+// ════ 1. Sales setup: contract, sell tariff, an approved carrier with its buy tariff, the driver allowance tariff ═════
+const ct = await P(admin, '/api/contracts', { customerId: C1.id, title: `عقد نقل ديزل ${tag}`, from: today, to: null, paymentDays: 30, status: 'Active', supportTerms: null, notes: null });
+ok(ct.s === 200 && /^CT-/.test(ct.j.no), `contract ${ct.j.no} for ${C1.name}`);
+const sell = await P(admin, '/api/tariffs', { side: 'Sell', contractId: ct.j.id, customerId: C1.id, stationId: aramco.id, product: 'ديزل', basis: 'PerLiter', rate: 0.12, from: today });
+const cr = await P(admin, '/api/carriers', { name: `ناقل الشرقية ${tag}`, crNo: '2050' + tag, approved: true, paymentDays: 45, services: ['نقل وقود'] });
+const crDriver = drivers.find(d => vehicles.some(v => v.id === V2.id) && d.name && d.id === V2.driverId) ?? null;
+const fleet = await PUT(admin, `/api/carriers/${cr.j.id}/fleet`, { vehicleIds: [V2.id], driverIds: crDriver ? [crDriver.id] : [] });
+const buy = await P(admin, '/api/tariffs', { side: 'Buy', carrierId: cr.j.id, stationId: aramco.id, product: 'ديزل', basis: 'PerLiter', rate: 0.07, from: today });
+const allow = await P(admin, '/api/tariffs', { side: 'Allowance', customerId: C1.id, product: 'ديزل', basis: 'PerTrip', rate: 250, from: today });
+ok(sell.s === 200 && cr.s === 200 && fleet.s === 200 && buy.s === 200 && allow.s === 200, `sell tariff 0.12/L, carrier «${cr.j.name}» (approved, ${V2.plate} in its fleet) with buy tariff 0.07/L, allowance 250/trip`);
+
+// ════ 2. Quote 20,000 L: own fleet vs carrier compared, expected margin seen before approving the price ════════════
+const opts = (await G(admin, `/api/quotes/carrier-options?customerId=${C1.id}&stationId=${aramco.id}&product=${encodeURIComponent('ديزل')}&qty=20000&trips=2&basis=PerLiter`)).j;
+const optCarrier = (opts.options ?? opts).find?.(o => o.carrierId === cr.j.id);
+ok(optCarrier && near(optCarrier.cost, 1400), `carrier options list «${cr.j.name}» at 1,400 SAR for 20,000 L (0.07 × 20,000)`);
+const q = await P(admin, '/api/quotes', { customerId: C1.id, stationId: aramco.id, type: 'Transport', product: 'ديزل', qty: 20000, estTrips: 2, carrierId: cr.j.id, notes: `عرض ${tag}` });
+ok(q.s === 200 && q.j.rateSource === 'tariff' && near(q.j.amount, 2400) && near(q.j.margin, 1000), `quote ${q.j.no}: 20,000 L × 0.12 = ${q.j.amount} from the contract tariff; carrier cost 1,400 → expected margin ${q.j.margin}`);
+ok(q.j.estimate?.complete && near(q.j.estimate.margin, 1000) && q.j.estimate.lines.length === 1, `profitability before approval: ${q.j.estimate?.lines.map(l => `${l.label} ${l.amount} (${l.source})`).join('، ')} → margin ${q.j.estimate?.margin} (${q.j.estimate?.marginPct}%)`);
+const own = await P(admin, '/api/quotes', { customerId: C1.id, stationId: aramco.id, type: 'Transport', product: 'ديزل', qty: 20000, estTrips: 2, notes: `أسطول ذاتي ${tag}` });
+ok(own.j.estimate?.lines.some(l => l.label === 'مستحق السائق' && near(l.amount, 500)), `own-fleet alternative shows its own cost lines: ${own.j.estimate?.lines.map(l => `${l.label} ${l.amount ?? '—'}`).join('، ')}`);
+const noApprove = await P(sup, `/api/quotes/${q.j.id}/approve`, {});
+ok(noApprove.s === 403, 'operations supervisor cannot approve a price (403)');
+const appr = await P(admin, `/api/quotes/${q.j.id}/approve`, { note: 'هامش مقبول' });
+const conv = await P(admin, `/api/quotes/${q.j.id}/convert`);
+ok(appr.j.status === 'Approved' && conv.s === 200 && /^SO-/.test(conv.j.orderNo), `quote approved → converted to order ${conv.j.orderNo}`);
+const conv2 = await P(admin, `/api/quotes/${q.j.id}/convert`);
+ok(conv2.s >= 400, 'converting the same quote twice is refused');
+const hub = (await G(admin, `/api/orders/${conv.j.orderId}`)).j, order = hub.order;
+ok(order.qtyRequested === 20000 && hub.pricing?.quoteNo === q.j.no && hub.pricing?.carrierId === cr.j.id && (hub.pricing?.priceNote ?? '').includes(q.j.no), `order keeps the price trail: «${hub.pricing?.priceNote}»`);
+await attachRequiredDocs(sup, order.id);
+
+// ════ 3. Dispatch: own truck 12,000 L, carrier truck 8,000 L ════════════════════════════════════════════════════════
+const disp = (v, qty) => P(sup, `/api/orders/${order.id}/trips`, { vehicleId: v.id, stationId: aramco.id, sourceRef: `AR-${tag}-${qty}`, qty });
+const a1 = (await disp(V1, 12000)).j, a2 = (await disp(V2, 8000)).j;
+ok(a1.tripId && a2.tripId, `two trips: ${a1.tripNo} (${V1.plate}, own) and ${a2.tripNo} (${V2.plate}, carrier)`);
+const t2 = (await G(sup, `/api/trips/${a2.tripId}`)).j.view.trip;
+ok(t2.carrierId === cr.j.id && near(t2.carrierCost, 560), `carrier trip priced at the quoted carrier rate: ${t2.carrierCost} (0.07 × 8,000, source ${t2.carrierCostSource})`);
+
+// ════ 4. Delivery by the drivers, operations approval ═══════════════════════════════════════════════════════════════
+const r1 = await runTrip(d1, a1.tripId, V1, { loaded: 12000, delivered: 11995 });
+const r2 = await runTrip(d2, a2.tripId, V2, { loaded: 8000, delivered: 7998 });
+ok(r1.deliver.s === 200 && r2.deliver.s === 200 && r1.submit.s === 200 && r2.submit.s === 200, 'both deliveries recorded through the driver flow (load → depart → arrive → unload → deliver, fill report sent)');
+const ap1 = await P(sup, `/api/trips/${a1.tripId}/approve`, { note: 'مطابق' }), ap2 = await P(sup, `/api/trips/${a2.tripId}/approve`, { note: 'مطابق' });
+ok(ap1.j.trip?.status === 'Approved' && ap2.j.trip?.status === 'Approved', 'operations approve both trips');
+const rec = (await G(sup, `/api/orders/${order.id}/reconciliation`)).j;
+ok(rec && rec.s !== 404, 'shipment reconciliation available for the order');
+
+// ════ 5. Dues and costs: driver allowance, diesel, carrier bill ═════════════════════════════════════════════════════
+const gen = await P(admin, '/api/allowances/generate', {});
+const al1 = gen.j.rows?.find(x => x.tripId === a1.tripId);
+ok(al1 && near(al1.amount, 250) && !gen.j.rows.some(x => x.tripId === a2.tripId), `allowance generated from the tariff for the own-fleet trip (250), none for the carrier trip`);
+const alAp = await P(admin, `/api/allowances/${al1.id}/approve`, { note: 'معتمد' });
+ok(alAp.s === 200, 'allowance approved');
+const fuel = await P(admin, '/api/costs', { kind: 'Fuel', vehicleId: V1.id, tripId: a1.tripId, liters: 180, amount: 297, vendor: 'محطة الجبيل', externalRef: `FU-${tag}` });
+const fuelDup = await P(admin, '/api/costs', { kind: 'Fuel', vehicleId: V1.id, tripId: a1.tripId, liters: 180, amount: 297, vendor: 'محطة الجبيل', externalRef: `FU-${tag}` });
+ok(fuel.s === 200 && fuelDup.s >= 400, 'diesel 180 L / 297 SAR recorded on the own trip; the same receipt twice is refused');
+const unb = (await G(admin, `/api/carrier-bills/unbilled?carrierId=${cr.j.id}`)).j;
+ok((unb.rows ?? unb).some?.(x => (x.tripId ?? x.id) === a2.tripId), 'the carrier trip appears in «رحلات لم تُفوتر»');
+const bill = await P(admin, '/api/carrier-bills', { carrierId: cr.j.id, supplierInvoiceNo: `INV-${tag}`, date: today, vatRate: 0.15, lines: [{ tripId: a2.tripId, amount: 560 }] });
+const billDup = await P(admin, '/api/carrier-bills', { carrierId: cr.j.id, supplierInvoiceNo: `INV2-${tag}`, date: today, vatRate: 0.15, lines: [{ tripId: a2.tripId, amount: 560 }] });
+ok(bill.s === 200 && billDup.s >= 400, `carrier bill ${bill.j.no} for the trip (560); billing the same trip again is refused`);
+ok((await P(admin, `/api/carrier-bills/${bill.j.id}/approve`, { note: 'مطابق' })).s === 200, 'carrier bill approved');
+
+// ════ 6. Customer invoice ═══════════════════════════════════════════════════════════════════════════════════════════
+const inv = await P(admin, `/api/orders/${order.id}/invoice`);
+const iss = await P(admin, `/api/invoices/${inv.j.id}/issue`);
+ok(inv.s === 200 && iss.s === 200, `invoice ${iss.j?.no ?? inv.j?.no} drafted from the delivered quantities and issued (subtotal ${iss.j?.subtotal ?? inv.j?.subtotal})`);
+const subtotal = Number(iss.j?.subtotal ?? inv.j?.subtotal);
+
+// ════ 7. Profit: trip report, truck report, Excel matches the screen ════════════════════════════════════════════════
+const tp = (await G(admin, `/api/reports/trip-profit?orderId=${order.id}`)).j;
+const p1 = tp.rows.find(r => r.tripId === a1.tripId), p2 = tp.rows.find(r => r.tripId === a2.tripId);
+ok(p1 && p2 && near(p1.revenue.amount + p2.revenue.amount, subtotal), `trip revenues ${p1?.revenue.amount} + ${p2?.revenue.amount} = invoice subtotal ${subtotal}`);
+ok(p1.revenue.basis === 'recorded' && p1.fuel.basis === 'recorded' && near(p1.fuel.amount, 297) && near(p1.allowance.amount, 250) && p1.allowance.basis === 'recorded', `own trip: revenue ${p1.revenue.amount}, diesel 297, allowance 250 — all recorded`);
+ok(near(p1.profit, p1.revenue.amount - 297 - 250 - p1.toll.amount - p1.waiting.amount - p1.other.amount) && !p1.estimated, `own trip profit ${p1.profit} (${p1.margin}%)`);
+ok(near(p2.carrierCost.amount, 560) && p2.carrierCost.basis === 'recorded' && near(p2.profit, p2.revenue.amount - 560) && !p2.estimated, `carrier trip: revenue ${p2.revenue.amount} − carrier bill 560 = profit ${p2.profit}`);
+const tk = (await G(admin, `/api/reports/truck-profit`)).j;
+const allTrips = (await G(admin, `/api/reports/trip-profit`)).j;
+ok(near(tk.summary.revenue, allTrips.summary.revenue ?? allTrips.rows.reduce((a, r) => a + r.revenue.amount, 0)) && near(tk.summary.tripProfit, allTrips.rows.reduce((a, r) => a + r.profit, 0)), `truck report totals agree with the trip report (revenue ${tk.summary.revenue}, profit of trips ${tk.summary.tripProfit})`);
+const xr = await fetch(`${B}/api/reports/truck-profit?format=xlsx`, { headers: { authorization: 'Bearer ' + admin } });
+const wb = readXlsx(Buffer.from(await xr.arrayBuffer()));
+ok(xr.status === 200 && wb.sheets.includes('ربحية الشاحنات') && wb.sheets.includes('رحلات الشاحنات'), `truck profit Excel: sheets ${wb.sheets.join('، ')}`);
+const xrows = wb.rows('ربحية الشاحنات').slice(1);
+let match = 0;
+for (const t of tk.trucks) {
+  const x = xrows.find(r => r[0] === t.plate);
+  if (x && near(x[4], t.revenue) && near(x[12], t.costs) && near(x[13], t.profit) && x[2] === t.trips) match++;
+  else console.log('  mismatch', t.plate, x, t);
+}
+ok(match === tk.trucks.length && xrows.filter(r => r[0]).length >= tk.trucks.length, `every truck in the Excel matches the screen: ${match}/${tk.trucks.length} (revenue, costs, profit, trips)`);
+const xt = wb.rows('رحلات الشاحنات');
+const h = xt[0], iNo = h.indexOf('رقم الرحلة'), iProfit = h.indexOf('الربح');
+const xp1 = xt.find(r => r[iNo] === a1.tripNo), xp2 = xt.find(r => r[iNo] === a2.tripNo);
+ok(iNo >= 0 && iProfit >= 0 && near(xp1?.[iProfit], p1.profit) && near(xp2?.[iProfit], p2.profit), `trip rows in the Excel carry the same profit (${a1.tripNo}: ${xp1?.[iProfit]}, ${a2.tripNo}: ${xp2?.[iProfit]})`);
+
+// ════ 8. Payments ═══════════════════════════════════════════════════════════════════════════════════════════════════
+const pay = await P(admin, `/api/allowances/${al1.id}/pay`, { amount: 250, method: 'تحويل' });
+const pb = await P(admin, `/api/carrier-bills/${bill.j.id}/pay`, { amount: 300, method: 'تحويل' });
+const col = await P(admin, `/api/invoices/${inv.j.id}/collect`, { amount: 1000, method: 'تحويل' });
+ok(pay.s === 200 && pb.s === 200 && col.s === 200, 'allowance paid, carrier bill partly paid (300 of 644), customer invoice partly collected');
+const over = await P(admin, `/api/allowances/${al1.id}/pay`, { amount: 1, method: 'تحويل' });
+ok(over.s >= 400, 'paying an allowance beyond its amount is refused');
+console.log(process.exitCode ? '\nlogistics-e2e: FAILURES' : '\nlogistics-e2e: all passed');
