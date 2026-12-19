@@ -28,6 +28,8 @@ public enum Section
     Ops, Moves, Approve, Assign, Meters, Tracking, Custody, VehicleFile, Costs, Master, Users, Driver, Export, Attendance, FillReports, Documents,
     /// <summary>«المواقع والخزانات»: customer site tanks and their ledger (receipt, issue, transfer, count).</summary>
     Sites,
+    /// <summary>«المبيعات والعقود»: carriers, contracts, tariffs and quotes.</summary>
+    Sales,
 }
 
 public enum PermissionLevel { None = 0, View = 1, Edit = 2 }

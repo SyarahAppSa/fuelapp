@@ -278,6 +278,7 @@ public class TripService(FuelUpDb db, MeterLedger meters, AssignmentService assi
             DriverOverride = defaultDriver != null && defaultDriver != driverId, OrderId = orderId,
         };
         if (t.VehicleId is { } v) t.MeterId = await db.Vehicles.Where(x => x.Id == v).Select(x => x.MeterId).FirstOrDefaultAsync(ct);
+        await PriceCarrierAsync(t, ct);
         t.Snapshot = await SnapshotAsync(t, ct);
         db.Trips.Add(t);
         await SyncOrderAsync(a, t, ct);
@@ -285,6 +286,30 @@ public class TripService(FuelUpDb db, MeterLedger meters, AssignmentService assi
         audit.Notify(driverId, $"طلب جديد {t.No}: {t.Snapshot.CustomerName} · {t.QtyRequested:#,0} لتر {t.Product}", t.No);
         await db.SaveChangesAsync(ct);
         return t;
+    }
+
+    /// <summary>
+    /// «ناقل خارجي»: a truck of a carrier makes the trip a carrier trip. Its buy price is the order's agreed carrier price (from the quote) when the
+    /// order chose this carrier, else the carrier's buy tariff for the lane; it stays an estimate until the carrier's bill.
+    /// </summary>
+    private async Task PriceCarrierAsync(Trip t, CancellationToken ct)
+    {
+        var veh = t.VehicleId is { } vid ? await db.Vehicles.Where(x => x.Id == vid).Select(x => new { x.CarrierId, x.Kind }).FirstOrDefaultAsync(ct) : null;
+        if (veh?.CarrierId is not { } carrierId) return;
+        t.CarrierId = carrierId;
+        var order = t.OrderId is { } oid ? await db.Orders.FirstOrDefaultAsync(o => o.Id == oid, ct) : null;
+        if (order is { CarrierRate: { } agreed } && order.CarrierId == carrierId)
+        {
+            t.CarrierCost = TariffMatch.Price(order.RateBasis, agreed, t.QtyRequested, 1);
+            t.CarrierCostSource = "quote";
+            return;
+        }
+        var lines = await db.Tariffs.Where(x => x.Side == TariffSide.Buy && x.IsActive && (x.CarrierId == null || x.CarrierId == carrierId)).ToListAsync(ct);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(3));
+        var tariff = TariffMatch.Find(lines, new Lane(TariffSide.Buy, today, t.CustomerId, carrierId, t.StationId, t.Product, veh.Kind));
+        if (tariff is null) return;
+        t.CarrierCost = TariffMatch.Price(tariff.Basis, tariff.Rate, t.QtyRequested, 1, tariff.MinCharge);
+        t.CarrierCostSource = "tariff";
     }
 
     /// <param name="at">When it happened (the fill report stage time); default now.</param>

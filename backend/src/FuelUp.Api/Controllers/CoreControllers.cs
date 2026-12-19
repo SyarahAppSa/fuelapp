@@ -42,7 +42,12 @@ public class MasterDataController(FuelUpDb db, ActorAccessor actor, AuditWriter 
 
     // Inputs are explicit DTOs: a client can never set Id, CompanyId, history or other server-owned fields (no mass assignment).
     [HttpPost("stations")] public Task<IActionResult> Add(StationInput i) => Save(new Station { Name = i.Name.Trim(), Type = i.Type, City = i.City, Lat = i.Lat, Lng = i.Lng }, "موقع تعبئة");
-    [HttpPost("drivers")] public Task<IActionResult> Add(DriverInput i) => Save(new Driver { Name = i.Name.Trim(), EmpNo = i.EmpNo, Phone = i.Phone, NationalId = i.NationalId?.Trim(), Type = i.Type }, "سائق");
+    [HttpPost("drivers")]
+    public async Task<IActionResult> Add(DriverInput i)
+    {
+        await Refs.EnsureAsync<Carrier>(db, i.CarrierId, "الناقل");
+        return await Save(new Driver { Name = i.Name.Trim(), EmpNo = i.EmpNo, Phone = i.Phone, NationalId = i.NationalId?.Trim(), Type = i.Type, CarrierId = i.CarrierId }, "سائق");
+    }
     [HttpPost("customers")] public Task<IActionResult> Add(CustomerInput i) => Save(new Customer { Name = i.Name.Trim(), Project = i.Project, Site = i.Site, Recipient = i.Recipient, RecipientPhone = i.RecipientPhone, Lat = i.Lat, Lng = i.Lng }, "وجهة");
     [HttpPost("meters")] public Task<IActionResult> Add(MeterInput i) => Save(new Meter { Serial = i.Serial.Trim(), Kind = i.Kind, LastCalibration = i.LastCalibration, NextCalibration = i.NextCalibration }, "عداد");
 
@@ -50,6 +55,7 @@ public class MasterDataController(FuelUpDb db, ActorAccessor actor, AuditWriter 
     public async Task<IActionResult> Add(VehicleInput i)
     {
         await Refs.EnsureAsync<Meter>(db, i.MeterId, "العداد");
+        await Refs.EnsureAsync<Carrier>(db, i.CarrierId, "الناقل");
         var v = new Vehicle();
         Apply(v, i);
         return await Save(v, "مركبة");
@@ -62,6 +68,7 @@ public class MasterDataController(FuelUpDb db, ActorAccessor actor, AuditWriter 
         if (string.IsNullOrWhiteSpace(reason)) throw new DomainException("سبب التعديل مطلوب.");
         var v = await db.Vehicles.FindAsync(id) ?? throw new NotFoundException("المركبة");
         await Refs.EnsureAsync<Meter>(db, input.MeterId, "العداد");
+        await Refs.EnsureAsync<Carrier>(db, input.CarrierId, "الناقل");
         var before = System.Text.Json.JsonSerializer.Serialize(v);
         if (v.Plate != input.Plate.Trim()) v.PlateHistory.Add(v.Plate);
         Apply(v, input);
@@ -71,8 +78,8 @@ public class MasterDataController(FuelUpDb db, ActorAccessor actor, AuditWriter 
     }
 
     private static void Apply(Vehicle v, VehicleInput i) =>
-        (v.Plate, v.InternalNo, v.Vin, v.Make, v.Model, v.Year, v.AramcoNo, v.AfaqyUnit, v.Capacity, v.Compartments, v.MeterId, v.TrailerPlate) =
-        (i.Plate.Trim(), i.InternalNo, i.Vin, i.Make, i.Model, i.Year, i.AramcoNo, i.AfaqyUnit, i.Capacity, i.Compartments ?? [], i.MeterId, string.IsNullOrWhiteSpace(i.TrailerPlate) ? null : i.TrailerPlate.Trim());
+        (v.Plate, v.InternalNo, v.Vin, v.Make, v.Model, v.Year, v.AramcoNo, v.AfaqyUnit, v.Capacity, v.Compartments, v.MeterId, v.TrailerPlate, v.CarrierId, v.Kind) =
+        (i.Plate.Trim(), i.InternalNo, i.Vin, i.Make, i.Model, i.Year, i.AramcoNo, i.AfaqyUnit, i.Capacity, i.Compartments ?? [], i.MeterId, string.IsNullOrWhiteSpace(i.TrailerPlate) ? null : i.TrailerPlate.Trim(), i.CarrierId, string.IsNullOrWhiteSpace(i.Kind) ? null : i.Kind.Trim());
 
     private async Task<IActionResult> Save<T>(T x, string label) where T : Entity
     {
@@ -86,13 +93,13 @@ public class MasterDataController(FuelUpDb db, ActorAccessor actor, AuditWriter 
 
 public record StationInput([Required, StringLength(100)] string Name, StationType Type, [StringLength(60)] string? City, [Range(-90, 90)] double? Lat, [Range(-180, 180)] double? Lng);
 public record DriverInput([Required, StringLength(100)] string Name, [StringLength(30)] string? EmpNo, [StringLength(20), RegularExpression(@"^\+?[0-9 ]{7,20}$")] string? Phone, DriverType Type,
-    [StringLength(10, MinimumLength = 10), RegularExpression("^[12][0-9]{9}$", ErrorMessage = "رقم الهوية أو الإقامة 10 أرقام يبدأ بـ 1 أو 2")] string? NationalId = null);
+    [StringLength(10, MinimumLength = 10), RegularExpression("^[12][0-9]{9}$", ErrorMessage = "رقم الهوية أو الإقامة 10 أرقام يبدأ بـ 1 أو 2")] string? NationalId = null, Guid? CarrierId = null);
 public record CustomerInput([Required, StringLength(150)] string Name, [StringLength(150)] string? Project, [Required, StringLength(200)] string Site, [StringLength(100)] string? Recipient,
     [StringLength(20), RegularExpression(@"^\+?[0-9 ]{7,20}$")] string? RecipientPhone, [Range(-90, 90)] double? Lat, [Range(-180, 180)] double? Lng);
 public record MeterInput([Required, StringLength(50)] string Serial, [StringLength(80)] string? Kind, DateOnly? LastCalibration, DateOnly? NextCalibration);
 public record VehicleInput([Required, StringLength(20)] string Plate, [StringLength(20)] string? InternalNo, [StringLength(30)] string? Vin, [StringLength(40)] string? Make,
     [StringLength(40)] string? Model, [Range(1980, 2100)] int? Year, [StringLength(30)] string? AramcoNo, [StringLength(40)] string? AfaqyUnit,
-    [Range(typeof(decimal), "0", "100000")] decimal Capacity, [MaxLength(10)] List<Compartment>? Compartments, Guid? MeterId, [StringLength(20)] string? TrailerPlate = null);
+    [Range(typeof(decimal), "0", "100000")] decimal Capacity, [MaxLength(10)] List<Compartment>? Compartments, Guid? MeterId, [StringLength(20)] string? TrailerPlate = null, Guid? CarrierId = null, [StringLength(40)] string? Kind = null);
 
 public record AssignRequest(Guid? DriverId, [StringLength(500)] string? Note);
 

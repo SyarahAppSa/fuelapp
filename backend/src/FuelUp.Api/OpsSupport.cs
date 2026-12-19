@@ -95,6 +95,7 @@ public class InvoiceService(FuelUpDb db, AuditWriter audit)
 
         var unit = CompanySettings.UnitLabel(company.VolumeUnit);
         var price = InvoiceMath.UnitPrice(o.Type, o.TransportRatePerLiter, o.FuelPricePerLiter);
+        var perTrip = o.RateBasis == RateBasis.PerTrip && o.Type == OrderType.Transport;
         var inv = new Invoice
         {
             No = await NextNoAsync(company, ct), OrderId = o.Id, CustomerId = o.CustomerId, CustomerName = o.CustomerName, Currency = company.Currency, VatRate = company.VatRate, CreatedBy = a.UserId,
@@ -106,7 +107,8 @@ public class InvoiceService(FuelUpDb db, AuditWriter audit)
             var receipts = string.Join("، ", t.Deliveries.Where(d => d.SubmittedAt != null && !string.IsNullOrEmpty(d.ReceiptNo)).Select(d => d.ReceiptNo));
             inv.Lines.Add(new InvoiceLine
             {
-                InvoiceId = inv.Id, LineNo = ++n, Kind = "Trip", TripId = t.Id, Qty = qty, UnitPrice = price, Amount = InvoiceMath.LineAmount(qty, price),
+                // «للرحلة»: a flat price per trip (transport only); else the receipt quantity × the price per unit
+                InvoiceId = inv.Id, LineNo = ++n, Kind = "Trip", TripId = t.Id, Qty = perTrip ? 1 : qty, UnitPrice = price, Amount = perTrip ? InvoiceMath.Round(price) : InvoiceMath.LineAmount(qty, price),
                 Description = $"{(o.Type == OrderType.TransportAndSupply ? "نقل وتوريد" : "نقل")} {o.Product} · الرحلة {t.No} · سند الاستلام {receipts} · {qty.ToString("#,0.##", CultureInfo.InvariantCulture)} {unit}",
             });
         }
