@@ -17,7 +17,7 @@ public record CarrierResponseInput(bool Accept, [StringLength(500)] string? Note
 /// A contractor sees its sites: deliveries with receipt and meter, tank balances and consumption per equipment, invoices and cost per site.
 /// </summary>
 [ApiController, Route("api/portal"), Authorize]
-public class PortalController(FuelUpDb db, ActorAccessor actor, AuditWriter audit) : ControllerBase
+public class PortalController(FuelUpDb db, ActorAccessor actor, AuditWriter audit, FileStore? store = null) : ControllerBase
 {
     private async Task<(Actor A, Carrier C)> CarrierAsync()
     {
@@ -34,12 +34,21 @@ public class PortalController(FuelUpDb db, ActorAccessor actor, AuditWriter audi
         return (a, await db.Customers.Where(c => ids.Contains(c.Id)).OrderBy(c => c.Name).ToListAsync());
     }
 
+    /// <summary>The consultant («استشاري») and the project contracts it reviews (never a parameter: the account's own list).</summary>
+    private async Task<(Actor A, List<Contract> Contracts)> ConsultantAsync()
+    {
+        var a = await actor.GetAsync();
+        if (a.Role != Role.Consultant || a.ContractIds is not { Count: > 0 } ids) throw new ForbiddenException();
+        return (a, await db.Contracts.Where(c => ids.Contains(c.Id)).OrderBy(c => c.No).ToListAsync());
+    }
+
     [HttpGet("me")]
     public async Task<IActionResult> Me()
     {
         var a = await actor.GetAsync();
         if (a.Role == Role.Carrier) { var (_, c) = await CarrierAsync(); return Ok(new { kind = "carrier", carrier = new { c.Id, c.Name } }); }
         if (a.Role == Role.Contractor) { var (_, s) = await ContractorAsync(); return Ok(new { kind = "contractor", sites = s.Select(x => new { x.Id, x.Name, x.Project, x.Site }) }); }
+        if (a.Role == Role.Consultant) { var (_, cs) = await ConsultantAsync(); return Ok(new { kind = "consultant", contracts = cs.Select(x => new { x.Id, x.No, x.Title, x.CustomerName }) }); }
         throw new ForbiddenException();
     }
 
@@ -220,12 +229,12 @@ public class PortalController(FuelUpDb db, ActorAccessor actor, AuditWriter audi
         var invoices = await iq.OrderBy(i => i.IssuedAt).ToListAsync();
         var invIds = invoices.Select(i => i.Id).ToList();
         var paid = await db.Payments.Where(p => p.Kind == "invoice" && invIds.Contains(p.DocId)).GroupBy(p => p.DocId).Select(g => new { g.Key, s = g.Sum(p => p.Amount) }).ToDictionaryAsync(x => x.Key, x => x.s);
-        var tripIds = invoices.SelectMany(i => i.Lines).Where(l => l.Kind == "Trip").Select(l => l.TripId).Distinct().ToList();
+        var tripIds = invoices.SelectMany(i => i.Lines).Where(l => l.Kind == "Trip" && l.TripId != null).Select(l => l.TripId!.Value).Distinct().ToList();
         var liters = (await db.TripDeliveries.Where(d => tripIds.Contains(d.TripId)).ToListAsync()).GroupBy(d => d.TripId).ToDictionary(g => g.Key, g => g.Sum(Portal.Delivered));
         var inv = invoices.Select(i => new
         {
             i.Id, i.No, i.CustomerId, site = i.CustomerName, i.IssuedAt, i.Subtotal, i.Vat, i.Total, paid = paid.GetValueOrDefault(i.Id), due = i.Total - paid.GetValueOrDefault(i.Id),
-            liters = i.Lines.Where(l => l.Kind == "Trip").Select(l => l.TripId).Distinct().Sum(t => liters.GetValueOrDefault(t)),
+            liters = i.Lines.Where(l => l.Kind == "Trip" && l.TripId != null).Select(l => l.TripId!.Value).Distinct().Sum(t => liters.GetValueOrDefault(t)),
         }).ToList();
         var per = sites.Select(s =>
         {
@@ -283,6 +292,107 @@ public class PortalController(FuelUpDb db, ActorAccessor actor, AuditWriter audi
         var ok = await db.Certificates.AnyAsync(c => c.Id == id && c.SubmittedAt != null && db.Contracts.Any(k => k.Id == c.ContractId && ids.Contains(k.CustomerId)));
         if (!ok) throw new NotFoundException("المستخلص");
         return Ok(await CertificatesController.DetailAsync(db, id));
+    }
+
+    /// <summary>The certificate in the customer's Excel format — only one of the contractor's own certificates sent for review.</summary>
+    [HttpGet("certificates/{id:guid}/export")]
+    public async Task<IActionResult> CertificateExcel(Guid id)
+    {
+        var (_, sites) = await ContractorAsync();
+        var ids = sites.Select(s => s.Id).ToList();
+        if (!await db.Certificates.AnyAsync(c => c.Id == id && c.SubmittedAt != null && db.Contracts.Any(k => k.Id == c.ContractId && ids.Contains(k.CustomerId)))) throw new NotFoundException("المستخلص");
+        var (bytes, name) = await CertificateExport.BuildAsync(db, id);
+        return File(bytes, CertificateExport.Mime, name);
+    }
+
+    // ───────────── consultant («استشاري») ─────────────
+
+    /// <summary>Certificates of the consultant's contracts once sent for review (drafts stay with the contractor), newest first.</summary>
+    [HttpGet("consultant/certificates")]
+    public async Task<IActionResult> ConsultantCertificates()
+    {
+        var (_, contracts) = await ConsultantAsync();
+        var cids = contracts.Select(c => c.Id).ToList();
+        var rows = await db.Certificates.Include(c => c.Lines).Where(c => cids.Contains(c.ContractId) && c.SubmittedAt != null).OrderByDescending(c => c.SubmittedAt).Take(300).ToListAsync();
+        var names = await ProjectAccess.NamesAsync(db, rows.Select(r => (Guid?)r.CreatedBy));
+        var invoices = await CertificatesController.InvoicesOfAsync(db, rows.Select(r => r.Id));
+        var byId = contracts.ToDictionary(c => c.Id);
+        return Ok(rows.Select(r => CertificatesController.Summary(r, byId.GetValueOrDefault(r.ContractId), names, invoices.GetValueOrDefault(r.Id))));
+    }
+
+    private async Task<Actor> ConsultantCertAsync(Guid id)
+    {
+        var (a, contracts) = await ConsultantAsync();
+        var cids = contracts.Select(c => c.Id).ToList();
+        if (!await db.Certificates.AnyAsync(c => c.Id == id && c.SubmittedAt != null && cids.Contains(c.ContractId))) throw new NotFoundException("المستخلص");
+        return a;
+    }
+
+    [HttpGet("consultant/certificates/{id:guid}")]
+    public async Task<IActionResult> ConsultantCertificate(Guid id)
+    {
+        await ConsultantCertAsync(id);
+        return Ok(await CertificatesController.DetailAsync(db, id));
+    }
+
+    /// <summary>The consultant decides the lines under review itself: approve (all or a smaller quantity with a reason) or return with a reason. Recorded as the consultant's account.</summary>
+    [HttpPost("consultant/certificates/{id:guid}/decide")]
+    public async Task<IActionResult> ConsultantDecide(Guid id, CertificateDecide i)
+    {
+        var a = await ConsultantCertAsync(id);
+        await new ProjectReview(db, audit).DecideAsync(a, id, i with { OnBehalfOf = null }, consultant: true);
+        return Ok(await CertificatesController.DetailAsync(db, id));
+    }
+
+    [HttpGet("consultant/certificates/{id:guid}/export")]
+    public async Task<IActionResult> ConsultantCertificateExcel(Guid id)
+    {
+        await ConsultantCertAsync(id);
+        var (bytes, name) = await CertificateExport.BuildAsync(db, id);
+        return File(bytes, CertificateExport.Mime, name);
+    }
+
+    /// <summary>Change orders of the consultant's contracts once submitted (drafts stay with the contractor).</summary>
+    [HttpGet("consultant/change-orders")]
+    public async Task<IActionResult> ConsultantChangeOrders()
+    {
+        var (_, contracts) = await ConsultantAsync();
+        var cids = contracts.Select(c => c.Id).ToList();
+        var rows = await db.ChangeOrders.Where(x => x.ContractId != null && cids.Contains(x.ContractId.Value) && x.Status != ChangeOrderStatus.Draft).OrderByDescending(x => x.SubmittedAt).Take(500).ToListAsync();
+        return Ok(await ChangeOrdersController.ViewsAsync(db, rows));
+    }
+
+    private async Task<(Actor A, ChangeOrder Co)> ConsultantCoAsync(Guid id)
+    {
+        var (a, contracts) = await ConsultantAsync();
+        var cids = contracts.Select(c => c.Id).ToList();
+        var co = await db.ChangeOrders.FirstOrDefaultAsync(x => x.Id == id && x.ContractId != null && cids.Contains(x.ContractId.Value) && x.Status != ChangeOrderStatus.Draft)
+                 ?? throw new NotFoundException("أمر التغيير");
+        return (a, co);
+    }
+
+    [HttpGet("consultant/change-orders/{id:guid}")]
+    public async Task<IActionResult> ConsultantChangeOrder(Guid id) => Ok(await ChangeOrdersController.DetailAsync(db, (await ConsultantCoAsync(id)).Co));
+
+    [HttpPost("consultant/change-orders/{id:guid}/approve")] public Task<IActionResult> ConsultantApprove(Guid id, ChangeOrderNote i) => ConsultantDecideCo(id, true, i.Note);
+    [HttpPost("consultant/change-orders/{id:guid}/reject")] public Task<IActionResult> ConsultantReject(Guid id, ChangeOrderNote i) => ConsultantDecideCo(id, false, i.Note);
+
+    private async Task<IActionResult> ConsultantDecideCo(Guid id, bool approve, string? note)
+    {
+        var (a, _) = await ConsultantCoAsync(id);
+        var co = await new ProjectReview(db, audit).DecideChangeOrderAsync(a, id, approve, note, consultant: true);
+        return Ok((await ChangeOrdersController.ViewsAsync(db, [co]))[0]);
+    }
+
+    /// <summary>An attachment of a change order of the consultant's contracts (the owner's approval, a letter).</summary>
+    [HttpGet("consultant/change-orders/{id:guid}/files/{fileId:guid}")]
+    public async Task<IActionResult> ConsultantChangeOrderFile(Guid id, Guid fileId)
+    {
+        await ConsultantCoAsync(id);
+        var att = await db.Attachments.AsNoTracking().FirstOrDefaultAsync(x => x.Id == fileId && x.OwnerType == ChangeOrdersController.OwnerType && x.OwnerId == id) ?? throw new NotFoundException("الملف");
+        if (store is null) throw new NotFoundException("الملف");
+        Response.Headers["Content-Security-Policy"] = "default-src 'none'; sandbox";
+        return PhysicalFile(store.FullPath(att.StoragePath), att.ContentType, att.ContentType.StartsWith("image/") ? null : $"{att.Id:N}{Path.GetExtension(att.StoragePath)}");
     }
 
     private static XLCellValue Cell(object? v) => v switch { null => Blank.Value, decimal d => d, int i => i, string s => s, var o => o.ToString() };

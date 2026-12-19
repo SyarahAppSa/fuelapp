@@ -166,11 +166,13 @@ public class SearchController(FuelUpDb db, ActorAccessor actor) : ControllerBase
         {
             var ids = await IdsAsync("invoices", ["no", "customer_name"], p, take);
             var invs = await db.Invoices.AsNoTracking().Where(i => ids.Contains(i.Id)).OrderByDescending(i => i.CreatedAt).ToListAsync();
-            var oids = invs.Select(i => i.OrderId).Distinct().ToList();
+            var oids = invs.Where(i => i.OrderId != null).Select(i => i.OrderId!.Value).Distinct().ToList();
             var onos = await db.Orders.AsNoTracking().Where(o => oids.Contains(o.Id)).ToDictionaryAsync(o => o.Id, o => o.No);
+            var cids = invs.Where(i => i.CertificateId != null).Select(i => i.CertificateId!.Value).ToList();
+            var cnos = await db.Certificates.AsNoTracking().Where(c => cids.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.No);
             hits.AddRange(invs.Select(i => new Hit("invoice", "الفواتير", i.Id, i.No,
-                $"{i.CustomerName} · الطلب {onos.GetValueOrDefault(i.OrderId)} · {(i.Status == InvoiceStatus.Draft ? "مسودة" : "صادرة")} · {i.Total.ToString("#,0.00", CultureInfo.InvariantCulture)} {i.Currency}",
-                $"/orders/{i.OrderId}/reconciliation")));
+                $"{i.CustomerName} · {(i.CertificateId is { } ci ? $"المستخلص {cnos.GetValueOrDefault(ci)}" : $"الطلب {(i.OrderId is { } oi ? onos.GetValueOrDefault(oi) : null)}")} · {(i.Status == InvoiceStatus.Draft ? "مسودة" : "صادرة")} · {i.Total.ToString("#,0.00", CultureInfo.InvariantCulture)} {i.Currency}",
+                i.CertificateId is { } c2 ? $"/projects/certificates/{c2}" : $"/orders/{i.OrderId}/reconciliation")));
         }
         if (a.Can(Section.Users))
         {

@@ -42,6 +42,8 @@ public class User : Entity
     public Guid? CarrierId { get; set; }
     /// <summary>Portal: the delivery sites (customer rows) a Contractor user may see.</summary>
     public List<Guid> SiteIds { get; set; } = new();
+    /// <summary>Portal: the project contracts a Consultant user («استشاري») reviews.</summary>
+    public List<Guid> ContractIds { get; set; } = new();
     public bool IsActive { get; set; } = true;
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
     public List<UserPermission> Permissions { get; set; } = new();

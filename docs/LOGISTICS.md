@@ -37,6 +37,7 @@
 | `20261219171510_AddQuoteSites` | `quotes.sites` (jsonb، الافتراضي `[]`). |
 | `20261219172255_AddPortal` | `users.carrier_id` و`users.site_ids` (jsonb `[]`)؛ رد الناقل على الطلب `customer_orders.carrier_accepted`، `carrier_responded_at`، `carrier_response_note`. |
 | `20261219172718_AddProjectCertificates` | بنود العقد وأوامر التغيير والمستخلصات (التفاصيل في `docs/PROJECTS.md`). |
+| `20261219192431_ProjectsGaps` | v1.9: `invoices.certificate_id` (فريد) و`order_id` اختياري؛ `invoice_lines.certificate_line_id` (فريد) و`trip_id` اختياري؛ `contract_items.unit_name`؛ `certificate_lines.prev_progress`/`cum_progress`/`decided_role`؛ `certificate_events.by_role`؛ `change_orders.decided_role`؛ `users.contract_ids` (jsonb `[]`)؛ جدول `downtime_entries` (التفاصيل في `docs/PROJECTS.md`). |
 
 - كل الأعمدة الجديدة على الجداول القائمة اختيارية أو لها قيمة افتراضية، فلا تُعدَّل البيانات القديمة.
 - كل الجداول الجديدة فيها `company_id` فتُعزل تلقائيًا بـ RLS (`DbHardening`).

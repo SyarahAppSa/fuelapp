@@ -1,18 +1,22 @@
-// «البوابة»: what a carrier or a contractor sees with its own account. Portal accounts hold no office section (every office endpoint
+// «البوابة»: what a carrier, a contractor or a consultant («استشاري») sees with its own account. Portal accounts hold no office section (every office endpoint
 // answers 403), so this shell replaces the office one entirely: no side menu, no «لوحة عملي», no inbox / notification / search calls.
 // Every number comes from /api/portal/*, which the server filters by the carrier or the sites bound to the account.
 import { NavLink, Navigate, Route, Routes, useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Building, ClipboardCheck, ClipboardList, LogOut, Receipt, Truck, Wallet, PackageCheck, type LucideIcon } from 'lucide-react'
+import { Building, ClipboardCheck, ClipboardList, GitCompareArrows, LogOut, Receipt, Truck, Wallet, PackageCheck, type LucideIcon } from 'lucide-react'
 import { api, logout, type Me } from '../api'
 import { ThemeToggle } from '../shell'
 import { Alert } from '../ds'
 import { CarrierBills, CarrierOrders, CarrierTrips } from './carrier'
 import { ContractorDeliveries, ContractorSite, ContractorSites, SiteCosts } from './contractor'
 import { PortalCertificate, PortalCertificates } from './certificates'
+import { ConsultantChangeOrder, ConsultantChangeOrders } from './consultant'
 import './portal.css'
 
-export interface PortalMe { kind: 'carrier' | 'contractor'; carrier?: { id: string; name: string }; sites?: { id: string; name: string; project?: string; site: string }[] }
+export interface PortalMe {
+  kind: 'carrier' | 'contractor' | 'consultant'; carrier?: { id: string; name: string }; sites?: { id: string; name: string; project?: string; site: string }[]
+  contracts?: { id: string; no: string; title: string; customerName: string }[]
+}
 
 interface Item { to: string; label: string; icon: LucideIcon }
 const CARRIER: Item[] = [
@@ -26,25 +30,31 @@ const CONTRACTOR: Item[] = [
   { to: '/portal/costs', label: 'تكلفة المواقع', icon: Receipt },
   { to: '/portal/certificates', label: 'المستخلصات', icon: ClipboardCheck },
 ]
+const CONSULTANT: Item[] = [
+  { to: '/portal/review', label: 'المستخلصات', icon: ClipboardCheck },
+  { to: '/portal/change-orders', label: 'أوامر التغيير', icon: GitCompareArrows },
+]
 
 export const usePortalMe = () => useQuery({ queryKey: ['portal', 'me'], queryFn: () => api<PortalMe>('/api/portal/me'), staleTime: 300_000 })
 
 export default function Portal({ me }: { me: Me }) {
-  const carrier = me.role === 'Carrier'
+  const carrier = me.role === 'Carrier', consultant = me.role === 'Consultant'
   const pm = usePortalMe()
   const nav = useNavigate()
   const qc = useQueryClient()
-  const items = carrier ? CARRIER : CONTRACTOR
-  const sites = pm.data?.sites ?? []
+  const items = carrier ? CARRIER : consultant ? CONSULTANT : CONTRACTOR
+  const sites = pm.data?.sites ?? [], contracts = pm.data?.contracts ?? []
   const account = carrier ? pm.data?.carrier?.name
+    : consultant ? (contracts.length === 0 ? undefined : contracts.length <= 2 ? contracts.map(c => c.no).join('، ') : `${contracts[0].no} و${contracts.length - 1} عقود أخرى`)
     : sites.length === 0 ? undefined : sites.length <= 2 ? sites.map(s => s.name).join('، ') : `${sites[0].name} و${sites.length - 1} مواقع أخرى`
+  const kind = carrier ? 'carrier' : consultant ? 'consultant' : 'contractor'
   const out = async () => { await logout(); qc.clear(); nav('/login') }
   return (
-    <div className="pt" data-portal={carrier ? 'carrier' : 'contractor'}>
+    <div className="pt" data-portal={kind}>
       <header className="pt-top">
         <div className="pt-bar">
-          <span className="pt-brand"><img src="/logo_mark.png" alt="" /><span><b>فيول آب</b><small>{carrier ? 'بوابة الناقلين' : 'بوابة المقاولين'}</small></span></span>
-          <span className="pt-acct" data-account title={sites.length > 2 ? sites.map(s => s.name).join('، ') : undefined}>
+          <span className="pt-brand"><img src="/logo_mark.png" alt="" /><span><b>فيول آب</b><small>{carrier ? 'بوابة الناقلين' : consultant ? 'بوابة الاستشاري' : 'بوابة المقاولين'}</small></span></span>
+          <span className="pt-acct" data-account title={consultant ? contracts.map(c => `${c.no} — ${c.title}`).join('، ') : sites.length > 2 ? sites.map(s => s.name).join('، ') : undefined}>
             <b>{account ?? '…'}</b><small>{me.displayName}</small>
           </span>
           <span className="pt-end">
@@ -63,6 +73,11 @@ export default function Portal({ me }: { me: Me }) {
               <Route path="/portal/orders" element={<CarrierOrders />} />
               <Route path="/portal/trips" element={<CarrierTrips />} />
               <Route path="/portal/bills" element={<CarrierBills />} />
+            </> : consultant ? <>
+              <Route path="/portal/review" element={<PortalCertificates consultant />} />
+              <Route path="/portal/review/:id" element={<PortalCertificate consultant />} />
+              <Route path="/portal/change-orders" element={<ConsultantChangeOrders />} />
+              <Route path="/portal/change-orders/:id" element={<ConsultantChangeOrder />} />
             </> : <>
               <Route path="/portal/sites" element={<ContractorSites />} />
               <Route path="/portal/sites/:id" element={<ContractorSite />} />

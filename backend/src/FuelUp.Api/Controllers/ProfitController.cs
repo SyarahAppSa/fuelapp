@@ -24,7 +24,7 @@ public record TripProfit(Guid TripId, string TripNo, string Date, string Status,
         [("الإيراد", Revenue), ("الديزل", Fuel), ("مستحق السائق", Allowance), ("تكلفة الناقل", CarrierCost), ("رسوم الطريق", Toll), ("الانتظار", Waiting), ("تكاليف أخرى", Other)];
 }
 
-public record ProfitFilter(DateOnly? From, DateOnly? To, Guid? VehicleId, Guid? CustomerId, Guid? CarrierId, Guid? OrderId);
+public record ProfitFilter(DateOnly? From, DateOnly? To, Guid? VehicleId, Guid? CustomerId, Guid? CarrierId, Guid? OrderId, IReadOnlyCollection<Guid>? OrderIds = null);
 
 /// <summary>
 /// «ربحية الرحلة والشاحنة»: one row per trip (not cancelled) whose operation date (the loading, else the creation) is in the period, each figure
@@ -41,14 +41,18 @@ public class ProfitService(FuelUpDb db)
         if (f.CustomerId is { } c) q = q.Where(t => t.CustomerId == c);
         if (f.CarrierId is { } ca) q = q.Where(t => t.CarrierId == ca);
         if (f.OrderId is { } o) q = q.Where(t => t.OrderId == o);
+        if (f.OrderIds is { } os) q = q.Where(t => t.OrderId != null && os.Contains(t.OrderId.Value));
         if (fs != null) q = q.Where(t => (t.Loading != null ? t.Loading.At : t.CreatedAt) >= fs);
         if (te != null) q = q.Where(t => (t.Loading != null ? t.Loading.At : t.CreatedAt) < te);
         var trips = await q.ToListAsync(ct);
         var ids = trips.Select(t => t.Id).ToList();
 
-        var invLines = await db.InvoiceLines.Where(l => ids.Contains(l.TripId)).Join(db.Invoices, l => l.InvoiceId, i => i.Id, (l, i) => new { l.TripId, l.Amount, i.No, i.Status }).ToListAsync(ct);
+        var invLines = await db.InvoiceLines.Where(l => l.TripId != null && ids.Contains(l.TripId.Value)).Join(db.Invoices, l => l.InvoiceId, i => i.Id, (l, i) => new { TripId = l.TripId!.Value, l.Amount, i.No, i.Status }).ToListAsync(ct);
         var oids = trips.Where(t => t.OrderId != null).Select(t => t.OrderId!.Value).Distinct().ToList();
         var orders = await db.Orders.Where(o => oids.Contains(o.Id)).ToDictionaryAsync(o => o.Id, ct);
+        // project trips: the amount the reviewer approved in a progress certificate is the best estimate until the certificate is invoiced
+        var certLines = await db.CertificateLines.Where(l => l.TripId != null && ids.Contains(l.TripId.Value) && l.Status == CertLineStatus.Approved)
+            .Join(db.Certificates, l => l.CertificateId, c => c.Id, (l, c) => new { TripId = l.TripId!.Value, l.ApprovedAmount, c.No }).ToListAsync(ct);
         var charges = await db.TripCharges.Where(x => ids.Contains(x.TripId) && x.Status == ApprovalState.Approved).ToListAsync(ct);
         var costs = await db.OperatingCosts.Where(x => x.TripId != null && ids.Contains(x.TripId.Value)).ToListAsync(ct);
         var allowances = await db.DriverAllowances.Where(x => ids.Contains(x.TripId) && x.Status != ApprovalState.Rejected).ToDictionaryAsync(x => x.TripId, ct);
@@ -73,6 +77,7 @@ public class ProfitService(FuelUpDb db)
             var lines = invLines.Where(l => l.TripId == t.Id).ToList();
             if (lines.Count > 0 && lines.All(l => l.Status == InvoiceStatus.Issued)) revenue = new(lines.Sum(l => l.Amount), "recorded", string.Join("، ", lines.Select(l => l.No).Distinct()));
             else if (lines.Count > 0) revenue = new(lines.Sum(l => l.Amount), "estimated", "مسودة فاتورة " + string.Join("، ", lines.Select(l => l.No).Distinct()));
+            else if (certLines.FirstOrDefault(x => x.TripId == t.Id) is { } cl) revenue = new(cl.ApprovedAmount ?? 0, "estimated", $"المعتمد في المستخلص {cl.No}");
             else
             {
                 var perTrip = ord is { RateBasis: RateBasis.PerTrip, Type: OrderType.Transport };
@@ -114,7 +119,7 @@ public class ProfitService(FuelUpDb db)
         if (f.VehicleId is { } fv) uq = uq.Where(x => x.VehicleId == fv);
         if (fs != null) uq = uq.Where(x => x.At >= fs);
         if (te != null) uq = uq.Where(x => x.At < te);
-        var unattached = f.CustomerId is null && f.OrderId is null && f.CarrierId is null ? await uq.OrderBy(x => x.At).ToListAsync(ct) : [];
+        var unattached = f.CustomerId is null && f.OrderId is null && f.OrderIds is null && f.CarrierId is null ? await uq.OrderBy(x => x.At).ToListAsync(ct) : [];
         return (rows.OrderBy(r => r.Date).ToList(), unattached);
     }
 

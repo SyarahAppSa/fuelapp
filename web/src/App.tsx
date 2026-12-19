@@ -5,7 +5,7 @@ import qrcode from 'qrcode-generator'
 import {
   Building, Camera, ChartColumn, CircleX, ClipboardList, Clock, Database, Eye, EyeOff, FileChartColumn, FileCheck, Gauge, IdCard, KeyRound, ListTodo, LoaderCircle,
   Lock, LogIn, Package, FileText, FileSignature, Handshake, Wallet, Receipt, CircleDollarSign, ChartNoAxesCombined, PackageCheck, Scale, ShieldCheck, Siren, Truck, User, UserRoundCheck, Users as UsersIcon, Workflow, type LucideIcon,
-  ClipboardCheck, GitCompareArrows, HardHat,
+  ClipboardCheck, GitCompareArrows, HardHat, PauseCircle, Landmark,
 } from 'lucide-react'
 import { api, can, enrollMfa, login, verifyMfa, type LoginStep, type Me } from './api'
 import { Sidebar, Topbar, type NavItem } from './shell'
@@ -45,6 +45,7 @@ import Palette from './Palette'
 import Portal from './portal/Portal'
 import { isPortalRole } from './portal/common'
 import { CertificatesList, CertificateView, ChangeOrderForm, ChangeOrderView, ChangeOrdersList, ContractItems, ProjectContracts } from './pages/Projects'
+import { CostCenterView, CostCenters, Downtime } from './pages/ProjectOps'
 
 export function useMe() {
   return useQuery({ queryKey: ['me'], queryFn: () => api<Me>('/api/me'), staleTime: 60_000, retry: false })
@@ -179,6 +180,8 @@ function Layout() {
     { to: '/projects/certificates', label: 'المستخلصات', icon: ClipboardCheck, group: 'المشاريع', show: can(me, 'Sales') || can(me, 'Approve') },
     { to: '/projects/change-orders', label: 'أوامر التغيير', icon: GitCompareArrows, group: 'المشاريع', show: can(me, 'Sales') || can(me, 'Approve') || can(me, 'Ops', 'Edit') },
     { to: '/projects/contracts', label: 'بنود عقود المشاريع', icon: HardHat, group: 'المشاريع', show: can(me, 'Sales') || can(me, 'Approve') },
+    { to: '/projects/downtime', label: 'سجل التوقف', icon: PauseCircle, group: 'المشاريع', show: can(me, 'Sales') || can(me, 'Approve') || can(me, 'Ops') },
+    { to: '/projects/cost-centers', label: 'مراكز تكلفة المشاريع', icon: Landmark, group: 'المشاريع', show: can(me, 'Costs') },
     { to: '/assign', label: 'الإسناد', icon: UserRoundCheck, group: 'الأسطول والعهد', show: can(me, 'Assign') },
     // same rule as the server (DocumentService.CanSeeDates): office roles with «ملف المركبة» too, never the driver
     { to: '/documents', label: 'وثائق المركبات والسائقين', icon: IdCard, group: 'الأسطول والعهد', show: can(me, 'Documents') || can(me, 'Ops') || can(me, 'Master') || (can(me, 'VehicleFile') && me?.role !== 'Driver') },
@@ -242,6 +245,9 @@ function Layout() {
             <Route path="/projects/change-orders/:id" element={<ChangeOrderView />} />
             <Route path="/projects/contracts" element={<ProjectContracts />} />
             <Route path="/projects/contracts/:id/items" element={<ContractItems />} />
+            <Route path="/projects/downtime" element={<Downtime />} />
+            <Route path="/projects/cost-centers" element={<CostCenters />} />
+            <Route path="/projects/cost-centers/:id" element={<CostCenterView />} />
             <Route path="/quotes" element={<Quotes />} />
             <Route path="/quotes/new" element={<QuoteNew />} />
             <Route path="/quotes/:id" element={<QuoteView />} />

@@ -82,11 +82,17 @@ public class TripCharge : Entity
     public string? DecisionNote { get; set; }
 }
 
-/// <summary>«الفاتورة»: drafted from the approved trips of an order (each trip in one invoice only); once issued it never changes.</summary>
+/// <summary>
+/// «الفاتورة»: drafted from the approved trips of an order, or from an approved progress certificate (its approved lines); each trip is in one
+/// invoice only, and a certificate is invoiced once. Once issued it never changes.
+/// </summary>
 public class Invoice : Entity
 {
     public string No { get; set; } = "";
-    public Guid OrderId { get; set; }
+    /// <summary>The order an order invoice was drafted from; null for a certificate invoice (its trips come from several orders).</summary>
+    public Guid? OrderId { get; set; }
+    /// <summary>The progress certificate («مستخلص») a certificate invoice was drafted from (unique: one invoice per certificate).</summary>
+    public Guid? CertificateId { get; set; }
     public Guid CustomerId { get; set; }
     public string CustomerName { get; set; } = "";
     public InvoiceStatus Status { get; set; } = InvoiceStatus.Draft;
@@ -102,14 +108,19 @@ public class Invoice : Entity
     public List<InvoiceLine> Lines { get; set; } = new();
 }
 
-/// <summary>A line of an invoice: a trip (receipt quantity × rate) or an approved charge. Append-only.</summary>
+/// <summary>
+/// A line of an invoice: a trip (receipt quantity × rate, or the certificate's approved amount), an approved charge, or — certificate invoices —
+/// an approved change order or progress claim (no trip). Append-only.
+/// </summary>
 public class InvoiceLine : Entity
 {
     public Guid InvoiceId { get; set; }
     public int LineNo { get; set; }
-    /// <summary>Trip | Charge.</summary>
+    /// <summary>Trip | Charge | ChangeOrder | Progress.</summary>
     public string Kind { get; set; } = "Trip";
-    public Guid TripId { get; set; }
+    public Guid? TripId { get; set; }
+    /// <summary>Certificate invoices: the approved certificate line this invoice line bills.</summary>
+    public Guid? CertificateLineId { get; set; }
     public Guid? ChargeId { get; set; }
     public string Description { get; set; } = "";
     public decimal Qty { get; set; }

@@ -296,9 +296,11 @@ public class InvoicesController(FuelUpDb db, ActorAccessor actor, InvoiceService
     {
         var uids = rows.SelectMany(i => new[] { (Guid?)i.CreatedBy, i.IssuedBy }).Where(x => x != null).Select(x => x!.Value).Distinct().ToList();
         var names = await db.Users.Where(u => uids.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.DisplayName);
-        var oids = rows.Select(i => i.OrderId).Distinct().ToList();
+        var oids = rows.Where(i => i.OrderId != null).Select(i => i.OrderId!.Value).Distinct().ToList();
         var nos = await db.Orders.Where(o => oids.Contains(o.Id)).ToDictionaryAsync(o => o.Id, o => o.No);
-        return rows.Select(i => InvoiceService.View(i, names, nos.GetValueOrDefault(i.OrderId))).ToList();
+        var cids = rows.Where(i => i.CertificateId != null).Select(i => i.CertificateId!.Value).ToList();
+        var cnos = await db.Certificates.Where(c => cids.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.No);
+        return rows.Select(i => InvoiceService.View(i, names, i.OrderId is { } o ? nos.GetValueOrDefault(o) : null, i.CertificateId is { } c ? cnos.GetValueOrDefault(c) : null)).ToList();
     }
 }
 

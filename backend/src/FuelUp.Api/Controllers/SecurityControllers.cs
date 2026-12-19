@@ -301,7 +301,7 @@ public record UserInput(
     [Required, RegularExpression("^[a-zA-Z0-9._-]{3,32}$", ErrorMessage = "اسم المستخدم: 3–32 من الحروف الإنجليزية والأرقام و . _ -")] string Username,
     [Required, StringLength(80, MinimumLength = 2)] string DisplayName,
     [StringLength(128)] string? Password, Role Role, Guid? DriverId, Dictionary<Section, PermissionLevel>? Levels,
-    Guid? CarrierId = null, [MaxLength(100)] List<Guid>? SiteIds = null);
+    Guid? CarrierId = null, [MaxLength(100)] List<Guid>? SiteIds = null, [MaxLength(100)] List<Guid>? ContractIds = null);
 
 /// <summary>
 /// User administration. Rules enforced here, not in the UI: nobody grants more than they hold, only an Admin creates or edits Admins,
@@ -315,7 +315,7 @@ public class UsersController(FuelUpDb db, ActorAccessor actor, AuditWriter audit
     {
         (await actor.GetAsync()).Require(Section.Users, PermissionLevel.View);
         return Ok(await db.Users.Include(u => u.Permissions).OrderBy(u => u.Username)
-            .Select(u => new { u.Id, u.Username, u.DisplayName, u.Role, u.DriverId, u.CarrierId, u.SiteIds, u.IsActive, u.MfaEnabled, u.LockoutUntil, u.LastLoginAt, Permissions = u.Permissions.Select(p => new { p.Section, p.Level }) })
+            .Select(u => new { u.Id, u.Username, u.DisplayName, u.Role, u.DriverId, u.CarrierId, u.SiteIds, u.ContractIds, u.IsActive, u.MfaEnabled, u.LockoutUntil, u.LastLoginAt, Permissions = u.Permissions.Select(p => new { p.Section, p.Level }) })
             .ToListAsync());
     }
 
@@ -326,9 +326,9 @@ public class UsersController(FuelUpDb db, ActorAccessor actor, AuditWriter audit
         if (Passwords.Problem(r.Password, r.Username, r.DisplayName) is { } p) throw new DomainException(p);
         var levels = Grantable(a, r);
         await Refs.EnsureAsync<Driver>(db, r.DriverId, "السائق");
-        var (carrierId, siteIds) = await PortalScopeAsync(r);
+        var (carrierId, siteIds, contractIds) = await PortalScopeAsync(r);
         var u = new User { Username = r.Username.Trim().ToLowerInvariant(), DisplayName = r.DisplayName.Trim(), PasswordHash = Passwords.Hash(r.Password!), Role = r.Role, DriverId = r.DriverId,
-            CarrierId = carrierId, SiteIds = siteIds };
+            CarrierId = carrierId, SiteIds = siteIds, ContractIds = contractIds };
         u.Permissions = levels.Where(kv => kv.Value != PermissionLevel.None).Select(kv => new UserPermission { UserId = u.Id, Section = kv.Key, Level = kv.Value }).ToList();
         db.Users.Add(u);
         audit.Write(a, "user", u.Id, "إضافة مستخدم", $"{u.Username} · {u.Role}");
@@ -348,10 +348,11 @@ public class UsersController(FuelUpDb db, ActorAccessor actor, AuditWriter audit
         var before = string.Join(",", u.Permissions.Select(p => $"{p.Section}:{p.Level}"));
         db.UserPermissions.RemoveRange(u.Permissions);
         u.Permissions = levels.Where(kv => kv.Value != PermissionLevel.None).Select(kv => new UserPermission { UserId = u.Id, Section = kv.Key, Level = kv.Value }).ToList();
-        var (carrierId, siteIds) = await PortalScopeAsync(r);
-        var scopeBefore = $"{u.CarrierId}|{string.Join(",", u.SiteIds.Order())}";
-        u.Role = r.Role; u.DriverId = r.DriverId; u.DisplayName = r.DisplayName.Trim(); u.CarrierId = carrierId; u.SiteIds = siteIds;
-        if (scopeBefore != $"{u.CarrierId}|{string.Join(",", u.SiteIds.Order())}") await sessions.RevokeAsync(u.Id, "scope-changed");
+        var (carrierId, siteIds, contractIds) = await PortalScopeAsync(r);
+        string Scope() => $"{u.Role}|{u.CarrierId}|{string.Join(",", u.SiteIds.Order())}|{string.Join(",", u.ContractIds.Order())}";
+        var scopeBefore = Scope();
+        u.Role = r.Role; u.DriverId = r.DriverId; u.DisplayName = r.DisplayName.Trim(); u.CarrierId = carrierId; u.SiteIds = siteIds; u.ContractIds = contractIds;
+        if (scopeBefore != Scope()) await sessions.RevokeAsync(u.Id, "scope-changed");
         var after = string.Join(",", u.Permissions.Select(p => $"{p.Section}:{p.Level}"));
         audit.Write(a, "user", u.Id, "تعديل الصلاحيات", null, before, after);
         await db.SaveChangesAsync();
@@ -433,31 +434,41 @@ public class UsersController(FuelUpDb db, ActorAccessor actor, AuditWriter audit
     }
 
     /// <summary>No privilege escalation: each requested level must be at most the actor's own level, and only an Admin creates an Admin.</summary>
-    /// <summary>Portal users: a Carrier user belongs to one approved carrier, a Contractor user to one or more sites. Office users have neither.</summary>
-    private async Task<(Guid?, List<Guid>)> PortalScopeAsync(UserInput r)
+    /// <summary>
+    /// Portal users: a Carrier user belongs to one approved carrier, a Contractor user to one or more sites, a Consultant user («استشاري») to one or
+    /// more project contracts. Office users have none of these.
+    /// </summary>
+    private async Task<(Guid?, List<Guid>, List<Guid>)> PortalScopeAsync(UserInput r)
     {
         switch (r.Role)
         {
             case Role.Carrier:
                 if (r.CarrierId is not { } cid) throw new DomainException("اختر الناقل الذي يتبع له هذا المستخدم.");
                 await Refs.EnsureAsync<Carrier>(db, cid, "الناقل");
-                if (r.DriverId != null || r.SiteIds is { Count: > 0 }) throw new DomainException("حساب الناقل لا يُربط بسائق أو بمواقع.");
-                return (cid, []);
+                if (r.DriverId != null || r.SiteIds is { Count: > 0 } || r.ContractIds is { Count: > 0 }) throw new DomainException("حساب الناقل لا يُربط بسائق أو بمواقع أو بعقود.");
+                return (cid, [], []);
             case Role.Contractor:
                 var ids = (r.SiteIds ?? []).Distinct().ToList();
                 if (ids.Count == 0) throw new DomainException("اختر موقعًا واحدًا على الأقل لحساب المقاول.");
                 if (await db.Customers.CountAsync(c => ids.Contains(c.Id)) != ids.Count) throw new NotFoundException("الموقع");
-                if (r.DriverId != null || r.CarrierId != null) throw new DomainException("حساب المقاول لا يُربط بسائق أو بناقل.");
-                return (null, ids);
+                if (r.DriverId != null || r.CarrierId != null || r.ContractIds is { Count: > 0 }) throw new DomainException("حساب المقاول لا يُربط بسائق أو بناقل أو بعقود.");
+                return (null, ids, []);
+            case Role.Consultant:
+                var cids = (r.ContractIds ?? []).Distinct().ToList();
+                if (cids.Count == 0) throw new DomainException("اختر عقد مشروع واحدًا على الأقل لحساب الاستشاري.");
+                if (await db.Contracts.CountAsync(c => cids.Contains(c.Id)) != cids.Count) throw new NotFoundException("العقد");
+                if (r.DriverId != null || r.CarrierId != null || r.SiteIds is { Count: > 0 }) throw new DomainException("حساب الاستشاري لا يُربط بسائق أو بناقل أو بمواقع.");
+                return (null, [], cids);
             default:
-                if (r.CarrierId != null || r.SiteIds is { Count: > 0 }) throw new DomainException("الربط بناقل أو بمواقع لحسابات البوابة فقط («ناقل» أو «مقاول»).");
-                return (null, []);
+                if (r.CarrierId != null || r.SiteIds is { Count: > 0 } || r.ContractIds is { Count: > 0 })
+                    throw new DomainException("الربط بناقل أو بمواقع أو بعقود لحسابات البوابة فقط («ناقل» أو «مقاول» أو «استشاري»).");
+                return (null, [], []);
         }
     }
 
     private static Dictionary<Section, PermissionLevel> Grantable(Actor a, UserInput r)
     {
-        if (r.Role is Role.Carrier or Role.Contractor)
+        if (r.Role is Role.Carrier or Role.Contractor or Role.Consultant)
         {
             if (r.Levels is { } l && l.Any(kv => kv.Value != PermissionLevel.None)) throw new DomainException("حسابات البوابة لا تحمل صلاحيات المكتب.");
             return [];

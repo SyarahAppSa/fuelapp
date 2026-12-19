@@ -8,8 +8,9 @@
 //   API=http://127.0.0.1:5104 node tests/roles-matrix.mjs
 // Accounts: admin, supervisor (OpsSupervisor), driver1, gulf.admin (demo seed); the test creates a storekeeper, a viewer
 // («اطلاع فقط»), a fill-report reviewer (Custom: FillReports=Edit only) and the two portal accounts: a Carrier (bound to a new
-// carrier) and a Contractor (bound to one site). Portal accounts hold no office section: every office endpoint refuses them,
-// and /api/portal/carrier/* is the carrier's only, /api/portal/sites|deliveries|site-costs|certificates the contractor's only.
+// carrier), a Contractor (bound to one site) and a Consultant «استشاري» (bound to one project contract). Portal accounts hold no office
+// section: every office endpoint refuses them, and /api/portal/carrier/* is the carrier's only, /api/portal/sites|deliveries|site-costs|
+// certificates the contractor's only, /api/portal/consultant/* the consultant's only.
 import { readdirSync, readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { call as rawCall, login, B } from './fuauth.mjs';
@@ -120,6 +121,12 @@ let invoice = (await G(admin, '/api/invoices')).j[0];   // none in the sample da
 for (const o of orders) { if (invoice) break; const r = await P(`/api/orders/${o.id}/invoice`, {}); if (r.s === 200) invoice = r.j; }
 ok(contract?.id && tariff?.id && quote?.id && bill?.id && cost?.id && item?.id && co?.id && cert?.id && invoice?.id,
   `company A: contract ${contract?.no}, tariff, quote ${quote?.no}, carrier bill ${bill?.no}, cost, contract item, change order ${co?.no}, certificate ${cert?.no} and invoice ${invoice?.no} ready`);
+// the consultant portal account, bound to the matrix contract (it needs the contract, so it joins the accounts here)
+tok.consultant = await mk(`consultant.${tag}`, 'Consultant', null, 'Consultant-Matrix-Pass-26', { contractIds: [contract.id] });
+ROLES.push('consultant');
+{ const m = await G(tok.consultant, '/api/me'); me.consultant = m.j; ok(m.s === 200 && m.j.role === 'Consultant' && Object.values(m.j.permissions).every(l => l === 'None'), 'consultant signed in (two-step verification) and holds no office section'); }
+const downtime = (await P('/api/downtime', { contractId: contract.id, start: new Date(Date.now() - 3 * 3600e3).toISOString(), end: new Date(Date.now() - 3600e3).toISOString(), subject: 'Team', subjectName: 'فريق المصفوفة', reason: 'Weather', estimatedCost: 10 })).j;
+ok(downtime?.id, `downtime ${downtime?.no} recorded for ${contract.no}`);
 
 // ── 3. the matrix ─────────────────────────────────────────────────────────────────────────────────────────────────
 // rule(p, m): may this account do it? p = its section levels from /api/me, m = /api/me. V/E = at least View / Edit.
@@ -133,7 +140,8 @@ const docsView = (p, m) => V(p, 'Documents') || V(p, 'Ops') || V(p, 'Master') ||
 const ownDriver = (driverId) => (p, m) => E(p, 'Driver') && m.driverId === driverId;
 const projRead = (p) => V(p, 'Sales') || V(p, 'Approve');   // ProjectAccess.Read
 const coEdit = (p) => E(p, 'Sales') || E(p, 'Ops');   // ChangeOrdersController.RequireEdit
-const isCarrier = (m) => m.role === 'Carrier', isContractor = (m) => m.role === 'Contractor';
+const isCarrier = (m) => m.role === 'Carrier', isContractor = (m) => m.role === 'Contractor', isConsultant = (m) => m.role === 'Consultant';
+const dtRead = (p) => V(p, 'Sales') || V(p, 'Approve') || V(p, 'Ops'), dtEdit = (p) => E(p, 'Sales') || E(p, 'Ops');   // DowntimeAccess
 const driverStep = (p, m) => E(p, 'Driver') && (m.driverId === tripOther.driverId || E(p, 'Ops'));
 const okBody = {
   attendanceFix: { checkInAt: new Date(Date.now() - 9 * 3600e3).toISOString(), checkOutAt: new Date(Date.now() - 8 * 3600e3).toISOString(), reason: 'اختبار مصفوفة الصلاحيات' },
@@ -365,8 +373,20 @@ const M = [
   ...['collect', 'lines', 'submit'].map(x => ['edit', 'POST', `/api/certificates/${X}/${x}`, (p) => E(p, 'Sales'), {}]),
   ['edit', 'DELETE', `/api/certificates/${X}/lines/${X}`, (p) => E(p, 'Sales')],
   ['edit', 'POST', `/api/certificates/${X}/decide`, (p) => E(p, 'Approve'), { lines: [{ lineId: X, approve: true }] }],
+  ['edit', 'POST', `/api/certificates/${X}/progress`, (p) => E(p, 'Sales'), { contractItemId: X, cumulative: 10 }],
+  ['export', 'GET', `/api/certificates/${cert.id}/export`, (p) => projRead(p) && E(p, 'Export')],
+  ['edit', 'POST', `/api/certificates/${X}/invoice`, (p) => E(p, 'Costs'), {}],
+  // «سجل التوقف» (DowntimeAccess) and «مركز تكلفة المشروع» (Costs)
+  ['view', 'GET', '/api/downtime', dtRead], ['view', 'GET', `/api/downtime/${downtime.id}`, dtRead],
+  ['edit', 'POST', '/api/downtime', dtEdit, { contractId: X, start: new Date().toISOString(), subject: 'Team', subjectName: 'اختبار', reason: 'Weather', estimatedCost: 0 }],
+  ['edit', 'PUT', `/api/downtime/${X}`, dtEdit, { contractId: X, start: new Date().toISOString(), subject: 'Team', subjectName: 'اختبار', reason: 'Weather', estimatedCost: 0 }],
+  ['edit', 'POST', `/api/downtime/${X}/files`, dtEdit, 'CO-FILE', 'attach to a stop (random id → 404)'],
+  ['view', 'GET', `/api/downtime/${downtime.id}/files/${X}`, dtRead],
+  ['view', 'GET', '/api/downtime/report', dtRead], ['export', 'GET', '/api/downtime/report?format=xlsx', (p) => dtRead(p) && E(p, 'Export')],
+  ['view', 'GET', '/api/projects/cost-centers', (p) => V(p, 'Costs')], ['view', 'GET', `/api/projects/${contract.id}/cost-center`, (p) => V(p, 'Costs')],
+  ['export', 'GET', `/api/projects/${contract.id}/cost-center?format=xlsx`, (p) => V(p, 'Costs') && E(p, 'Export')],
   // «البوابة»: /api/portal/carrier/* for the carrier account only, sites / deliveries / site costs / certificates for the contractor only
-  ['view', 'GET', '/api/portal/me', (p, m) => isCarrier(m) || isContractor(m)],
+  ['view', 'GET', '/api/portal/me', (p, m) => isCarrier(m) || isContractor(m) || isConsultant(m)],
   ['view', 'GET', '/api/portal/carrier/orders', (p, m) => isCarrier(m)],
   ['edit', 'POST', `/api/portal/carrier/orders/${X}/respond`, (p, m) => isCarrier(m), { accept: true }, 'only orders given to its carrier (random id → 404)'],
   ['view', 'GET', '/api/portal/carrier/trips', (p, m) => isCarrier(m)], ['export', 'GET', '/api/portal/carrier/trips?format=xlsx', (p, m) => isCarrier(m)],
@@ -377,6 +397,16 @@ const M = [
   ['view', 'GET', '/api/portal/site-costs', (p, m) => isContractor(m)], ['export', 'GET', '/api/portal/site-costs?format=xlsx', (p, m) => isContractor(m)],
   ['view', 'GET', '/api/portal/certificates', (p, m) => isContractor(m)],
   ['view', 'GET', `/api/portal/certificates/${cert.id}`, (p, m) => isContractor(m), undefined, 'a certificate not sent for review is not the contractor\'s (404)'],
+  ['export', 'GET', `/api/portal/certificates/${cert.id}/export`, (p, m) => isContractor(m), undefined, 'only its own certificates sent for review (404)'],
+  // «بوابة الاستشاري»: certificates and change orders of the consultant's contracts only
+  ['view', 'GET', '/api/portal/consultant/certificates', (p, m) => isConsultant(m)],
+  ['view', 'GET', `/api/portal/consultant/certificates/${cert.id}`, (p, m) => isConsultant(m), undefined, 'a certificate not sent for review is not shown (404)'],
+  ['edit', 'POST', `/api/portal/consultant/certificates/${X}/decide`, (p, m) => isConsultant(m), { lines: [{ lineId: X, approve: true }] }],
+  ['export', 'GET', `/api/portal/consultant/certificates/${cert.id}/export`, (p, m) => isConsultant(m), undefined, '404 until sent for review'],
+  ['view', 'GET', '/api/portal/consultant/change-orders', (p, m) => isConsultant(m)],
+  ['view', 'GET', `/api/portal/consultant/change-orders/${co.id}`, (p, m) => isConsultant(m)],
+  ['edit', 'POST', `/api/portal/consultant/change-orders/${X}/approve`, (p, m) => isConsultant(m), {}], ['edit', 'POST', `/api/portal/consultant/change-orders/${X}/reject`, (p, m) => isConsultant(m), { note: 'اختبار' }],
+  ['view', 'GET', `/api/portal/consultant/change-orders/${co.id}/files/${X}`, (p, m) => isConsultant(m)],
   // users and security log
   ['view', 'GET', '/api/users', (p) => V(p, 'Users')], ['view', 'GET', '/api/security/events', (p) => V(p, 'Users')],
   ['edit', 'POST', '/api/users', (p) => E(p, 'Users'), { username: 'matrix.probe', displayName: 'xx', password: 'short', role: 'Viewer' }],
@@ -504,7 +534,7 @@ const A = {
   trip: tripOther.id, order: order.id, fr: frApproved.id, part: partScrapped.id, wo: woClosed.id, tr: trDone.id, doc: doc.id, docVer: docDetail.currentVersionId,
   att: attRec.id, meter: meters[0].id, vehicle: vehicles[0].id, customer: customers[0].id, user: users.find(u => u.username === 'supervisor').id,
   wh: warehouses[0]?.id, emp: employees[0]?.id, cat: catalog[0]?.id, attFill, attWo, attDoc,
-  carrier: carrierA.id, contract: contract.id, tariff: tariff.id, quote: quote.id, bill: bill.id, cost: cost.id, item: item.id, co: co.id, cert: cert.id, certLine: certDetail.groups?.[0]?.lines?.[0]?.id ?? X,
+  carrier: carrierA.id, contract: contract.id, tariff: tariff.id, quote: quote.id, bill: bill.id, cost: cost.id, item: item.id, co: co.id, cert: cert.id, downtime: downtime.id, certLine: certDetail.groups?.[0]?.lines?.[0]?.id ?? X,
 };
 const iso = [
   ['GET', `/api/trips/${A.trip}`], ['GET', `/api/attachments/by-owner/${A.trip}?ownerType=trip`], ['GET', `/api/orders/${A.order}`], ['GET', `/api/orders/${A.order}/linkable`],
@@ -563,6 +593,10 @@ const iso = [
   ['POST', '/api/certificates', { contractId: A.contract, periodFrom: day(-1), periodTo: day(1) }],
   ['POST', `/api/certificates/${A.cert}/collect`, {}], ['POST', `/api/certificates/${A.cert}/submit`, {}], ['DELETE', `/api/certificates/${A.cert}/lines/${A.certLine}`],
   ['POST', `/api/certificates/${A.cert}/decide`, { lines: [{ lineId: A.certLine, approve: true }] }],
+  ['POST', `/api/certificates/${A.cert}/progress`, { contractItemId: A.item, cumulative: 10 }], ['GET', `/api/certificates/${A.cert}/export`], ['POST', `/api/certificates/${A.cert}/invoice`, {}],
+  ['GET', `/api/downtime/${A.downtime}`], ['PUT', `/api/downtime/${A.downtime}`, { contractId: A.contract, start: new Date(Date.now() - 3600e3).toISOString(), subject: 'Team', subjectName: 'غزو', reason: 'Weather', estimatedCost: 0 }],
+  ['POST', '/api/downtime', { contractId: A.contract, start: new Date(Date.now() - 3600e3).toISOString(), subject: 'Team', subjectName: 'غزو', reason: 'Weather', estimatedCost: 0 }],
+  ['POST', `/api/downtime/${A.downtime}/files`, 'CO-FILE'], ['GET', `/api/projects/${A.contract}/cost-center`],
 ];
 const isoRows = [];
 for (const [m, p, b] of iso) {
@@ -576,7 +610,7 @@ for (const [m, p, b] of iso) {
 // lists and exports of company B must not contain a single id or name of company A
 const aIds = new Set([...trips.map(t => t.id), ...orders.map(o => o.id), ...frs.map(r => r.id), ...parts.map(x => x.id), ...wos.map(w => w.id), ...docs.map(d => d.id),
   ...vehicles.map(v => v.id), ...customers.map(c => c.id), ...users.map(u => u.id), ...transfers.map(t => t.id), ...att.map(a => a.id), ...warehouses.map(w => w.id), ...catalog.map(c => c.id), ...sites.flatMap(x => x.tanks.map(t => t.id)),
-  carrierA.id, contract.id, tariff.id, quote.id, bill.id, cost.id, item.id, co.id, cert.id, invoice.id]);
+  carrierA.id, contract.id, tariff.id, quote.id, bill.id, cost.id, item.id, co.id, cert.id, invoice.id, downtime.id]);
 const lists = ['/api/trips?size=100', '/api/orders?size=100', '/api/dispatch', '/api/fill-reports', '/api/fill-reports/loading', '/api/custody/parts', '/api/custody/workorders', '/api/custody/transfers',
   '/api/custody/warehouses', '/api/custody/catalog', '/api/custody/vehicles', '/api/custody/holders', '/api/documents', '/api/documents/expiring', '/api/attendance', '/api/master/vehicles',
   '/api/master/customers', '/api/master/drivers', '/api/master/meters', '/api/users', '/api/assignments/vehicles', '/api/sites', '/api/charges', '/api/invoices', '/api/reports/fill-operations', '/api/notifications', '/api/security/events', '/api/dashboard/summary',
@@ -586,7 +620,7 @@ const lists = ['/api/trips?size=100', '/api/orders?size=100', '/api/dispatch', '
   '/api/reports/trip-profit', '/api/reports/truck-profit', `/api/costs?vehicleId=${A.vehicle}`, `/api/change-orders?contractId=${A.contract}`, `/api/certificates?contractId=${A.contract}`,
   `/api/tariffs/lookup?side=Sell&customerId=${A.customer}&product=${encodeURIComponent('ديزل')}`, `/api/carrier-bills/unbilled?carrierId=${A.carrier}`,
   `/api/quotes/carrier-options?customerId=${A.customer}&qty=1000`, `/api/reports/trip-profit?customerId=${A.customer}`, `/api/reports/truck-profit?vehicleId=${A.vehicle}`,
-  `/api/invoices/${invoice.id}/collections`];
+  `/api/invoices/${invoice.id}/collections`, '/api/downtime', `/api/downtime?contractId=${A.contract}`, '/api/downtime/report', '/api/projects/cost-centers'];
 for (const p of lists) {
   const r = await call(gulf, 'GET', p);
   const leak = [...JSON.stringify(r.j).matchAll(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g)].map(x => x[0]).filter(id => aIds.has(id));
@@ -633,6 +667,8 @@ const coAfter = (await G(admin, `/api/change-orders/${A.co}`)).j.changeOrder, ce
 const itemsAfter = (await G(admin, `/api/contracts/${A.contract}/items`)).j.items;
 ok(coAfter.status === 'Approved' && coAfter.newValue === co.newValue && itemsAfter.some(x => x.id === A.item && x.description === item.description)
   && certAfter.certificate.status === cert.status && JSON.stringify(certAfter.groups) === JSON.stringify(certDetail.groups), "company A's change order, contract item and certificate unchanged");
+const dtAfter = (await G(admin, `/api/downtime/${A.downtime}`)).j.entry;
+ok(dtAfter.subjectName === downtime.subjectName && dtAfter.estimatedCost === downtime.estimatedCost && !(await G(admin, `/api/downtime?contractId=${A.contract}`)).j.some(x => x.subjectName === 'غزو'), "company A's downtime log unchanged");
 ok(tankAfter.name === tank.name && tankAfter.balance === tank.balance && !(await G(admin, `/api/sites/${site.id}/tanks`)).j.some(t => t.name === 'غزو'), "company A's tank, its balance and its site unchanged");
 
 console.log(fails ? `\n${fails} check(s) failed` : '\nall checks passed');

@@ -521,15 +521,18 @@ public class WorkService(FuelUpDb db, ReadinessService readiness, DocumentServic
         if (CostsEdit(a))
         {
             var drafts = await db.Invoices.AsNoTracking().Include(i => i.Lines).Where(i => i.Status == InvoiceStatus.Draft).OrderBy(i => i.CreatedAt).Take(200).ToListAsync(ct);
-            var oids = drafts.Select(i => i.OrderId).Distinct().ToList();
+            var oids = drafts.Where(i => i.OrderId != null).Select(i => i.OrderId!.Value).Distinct().ToList();
             var nos = await db.Orders.AsNoTracking().Where(o => oids.Contains(o.Id)).ToDictionaryAsync(o => o.Id, o => o.No, ct);
+            var cids = drafts.Where(i => i.CertificateId != null).Select(i => i.CertificateId!.Value).ToList();
+            var cnos = await db.Certificates.AsNoTracking().Where(c => cids.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.No, ct);
             foreach (var i in drafts)
             {
-                var link = $"/orders/{i.OrderId}/reconciliation";
+                var link = i.CertificateId is { } ci ? $"/projects/certificates/{ci}" : $"/orders/{i.OrderId}/reconciliation";
+                var source = i.CertificateId is { } c2 ? $"المستخلص {cnos.GetValueOrDefault(c2)}" : $"الطلب {(i.OrderId is { } oi ? nos.GetValueOrDefault(oi) : null)}";
                 list.Add(new Cand
                 {
                     Kind = WorkRules.InvoiceDraft, Title = $"الفاتورة {i.No} مسودة بانتظار الإصدار",
-                    Reason = $"{i.CustomerName}، الطلب {nos.GetValueOrDefault(i.OrderId)}: {i.Lines.Count(l => l.Kind == "Trip")} رحلة" + (i.Lines.Any(l => l.Kind != "Trip") ? $" و{i.Lines.Count(l => l.Kind != "Trip")} رسوم" : "")
+                    Reason = $"{i.CustomerName}، {source}: {i.Lines.Count(l => l.Kind == "Trip")} رحلة" + (i.Lines.Any(l => l.Kind != "Trip") ? $" و{i.Lines.Count(l => l.Kind != "Trip")} {(i.CertificateId is null ? "رسوم" : "بنود أخرى")}" : "")
                              + $"، الإجمالي {i.Total.ToString("#,0.00", CultureInfo.InvariantCulture)} {i.Currency} شامل الضريبة؛ راجع المطابقة ثم أصدرها (الفاتورة الصادرة لا تتغير)",
                     RecordType = "invoice", RecordId = i.Id, RecordNo = i.No, Link = link, Owner = WorkRules.CostsOwner, Next = "تُرسل الفاتورة الصادرة للعميل",
                     Due = i.CreatedAt.AddDays(3), Overdue = now > i.CreatedAt.AddDays(3), Severity = WorkRules.Low, At = i.CreatedAt, Acts = CostsEdit,

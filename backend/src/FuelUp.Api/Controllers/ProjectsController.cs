@@ -16,7 +16,7 @@ namespace FuelUp.Api.Controllers;
 
 public record ContractItemInput([Required, StringLength(20)] string Code, [Required, StringLength(300)] string Description, ItemUnit Unit,
     [Range(typeof(decimal), "0", "100000000")] decimal UnitPrice, [Range(typeof(decimal), "0", "100000000")] decimal Qty, Guid? SiteId, [StringLength(40)] string? Product,
-    int SortOrder = 0, bool IsActive = true);
+    int SortOrder = 0, bool IsActive = true, [StringLength(20)] string? UnitName = null);
 public record OrderContractLink(Guid? ContractId, Guid? ContractItemId);
 
 public record ChangeOrderInput(ChangeOrderKind Kind, Guid? OrderId, Guid? TripId, Guid? ContractItemId, [StringLength(150)] string? Title,
@@ -27,7 +27,9 @@ public record ChangeOrderNote([StringLength(1000)] string? Note);
 public record CertificateInput(Guid ContractId, DateOnly PeriodFrom, DateOnly PeriodTo, [MaxLength(100)] List<Guid>? ItemIds, [StringLength(150)] string? ReviewerName,
     [StringLength(150)] string? ReviewerOrg, [StringLength(1000)] string? Notes);
 public record CertificateAddLines([MaxLength(500)] List<Guid>? TripIds, [MaxLength(100)] List<Guid>? ChangeOrderIds);
-public record LineCorrection(Guid LineId, [StringLength(1000)] string? Correction, Guid? ChangeOrderId);
+public record LineCorrection(Guid LineId, [StringLength(1000)] string? Correction, Guid? ChangeOrderId, [Range(typeof(decimal), "0", "100000000")] decimal? Cumulative = null);
+/// <summary>A progress claim of a lump-sum item (cumulative percent complete) or a measured item (cumulative quantity).</summary>
+public record ProgressClaim(Guid ContractItemId, [Range(typeof(decimal), "0", "100000000")] decimal Cumulative, [StringLength(500)] string? Note);
 public record CertificateSend([StringLength(150)] string? ReviewerName, [StringLength(150)] string? ReviewerOrg, [StringLength(1000)] string? Note, [MaxLength(500)] List<LineCorrection>? Corrections);
 public record LineDecision(Guid LineId, bool Approve, [Range(typeof(decimal), "0", "100000000")] decimal? ApprovedQty, [StringLength(1000)] string? Reason);
 public record CertificateDecide([StringLength(200)] string? OnBehalfOf, [Required, MinLength(1), MaxLength(500)] List<LineDecision> Lines);
@@ -99,18 +101,25 @@ public class ContractItemsController(FuelUpDb db, ActorAccessor actor, AuditWrit
 
     internal static object View(ContractItem i, List<CertificateLine> lines, IReadOnlyDictionary<Guid, string> sites)
     {
-        var work = lines.Where(l => l.Kind == CertLineKind.Trip).ToList();
-        var approvedQty = work.Where(l => l.Status == CertLineStatus.Approved).Sum(l => l.ApprovedQty ?? 0);
+        var work = lines.Where(l => l.Kind != CertLineKind.ChangeOrder).ToList();
+        // a lump sum's lines count percent points; its contracted quantity is 1 (the whole), so quantities are shown as a fraction of it
+        var k = i.Unit == ItemUnit.Lump ? 0.01m : 1m;
+        var approvedQty = work.Where(l => l.Status == CertLineStatus.Approved).Sum(l => l.ApprovedQty ?? 0) * k;
         var (remaining, overrun) = ProjectRules.Remaining(i.Qty, approvedQty);
+        var progress = ProjectRules.IsProgress(i.Unit) ? work.Where(l => l.Status == CertLineStatus.Approved).Sum(l => l.ApprovedQty ?? 0) : (decimal?)null;
+        var claim = work.Where(l => l.Kind == CertLineKind.Progress && l.Status != CertLineStatus.Approved).OrderByDescending(l => l.LineNo).FirstOrDefault();
         return new
         {
-            i.Id, i.ContractId, i.Code, i.Description, unit = i.Unit, unitLabel = ProjectRules.UnitLabel(i.Unit), i.UnitPrice, i.Qty, value = ProjectRules.Amount(i.Qty, i.UnitPrice),
+            i.Id, i.ContractId, i.Code, i.Description, unit = i.Unit, unitLabel = ProjectRules.UnitLabel(i), i.UnitName, i.UnitPrice, i.Qty, value = ProjectRules.Amount(i.Qty, i.UnitPrice),
             i.SiteId, site = i.SiteId is { } s ? sites.GetValueOrDefault(s) : null, i.Product, i.SortOrder, i.IsActive,
             approvedQty, approvedAmount = work.Where(l => l.Status == CertLineStatus.Approved).Sum(l => l.ApprovedAmount ?? 0),
-            underReviewQty = work.Where(l => l.Status is CertLineStatus.Submitted).Sum(l => l.Qty),
-            returnedQty = work.Where(l => l.Status is CertLineStatus.Returned).Sum(l => l.Qty),
-            draftQty = work.Where(l => l.Status is CertLineStatus.Draft).Sum(l => l.Qty),
+            underReviewQty = work.Where(l => l.Status is CertLineStatus.Submitted).Sum(l => l.Qty) * k,
+            returnedQty = work.Where(l => l.Status is CertLineStatus.Returned).Sum(l => l.Qty) * k,
+            draftQty = work.Where(l => l.Status is CertLineStatus.Draft).Sum(l => l.Qty) * k,
             remaining, overrun,
+            // lump sum: approved cumulative percent; measured: approved cumulative quantity; and the claim still open (draft / under review / returned)
+            progress, progressCap = i.Unit == ItemUnit.Lump ? 100m : ProjectRules.IsProgress(i.Unit) ? i.Qty : (decimal?)null,
+            openClaim = claim is null ? null : new { claim.Id, claim.CertificateId, claim.CumProgress, status = claim.Status, statusLabel = ProjectRules.Label(claim.Status) },
             changeOrdersApproved = lines.Where(l => l.Kind == CertLineKind.ChangeOrder && l.Status == CertLineStatus.Approved).Sum(l => l.ApprovedAmount ?? 0),
         };
     }
@@ -126,6 +135,8 @@ public class ContractItemsController(FuelUpDb db, ActorAccessor actor, AuditWrit
         var code = i.Code.Trim();
         if (await db.ContractItems.AnyAsync(x => x.ContractId == contractId && x.Code == code && x.Id != id)) throw new DomainException($"يوجد بند بالرمز «{code}» في العقد {c.No}.");
         if (i.Unit == ItemUnit.Lump && i.Qty != 1 && i.Qty != 0) throw new DomainException("كمية البند المقطوع 1.");
+        if (i.Unit == ItemUnit.Measured && i.Qty <= 0) throw new DomainException("أدخل الكمية المتعاقد عليها للبند المقاس بالكمية.");
+        if (i.Unit == ItemUnit.Lump && i.UnitPrice != InvoiceMath.Round(i.UnitPrice)) throw new DomainException("قيمة البند المقطوع بالهللة (منزلتان عشريتان).");
         var it = id is { } x ? await db.ContractItems.FirstOrDefaultAsync(r => r.Id == x && r.ContractId == contractId) ?? throw new NotFoundException("البند") : new ContractItem { ContractId = contractId, CreatedBy = a.UserId };
         var before = id is null ? null : $"{it.Code} · {ProjectAccess.Num(it.Qty)} {ProjectRules.UnitLabel(it.Unit)} × {it.UnitPrice.ToString("0.####", CultureInfo.InvariantCulture)}";
         if (id is not null && (it.Unit != i.Unit || it.UnitPrice != i.UnitPrice)
@@ -133,6 +144,7 @@ public class ContractItemsController(FuelUpDb db, ActorAccessor actor, AuditWrit
             throw new DomainException("للبند أعمال مرسلة في مستخلص؛ لا تتغير وحدته أو سعره. أضف بندًا جديدًا أو أمر تغيير.");
         (it.Code, it.Description, it.Unit, it.UnitPrice, it.Qty, it.SiteId, it.Product, it.SortOrder, it.IsActive) =
             (code, i.Description.Trim(), i.Unit, i.UnitPrice, i.Unit == ItemUnit.Lump ? 1 : i.Qty, i.SiteId, string.IsNullOrWhiteSpace(i.Product) ? null : i.Product.Trim(), i.SortOrder, i.IsActive);
+        it.UnitName = i.Unit == ItemUnit.Measured && !string.IsNullOrWhiteSpace(i.UnitName) ? i.UnitName.Trim() : null;
         if (id is null) db.ContractItems.Add(it);
         var after = $"{it.Code} · {ProjectAccess.Num(it.Qty)} {ProjectRules.UnitLabel(it.Unit)} × {it.UnitPrice.ToString("0.####", CultureInfo.InvariantCulture)}";
         audit.Write(a, "contract", contractId, id is null ? "إضافة بند للعقد" : "تعديل بند العقد", $"{c.No} · {after} · {it.Description}" + (it.IsActive ? "" : " · موقوف"), before, after);
@@ -173,6 +185,8 @@ public class OrderContractController(FuelUpDb db, ActorAccessor actor, AuditWrit
         }
         if (i.ContractItemId is { } iid && (c is null || !await db.ContractItems.AnyAsync(x => x.Id == iid && x.ContractId == c.Id && x.IsActive)))
             throw new DomainException("البند ليس من بنود العقد المختار.");
+        if (i.ContractItemId is { } pid && await db.ContractItems.AnyAsync(x => x.Id == pid && (x.Unit == ItemUnit.Lump || x.Unit == ItemUnit.Measured)))
+            throw new DomainException("البند المقطوع أو المقاس بالكمية يُطالب به بنسبة الإنجاز في المستخلص، لا بالرحلات؛ اختر بندًا بالرحلة أو باللتر.");
         var certified = await db.Trips.Where(t => t.OrderId == orderId).Join(db.CertificateLines, t => t.Id, l => l.TripId, (t, l) => l.Id).AnyAsync();
         if (certified && (o.ContractId != i.ContractId || o.ContractItemId != i.ContractItemId)) throw new DomainException("رحلات هذا الطلب مدرجة في مستخلص؛ لا يتغير عقده أو بنده.");
         var before = o.ContractId is { } oc ? await db.Contracts.Where(x => x.Id == oc).Select(x => x.No).FirstOrDefaultAsync() : null;
@@ -202,7 +216,7 @@ public class ChangeOrdersController(FuelUpDb db, ActorAccessor actor, AuditWrite
         if (tripId is { } t) x = x.Where(r => r.TripId == t);
         if (!string.IsNullOrWhiteSpace(q)) { var k = q.Trim(); x = x.Where(r => r.No.Contains(k) || r.Title.Contains(k) || r.Reason.Contains(k)); }
         var rows = await x.OrderByDescending(r => r.CreatedAt).Take(500).ToListAsync();
-        return Ok(await ViewsAsync(rows));
+        return Ok(await ViewsAsync(db, rows));
     }
 
     [HttpGet("{id:guid}")]
@@ -210,18 +224,24 @@ public class ChangeOrdersController(FuelUpDb db, ActorAccessor actor, AuditWrite
     {
         var a = await actor.GetAsync(); ProjectAccess.Read(a);
         var co = await db.ChangeOrders.FirstOrDefaultAsync(x => x.Id == id) ?? throw new NotFoundException("أمر التغيير");
+        return Ok(await DetailAsync(db, co));
+    }
+
+    internal static async Task<object> DetailAsync(FuelUpDb db, ChangeOrder co)
+    {
+        var id = co.Id;
         var files = await db.Attachments.Where(f => f.OwnerType == OwnerType && f.OwnerId == id).OrderBy(f => f.UploadedAt).ToListAsync();
         var history = await db.Audit.Where(h => h.Entity == "changeorder" && h.EntityId == id).OrderBy(h => h.At).ToListAsync();
         var names = await ProjectAccess.NamesAsync(db, files.Select(f => (Guid?)f.ByUserId).Concat(history.Select(h => h.UserId)));
-        return Ok(new
+        return new
         {
-            changeOrder = (await ViewsAsync([co]))[0],
+            changeOrder = (await ViewsAsync(db, [co]))[0],
             files = files.Select(f => new { f.Id, f.Kind, f.FileName, f.ContentType, f.Size, f.UploadedAt, by = names.GetValueOrDefault(f.ByUserId) }),
             history = history.Select(h => new { h.At, h.Action, h.Detail, by = h.UserId is { } u ? names.GetValueOrDefault(u) : null }),
-        });
+        };
     }
 
-    private async Task<List<object>> ViewsAsync(List<ChangeOrder> rows)
+    internal static async Task<List<object>> ViewsAsync(FuelUpDb db, List<ChangeOrder> rows)
     {
         var names = await ProjectAccess.NamesAsync(db, rows.SelectMany(r => new[] { (Guid?)r.CreatedBy, r.SubmittedBy, r.DecidedBy }));
         var cids = rows.Where(r => r.ContractId != null).Select(r => r.ContractId!.Value).Distinct().ToList();
@@ -246,7 +266,7 @@ public class ChangeOrdersController(FuelUpDb db, ActorAccessor actor, AuditWrite
                 r.TripId, tripNo = r.TripId is { } t ? trips.GetValueOrDefault(t)?.No : null, tripStatus = r.TripId is { } t2 ? trips.GetValueOrDefault(t2)?.Status : null,
                 r.OriginalValue, r.NewValue, r.OldSiteId, r.NewSiteId, r.OldQty, r.NewQty, r.PriceImpact, r.ScheduleDays, r.NewDate, r.Reason,
                 status = r.Status, statusLabel = ProjectRules.Label(r.Status), r.CreatedAt, createdBy = names.GetValueOrDefault(r.CreatedBy),
-                r.SubmittedAt, submittedBy = r.SubmittedBy is { } sb ? names.GetValueOrDefault(sb) : null, r.DecidedAt, decidedBy = r.DecidedBy is { } db2 ? names.GetValueOrDefault(db2) : null,
+                r.SubmittedAt, submittedBy = r.SubmittedBy is { } sb ? names.GetValueOrDefault(sb) : null, r.DecidedAt, decidedBy = r.DecidedBy is { } db2 ? names.GetValueOrDefault(db2) : null, r.DecidedRole,
                 r.DecisionNote, r.Effect, r.EffectNote, files = files.GetValueOrDefault(r.Id),
                 certificate = cert is null ? null : new { cert.Id, cert.No, status = cert.Status, statusLabel = ProjectRules.Label(cert.Status) },
             };
@@ -307,10 +327,10 @@ public class ChangeOrdersController(FuelUpDb db, ActorAccessor actor, AuditWrite
         if (id is null) db.ChangeOrders.Add(co);
         audit.Write(a, "changeorder", co.Id, id is null ? "إنشاء أمر التغيير" : "تعديل أمر التغيير", Describe(co), original, @new);
         await db.SaveChangesAsync();
-        return Ok((await ViewsAsync([co]))[0]);
+        return Ok((await ViewsAsync(db, [co]))[0]);
     }
 
-    private static string Describe(ChangeOrder co) =>
+    internal static string Describe(ChangeOrder co) =>
         $"{co.No} · {ProjectRules.KindLabel(co.Kind)}: «{co.OriginalValue}» ← «{co.NewValue}» · أثر السعر {(co.PriceImpact >= 0 ? "+" : "")}{co.PriceImpact.ToString("#,0.00", CultureInfo.InvariantCulture)}"
         + (co.ScheduleDays is { } d ? $" · أثر الموعد {(d >= 0 ? "+" : "")}{d} يوم" : "") + (co.NewDate is { } nd ? $" · الموعد الجديد {nd:yyyy-MM-dd}" : "");
 
@@ -324,75 +344,21 @@ public class ChangeOrdersController(FuelUpDb db, ActorAccessor actor, AuditWrite
         var files = await db.Attachments.CountAsync(f => f.OwnerType == OwnerType && f.OwnerId == id);
         audit.Write(a, "changeorder", co.Id, "إرسال أمر التغيير للاعتماد", Describe(co) + $" · المرفقات {files}" + (string.IsNullOrWhiteSpace(i.Note) ? "" : " — " + i.Note.Trim()));
         await db.SaveChangesAsync();
-        return Ok((await ViewsAsync([co]))[0]);
+        return Ok((await ViewsAsync(db, [co]))[0]);
     }
 
     [HttpPost("{id:guid}/approve")] public Task<IActionResult> Approve(Guid id, ChangeOrderNote i) => Decide(id, true, i.Note);
     [HttpPost("{id:guid}/reject")] public Task<IActionResult> Reject(Guid id, ChangeOrderNote i) => Decide(id, false, i.Note);
 
-    /// <summary>
-    /// Approval by the authorised party (Approve: Edit). A site change of a trip not yet delivered moves the trip to the new site (its snapshot too);
-    /// a quantity change of a trip not yet loaded changes its quantity; an order-level quantity change changes the order while open; otherwise it is recorded only.
-    /// The original values stay on the change order.
-    /// </summary>
+    /// <summary>Approval by the authorised party (Approve: Edit) — staff deciding for the owner / consultant. See <see cref="ProjectReview.DecideChangeOrderAsync"/>.</summary>
     private async Task<IActionResult> Decide(Guid id, bool approve, string? note)
     {
         var a = await actor.GetAsync(); a.Require(Section.Approve, PermissionLevel.Edit);
-        await using var tx = db.IsPostgres ? await db.Database.BeginTransactionAsync() : null;
-        if (db.IsPostgres) await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM change_orders WHERE id = {id} FOR UPDATE");
-        var co = await db.ChangeOrders.FirstOrDefaultAsync(x => x.Id == id) ?? throw new NotFoundException("أمر التغيير");
-        ProjectRules.EnsureTransition(co.Status, approve ? ChangeOrderStatus.Approved : ChangeOrderStatus.Rejected);
-        if (!approve && string.IsNullOrWhiteSpace(note)) throw new DomainException("اكتب سبب رفض أمر التغيير.");
-        (co.Status, co.DecidedAt, co.DecidedBy, co.DecisionNote) = (approve ? ChangeOrderStatus.Approved : ChangeOrderStatus.Rejected, DateTimeOffset.UtcNow, a.UserId, note?.Trim());
-        if (approve) await ApplyAsync(a, co);
-        audit.Write(a, "changeorder", co.Id, approve ? "اعتماد أمر التغيير" : "رفض أمر التغيير", Describe(co) + (co.EffectNote is null ? "" : " · " + co.EffectNote) + (string.IsNullOrWhiteSpace(note) ? "" : " — " + note.Trim()));
-        await db.SaveChangesAsync();
-        if (tx != null) await tx.CommitAsync();
-        return Ok((await ViewsAsync([co]))[0]);
+        var co = await new ProjectReview(db, audit).DecideChangeOrderAsync(a, id, approve, note, consultant: false);
+        return Ok((await ViewsAsync(db, [co]))[0]);
     }
 
-    private async Task ApplyAsync(Actor a, ChangeOrder co)
-    {
-        (co.Effect, co.EffectNote) = ("recorded", "سُجّل التغيير دون تعديل التشغيل");
-        if (co.TripId is { } tid)
-        {
-            var t = await db.Trips.FirstAsync(x => x.Id == tid);
-            if (!ProjectRules.AppliesToTrip(co.Kind, t.Status))
-            {
-                if (co.Kind != ChangeOrderKind.Scope) co.EffectNote = $"الرحلة {t.No} {TripLabel(t.Status)}؛ سُجّل التغيير فقط (الموقع والكمية الأصليان محفوظان في أمر التغيير)";
-                return;
-            }
-            if (co.Kind == ChangeOrderKind.Site && co.NewSiteId is { } ns)
-            {
-                var s = await db.Customers.FirstAsync(c => c.Id == ns);
-                t.CustomerId = ns;
-                if (t.Snapshot is { } snap) t.Snapshot = snap with { CustomerName = s.Name, Project = s.Project, Site = s.Site };
-                audit.Write(a, "trip", t.Id, "تغيير موقع التفريغ بأمر تغيير", $"{co.No}: «{co.OriginalValue}» ← «{co.NewValue}»", co.OriginalValue, co.NewValue);
-                (co.Effect, co.EffectNote) = ("applied", $"نُقلت الرحلة {t.No} إلى الموقع الجديد");
-            }
-            else if (co.Kind == ChangeOrderKind.Quantity && co.NewQty is { } nq)
-            {
-                t.QtyRequested = nq;
-                audit.Write(a, "trip", t.Id, "تعديل الكمية بأمر تغيير", $"{co.No}: {co.OriginalValue} ← {co.NewValue}", co.OriginalValue, co.NewValue);
-                (co.Effect, co.EffectNote) = ("applied", $"عُدّلت كمية الرحلة {t.No}");
-            }
-            return;
-        }
-        if (co.OrderId is { } oid && co.Kind == ChangeOrderKind.Quantity && co.NewQty is { } q)
-        {
-            var o = await db.Orders.FirstAsync(x => x.Id == oid);
-            if (OrderRules.IsOpen(o.Status))
-            {
-                o.QtyRequested = q;
-                audit.Write(a, "order", o.Id, "تعديل الكمية بأمر تغيير", $"{co.No}: {co.OriginalValue} ← {co.NewValue}", co.OriginalValue, co.NewValue);
-                (co.Effect, co.EffectNote) = ("applied", $"عُدّلت كمية الطلب {o.No}");
-            }
-            else co.EffectNote = $"الطلب {o.No} مغلق؛ سُجّل التغيير فقط";
-        }
-        else if (co.OrderId is not null && co.Kind == ChangeOrderKind.Site) co.EffectNote = "تغيير موقع على مستوى الطلب: يُطبَّق عند إسناد الرحلات القادمة؛ سُجّل فقط";
-    }
-
-    private static string TripLabel(TripStatus s) => s switch
+    internal static string TripLabel(TripStatus s) => s switch
     {
         TripStatus.Approved => "معتمدة", TripStatus.Cancelled => "ملغاة", TripStatus.AwaitingApproval => "مسلّمة بانتظار الاعتماد", TripStatus.UnderReview => "مسلّمة تحت المراجعة",
         TripStatus.Arrived or TripStatus.Unloading => "وصلت الموقع", TripStatus.Loaded or TripStatus.EnRoute => "محمّلة", _ => "مسلّمة",
@@ -460,6 +426,9 @@ public class CertificatesController(FuelUpDb db, ActorAccessor actor, AuditWrite
         var tids = trips.Select(t => t.Id).ToList(); var coids = cos.Select(x => x.Id).ToList();
         var certified = await db.CertificateLines.Where(l => (l.TripId != null && tids.Contains(l.TripId.Value)) || (l.ChangeOrderId != null && coids.Contains(l.ChangeOrderId.Value)))
             .Join(db.Certificates, l => l.CertificateId, x => x.Id, (l, x) => new { l.TripId, l.ChangeOrderId, x.No }).ToListAsync();
+        // a trip already billed by its order's invoice is not certified again (it would be billed twice)
+        var invoiced = await db.InvoiceLines.Where(l => l.Kind == "Trip" && l.TripId != null && tids.Contains(l.TripId.Value))
+            .Join(db.Invoices, l => l.InvoiceId, x => x.Id, (l, x) => new { TripId = l.TripId!.Value, x.No }).ToListAsync();
         var list = new List<Candidate>();
         foreach (var t in trips)
         {
@@ -471,7 +440,8 @@ public class CertificatesController(FuelUpDb db, ActorAccessor actor, AuditWrite
             if (itemIds is { Count: > 0 } && (item is null || !itemIds.Contains(item.Id))) continue;
             var received = OrderRules.Receipt(t);
             var qty = item is null ? null : ProjectRules.TripQty(item.Unit, received);
-            var problem = item is null ? "لا يوجد بند مطابق لموقع الرحلة ومنتجها؛ اربط الطلب ببند" : qty is null ? "لا توجد كمية مستلمة للرحلة" : null;
+            var inv = invoiced.FirstOrDefault(x => x.TripId == t.Id)?.No;
+            var problem = inv is not null ? $"مفوترة في فاتورة الطلب {inv}؛ لا تُدرج في مستخلص" : item is null ? "لا يوجد بند مطابق لموقع الرحلة ومنتجها؛ اربط الطلب ببند" : qty is null ? "لا توجد كمية مستلمة للرحلة" : null;
             var site = sites.GetValueOrDefault(t.CustomerId) ?? t.Snapshot?.Site ?? "";
             list.Add(new(CertLineKind.Trip, t.Id, t.No, item, $"الرحلة {t.No} · الطلب {o.No} · {site}" + (received is { } r ? $" · {ProjectAccess.Num(r)} لتر" : ""), day, qty, item?.UnitPrice ?? 0,
                 certified.FirstOrDefault(x => x.TripId == t.Id)?.No, problem));
@@ -514,14 +484,29 @@ public class CertificatesController(FuelUpDb db, ActorAccessor actor, AuditWrite
         var cids = rows.Select(r => r.ContractId).Distinct().ToList();
         var contracts = await db.Contracts.Where(c => cids.Contains(c.Id)).ToDictionaryAsync(c => c.Id);
         var names = await ProjectAccess.NamesAsync(db, rows.Select(r => (Guid?)r.CreatedBy));
-        return Ok(rows.Select(r => Summary(r, contracts.GetValueOrDefault(r.ContractId), names)));
+        var invoices = await InvoicesOfAsync(db, rows.Select(r => r.Id));
+        return Ok(rows.Select(r => Summary(r, contracts.GetValueOrDefault(r.ContractId), names, invoices.GetValueOrDefault(r.Id))));
     }
 
-    internal static object Summary(ProgressCertificate r, Contract? c, IReadOnlyDictionary<Guid, string> names)
+    public record CertInvoice(Guid Id, string No, InvoiceStatus Status, string StatusLabel, decimal Subtotal, decimal Vat, decimal Total, decimal Collected, DateTimeOffset CreatedAt, DateTimeOffset? IssuedAt);
+
+    /// <summary>The invoice drafted from each certificate (at most one), with what is collected on it.</summary>
+    internal static async Task<Dictionary<Guid, CertInvoice>> InvoicesOfAsync(FuelUpDb db, IEnumerable<Guid> certificateIds)
+    {
+        var ids = certificateIds.ToList();
+        var invs = await db.Invoices.Where(i => i.CertificateId != null && ids.Contains(i.CertificateId.Value)).ToListAsync();
+        var iids = invs.Select(i => i.Id).ToList();
+        var paid = await db.Payments.Where(p => p.Kind == "invoice" && iids.Contains(p.DocId)).GroupBy(p => p.DocId).Select(g => new { g.Key, s = g.Sum(p => p.Amount) }).ToDictionaryAsync(x => x.Key, x => x.s);
+        return invs.ToDictionary(i => i.CertificateId!.Value, i => new CertInvoice(i.Id, i.No, i.Status, i.Status == InvoiceStatus.Issued ? "صادرة" : "مسودة", i.Subtotal, i.Vat, i.Total,
+            paid.GetValueOrDefault(i.Id), i.CreatedAt, i.IssuedAt));
+    }
+
+    internal static object Summary(ProgressCertificate r, Contract? c, IReadOnlyDictionary<Guid, string> names, CertInvoice? invoice = null)
     {
         var t = ProjectRules.Sum(r.Lines);
         return new
         {
+            invoice,
             r.Id, r.No, r.ContractId, contractNo = c?.No, contractTitle = c?.Title, customer = c?.CustomerName, r.PeriodFrom, r.PeriodTo, status = r.Status, statusLabel = ProjectRules.Label(r.Status),
             r.ReviewerName, r.ReviewerOrg, r.Notes, r.CreatedAt, createdBy = names.GetValueOrDefault(r.CreatedBy), r.SubmittedAt,
             lines = r.Lines.Count, approvedLines = r.Lines.Count(l => l.Status == CertLineStatus.Approved), returnedLines = r.Lines.Count(l => l.Status == CertLineStatus.Returned),
@@ -555,13 +540,14 @@ public class CertificatesController(FuelUpDb db, ActorAccessor actor, AuditWrite
         var sites = await db.Customers.ToDictionaryAsync(s => s.Id, s => s.Name + " — " + s.Site);
         var linked = r.Lines.Where(l => l.LinkedChangeOrderId != null).Select(l => l.LinkedChangeOrderId!.Value).ToList();
         var linkedNos = await db.ChangeOrders.Where(x => linked.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.No);
+        var invoice = (await InvoicesOfAsync(db, [id])).GetValueOrDefault(id);
         object LineView(CertificateLine l) => new
         {
             l.Id, l.LineNo, l.ContractItemId, kind = l.Kind, l.TripId, l.ChangeOrderId, l.Ref, l.Description, l.WorkDate, l.Qty, l.UnitPrice, l.Amount,
             status = l.Status, statusLabel = ProjectRules.Label(l.Status), l.ApprovedQty, l.ApprovedAmount, l.ReturnReason, l.Correction,
             l.LinkedChangeOrderId, linkedChangeOrderNo = l.LinkedChangeOrderId is { } k ? linkedNos.GetValueOrDefault(k) : null, l.Round, l.DecidedAt,
-            decidedBy = l.DecidedBy is { } d ? names.GetValueOrDefault(d) : null,
-            trail = events.Where(e => e.LineId == l.Id).Select(e => new { e.At, e.Action, e.Note, e.Qty, e.Amount, by = e.ByName, e.OnBehalfOf }),
+            decidedBy = l.DecidedBy is { } d ? names.GetValueOrDefault(d) : null, l.DecidedRole, l.PrevProgress, l.CumProgress,
+            trail = events.Where(e => e.LineId == l.Id).Select(e => new { e.At, e.Action, e.Note, e.Qty, e.Amount, by = e.ByName, e.OnBehalfOf, e.ByRole }),
         };
         var groups = items.Select(i => new
         {
@@ -571,12 +557,14 @@ public class CertificatesController(FuelUpDb db, ActorAccessor actor, AuditWrite
         }).Where(g => g.lines.Count > 0).ToList();
         return new
         {
-            certificate = Summary(r, c, names),
+            certificate = Summary(r, c, names, invoice),
             contract = new { c.Id, c.No, c.Title, c.CustomerName },
             submittedBy = r.SubmittedBy is { } sb ? names.GetValueOrDefault(sb) : null,
             groups,
-            trail = events.Select(e => new { e.At, e.Action, e.Note, e.LineId, line = r.Lines.FirstOrDefault(l => l.Id == e.LineId)?.Ref, e.Qty, e.Amount, by = e.ByName, e.OnBehalfOf }),
-            canEdit = r.Status != CertificateStatus.Approved,
+            trail = events.Select(e => new { e.At, e.Action, e.Note, e.LineId, line = r.Lines.FirstOrDefault(l => l.Id == e.LineId)?.Ref, e.Qty, e.Amount, by = e.ByName, e.OnBehalfOf, e.ByRole }),
+            canEdit = r.Status != CertificateStatus.Approved && invoice is null,
+            // can a customer invoice be drafted now: every line decided (approved or returned), at least one approved, not invoiced yet
+            invoiceable = invoice is null && r.Lines.Any(l => l.Status == CertLineStatus.Approved) && !r.Lines.Any(l => l.Status is CertLineStatus.Draft or CertLineStatus.Submitted),
         };
     }
 
@@ -597,7 +585,9 @@ public class CertificatesController(FuelUpDb db, ActorAccessor actor, AuditWrite
         };
         db.Certificates.Add(r);
         var added = await CollectAsync(r, c, i.ItemIds, null, null);
-        if (added.Count == 0) throw new DomainException($"لا توجد أعمال منفذة غير مدرجة في مستخلص للعقد {c.No} في الفترة {i.PeriodFrom:yyyy-MM-dd} — {i.PeriodTo:yyyy-MM-dd}.");
+        // a contract with lump-sum / measured items may open a certificate with no trips: its progress claims are added next
+        if (added.Count == 0 && !await db.ContractItems.AnyAsync(x => x.ContractId == c.Id && x.IsActive && (x.Unit == ItemUnit.Lump || x.Unit == ItemUnit.Measured)))
+            throw new DomainException($"لا توجد أعمال منفذة غير مدرجة في مستخلص للعقد {c.No} في الفترة {i.PeriodFrom:yyyy-MM-dd} — {i.PeriodTo:yyyy-MM-dd}.");
         var me = await MeAsync(a);
         Event(r, null, "إنشاء المستخلص", $"{added.Count} بندًا · {ProjectRules.Sum(r.Lines).Claimed.ToString("#,0.00", CultureInfo.InvariantCulture)}", a, me);
         audit.Write(a, "certificate", r.Id, "إنشاء المستخلص", $"{r.No} · العقد {c.No} · {i.PeriodFrom:yyyy-MM-dd} — {i.PeriodTo:yyyy-MM-dd} · {added.Count} بندًا");
@@ -649,6 +639,7 @@ public class CertificatesController(FuelUpDb db, ActorAccessor actor, AuditWrite
         await using var tx = await LockAsync(id);
         var r = await db.Certificates.Include(c => c.Lines).FirstOrDefaultAsync(c => c.Id == id) ?? throw new NotFoundException("المستخلص");
         if (r.Status == CertificateStatus.Approved) throw new DomainException($"المستخلص {r.No} معتمد بالكامل؛ أضف الأعمال الجديدة في مستخلص جديد.");
+        await EnsureNotInvoicedAsync(r);
         var c = await db.Contracts.FirstAsync(x => x.Id == r.ContractId);
         var added = await CollectAsync(r, c, null, i.TripIds, i.ChangeOrderIds);
         if (added.Count == 0) throw new DomainException("لا توجد أعمال جديدة لإضافتها.");
@@ -668,9 +659,13 @@ public class CertificatesController(FuelUpDb db, ActorAccessor actor, AuditWrite
         var a = await actor.GetAsync(); a.Require(Section.Sales, PermissionLevel.Edit);
         var r = await db.Certificates.Include(c => c.Lines).FirstOrDefaultAsync(c => c.Id == id) ?? throw new NotFoundException("المستخلص");
         var l = r.Lines.FirstOrDefault(x => x.Id == lineId) ?? throw new NotFoundException("البند");
-        if (l.Status != CertLineStatus.Draft) throw new DomainException($"البند {l.Ref} {ProjectRules.Label(l.Status)}؛ لا يُحذف بعد إرساله.");
+        var invoiced = await db.Invoices.AnyAsync(x => x.CertificateId == r.Id);
+        var release = l.Status == CertLineStatus.Returned && invoiced;
+        if (l.Status != CertLineStatus.Draft && !release)
+            throw new DomainException($"البند {l.Ref} {ProjectRules.Label(l.Status)}؛ لا يُحذف بعد إرساله" + (l.Status == CertLineStatus.Returned ? " (يُسحب البند المُعاد بعد فوترة المستخلص فقط)." : "."));
+        if (invoiced && !release) throw new DomainException($"المستخلص {r.No} مفوتر؛ لا تتغير بنوده.");
         r.Lines.Remove(l); db.CertificateLines.Remove(l);
-        Event(r, null, "حذف بند لم يُرسل", $"{l.Ref} · {l.Amount.ToString("#,0.00", CultureInfo.InvariantCulture)}", a, await MeAsync(a));
+        Event(r, null, release ? "سحب بند مُعاد لمستخلص لاحق" : "حذف بند لم يُرسل", $"{l.Ref} · {l.Amount.ToString("#,0.00", CultureInfo.InvariantCulture)}" + (release ? $" · {l.ReturnReason}" : ""), a, await MeAsync(a));
         audit.Write(a, "certificate", r.Id, "حذف بند من المستخلص", $"{r.No}: {l.Ref}");
         r.Status = ProjectRules.State(r.Lines, r.SubmittedAt != null);
         await SaveAsync();
@@ -690,6 +685,7 @@ public class CertificatesController(FuelUpDb db, ActorAccessor actor, AuditWrite
         if (T(i.ReviewerName) is { } rn) r.ReviewerName = rn;
         if (T(i.ReviewerOrg) is { } ro) r.ReviewerOrg = ro;
         if (r.ReviewerName is null) throw new DomainException("حدّد المراجع (المالك أو الاستشاري) الذي يُرسل إليه المستخلص.");
+        await EnsureNotInvoicedAsync(r);
         var me = await MeAsync(a);
         var sent = new List<CertificateLine>();
         foreach (var fix in i.Corrections ?? [])
@@ -700,6 +696,13 @@ public class CertificatesController(FuelUpDb db, ActorAccessor actor, AuditWrite
                 var co = await db.ChangeOrders.FirstOrDefaultAsync(x => x.Id == coId) ?? throw new NotFoundException("أمر التغيير");
                 if (co.Status != ChangeOrderStatus.Approved) throw new DomainException($"أمر التغيير {co.No} {ProjectRules.Label(co.Status)}؛ اعتمده قبل ربطه بالبند.");
                 if (co.ContractId != r.ContractId) throw new DomainException($"أمر التغيير {co.No} ليس من عقد المستخلص.");
+            }
+            if (fix.Cumulative is { } cum)
+            {
+                if (l.Kind != CertLineKind.Progress) throw new DomainException($"البند {l.Ref} ليس مطالبة بنسبة إنجاز.");
+                if (l.Status != CertLineStatus.Returned) throw new DomainException($"البند {l.Ref} ليس مُعادًا للاستكمال.");
+                var it = await db.ContractItems.FirstAsync(x => x.Id == l.ContractItemId);
+                SetProgress(l, it, await ApprovedProgressAsync(it.Id), cum);
             }
             ProjectRules.Resubmit(l, fix.Correction, fix.ChangeOrderId);
             Event(r, l, "إعادة الإرسال بعد الاستكمال", l.Correction ?? "", a, me, l.Qty, l.Amount);
@@ -723,35 +726,80 @@ public class CertificatesController(FuelUpDb db, ActorAccessor actor, AuditWrite
         return Ok(await DetailAsync(db, r.Id));
     }
 
-    /// <summary>The owner's / consultant's decisions (Approve: Edit), line by line: approve (all or a smaller quantity, with a reason) or return with a reason.</summary>
+    /// <summary>The owner's / consultant's decisions (Approve: Edit), line by line: approve (all or a smaller quantity, with a reason) or return with a reason.
+    /// Staff decide on behalf of the reviewing party (named); a consultant account decides through its portal as itself (ProjectReview).</summary>
     [HttpPost("{id:guid}/decide")]
     public async Task<IActionResult> Decide(Guid id, CertificateDecide i)
     {
         var a = await actor.GetAsync(); a.Require(Section.Approve, PermissionLevel.Edit);
+        await new ProjectReview(db, audit).DecideAsync(a, id, i, consultant: false);
+        return Ok(await DetailAsync(db, id));
+    }
+
+    /// <summary>
+    /// «مطالبة بنسبة الإنجاز»: a draft line claiming the cumulative progress of a lump-sum item (percent) or a measured item (quantity) at the end of the
+    /// period. Amount = (cumulative − approved before) × value / 100 (lump) or × unit price (measured); capped at 100% / the contracted quantity.
+    /// One open claim per item: a new one waits until the previous is approved.
+    /// </summary>
+    [HttpPost("{id:guid}/progress")]
+    public async Task<IActionResult> Progress(Guid id, ProgressClaim i)
+    {
+        var a = await actor.GetAsync(); a.Require(Section.Sales, PermissionLevel.Edit);
         await using var tx = await LockAsync(id);
         var r = await db.Certificates.Include(c => c.Lines).FirstOrDefaultAsync(c => c.Id == id) ?? throw new NotFoundException("المستخلص");
-        if (i.Lines.Select(x => x.LineId).Distinct().Count() != i.Lines.Count) throw new DomainException("بند مكرر في القرارات.");
-        var me = await MeAsync(a);
-        var onBehalf = T(i.OnBehalfOf) ?? Reviewer(r);
-        var now = DateTimeOffset.UtcNow;
-        foreach (var d in i.Lines)
+        if (r.Status == CertificateStatus.Approved) throw new DomainException($"المستخلص {r.No} معتمد بالكامل؛ أضف المطالبة في مستخلص جديد.");
+        await EnsureNotInvoicedAsync(r);
+        var it = await db.ContractItems.FirstOrDefaultAsync(x => x.Id == i.ContractItemId && x.ContractId == r.ContractId) ?? throw new NotFoundException("البند");
+        if (!it.IsActive) throw new DomainException($"البند {it.Code} موقوف.");
+        var open = await db.CertificateLines.Where(l => l.ContractItemId == it.Id && l.Kind == CertLineKind.Progress && l.Status != CertLineStatus.Approved)
+            .Join(db.Certificates, l => l.CertificateId, c => c.Id, (l, c) => new { c.No, l.Status }).FirstOrDefaultAsync();
+        if (open is not null) throw new DomainException($"للبند {it.Code} مطالبة إنجاز مفتوحة في المستخلص {open.No} ({ProjectRules.Label(open.Status)})؛ تُعتمد أولًا قبل مطالبة جديدة.");
+        var l = new CertificateLine
         {
-            var l = r.Lines.FirstOrDefault(x => x.Id == d.LineId) ?? throw new NotFoundException("البند");
-            ProjectRules.Decide(l, d.Approve, d.ApprovedQty, d.Reason);
-            (l.DecidedAt, l.DecidedBy) = (now, a.UserId);
-            Event(r, l, d.Approve ? (l.ApprovedQty < l.Qty ? "اعتماد جزئي" : "اعتماد") : "إعادة للاستكمال", d.Approve ? l.ReturnReason : l.ReturnReason, a, me,
-                d.Approve ? l.ApprovedQty : l.Qty, d.Approve ? l.ApprovedAmount : l.Amount, onBehalf);
-        }
-        r.Status = ProjectRules.State(r.Lines, true);
-        var ok = i.Lines.Count(x => x.Approve); var back = i.Lines.Count - ok;
-        if (i.Lines.Count > 1) Event(r, null, "قرار المراجع", $"اعتماد {ok} · إعادة {back} · الحالة: {ProjectRules.Label(r.Status)}", a, me, null, null, onBehalf);
-        audit.Write(a, "certificate", r.Id, "قرار المراجع على المستخلص", $"{r.No} · اعتماد {ok} · إعادة {back} · عن {onBehalf} · الحالة {ProjectRules.Label(r.Status)}");
+            CertificateId = r.Id, LineNo = r.Lines.Count == 0 ? 1 : r.Lines.Max(x => x.LineNo) + 1, ContractItemId = it.Id, Kind = CertLineKind.Progress,
+            Ref = $"{it.Code}-{(it.Unit == ItemUnit.Lump ? "%" : "Q")}", WorkDate = r.PeriodTo,
+        };
+        SetProgress(l, it, await ApprovedProgressAsync(it.Id), i.Cumulative);
+        if (!string.IsNullOrWhiteSpace(i.Note)) l.Description += " — " + i.Note.Trim();
+        r.Lines.Add(l); db.CertificateLines.Add(l);
+        var me = await MeAsync(a);
+        Event(r, l, "مطالبة بنسبة الإنجاز", l.Description, a, me, l.Qty, l.Amount);
+        audit.Write(a, "certificate", r.Id, "مطالبة بنسبة الإنجاز", $"{r.No}: {l.Description} · {l.Amount.ToString("#,0.00", CultureInfo.InvariantCulture)}");
+        r.Status = ProjectRules.State(r.Lines, r.SubmittedAt != null);
         await SaveAsync();
         if (tx != null) await tx.CommitAsync();
         return Ok(await DetailAsync(db, r.Id));
     }
 
-    private static string Reviewer(ProgressCertificate r) => r.ReviewerName is null ? "المراجع" : r.ReviewerName + (r.ReviewerOrg is null ? "" : $" ({r.ReviewerOrg})");
+    /// <summary>Cumulative progress of an item approved so far (percent points or quantity).</summary>
+    private Task<decimal> ApprovedProgressAsync(Guid itemId) =>
+        db.CertificateLines.Where(l => l.ContractItemId == itemId && l.Kind == CertLineKind.Progress && l.Status == CertLineStatus.Approved).SumAsync(l => l.ApprovedQty ?? 0);
+
+    private static void SetProgress(CertificateLine l, ContractItem it, decimal previous, decimal cumulative)
+    {
+        var (qty, price) = ProjectRules.Progress(it, previous, cumulative);
+        var lump = it.Unit == ItemUnit.Lump;
+        string N(decimal v) => ProjectAccess.Num(v) + (lump ? "%" : " " + ProjectRules.UnitLabel(it));
+        (l.PrevProgress, l.CumProgress, l.Qty, l.UnitPrice, l.Amount) = (previous, cumulative, qty, price, ProjectRules.Amount(qty, price));
+        l.Description = $"{it.Description} · {(lump ? "نسبة الإنجاز" : "الكمية المنفذة")} التراكمية {N(cumulative)} (السابق {N(previous)}، الحالي {N(qty)})";
+    }
+
+    private async Task EnsureNotInvoicedAsync(ProgressCertificate r)
+    {
+        if (await db.Invoices.Where(x => x.CertificateId == r.Id).Select(x => x.No).FirstOrDefaultAsync() is { } no)
+            throw new DomainException($"المستخلص {r.No} مفوتر في الفاتورة {no}؛ لا تتغير بنوده. أضف الأعمال الجديدة في مستخلص جديد.");
+    }
+
+    /// <summary>«تصدير المستخلص»: one sheet in the customer's format (CertificateExport).</summary>
+    [HttpGet("{id:guid}/export")]
+    public async Task<IActionResult> Export(Guid id)
+    {
+        var a = await actor.GetAsync(); ProjectAccess.Read(a); a.Require(Section.Export, PermissionLevel.Edit);
+        var (bytes, name) = await CertificateExport.BuildAsync(db, id);
+        return File(bytes, CertificateExport.Mime, name);
+    }
+
+    internal static string Reviewer(ProgressCertificate r) => r.ReviewerName is null ? "المراجع" : r.ReviewerName + (r.ReviewerOrg is null ? "" : $" ({r.ReviewerOrg})");
 
     private void Event(ProgressCertificate r, CertificateLine? l, string action, string? note, Actor a, string me, decimal? qty = null, decimal? amount = null, string? onBehalf = null) =>
         db.CertificateEvents.Add(new CertificateEvent { CertificateId = r.Id, LineId = l?.Id, Action = action, Note = note, Qty = qty, Amount = amount, ByUserId = a.UserId, ByName = me, OnBehalfOf = onBehalf });

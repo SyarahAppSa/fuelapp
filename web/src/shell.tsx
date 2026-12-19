@@ -13,9 +13,9 @@ export const NAV_GROUPS = ['يومي', 'التقارير', 'التشغيل', 'ا
  *  current page's group opens by itself) — the menu stays a short list of sections, like the CRM. */
 const GROUP_ICON: Partial<Record<string, LucideIcon>> = { 'المبيعات والعقود': Handshake, 'المشاريع': HardHat, 'المالية': Landmark, 'التشغيل': Truck, 'التوثيق والمطابقة': FileCheck, 'الأسطول والعهد': Package, 'الإدارة': Settings }
 /** links whose sub-pages keep them active (/orders/123 keeps «طلبات العملاء» lit) */
-const PREFIX = ['/projects/certificates', '/projects/change-orders', '/projects/contracts', '/custody', '/orders', '/documents', '/fill-reports', '/loading-docs', '/sites', '/quotes']
+const PREFIX = ['/projects/certificates', '/projects/change-orders', '/projects/contracts', '/projects/cost-centers', '/custody', '/orders', '/documents', '/fill-reports', '/loading-docs', '/sites', '/quotes']
 
-const ROLE_LABEL: Record<string, string> = { Admin: 'مدير النظام', OpsSupervisor: 'مشرف تشغيل', Driver: 'سائق', Storekeeper: 'أمين مستودع', Viewer: 'اطلاع', Carrier: 'ناقل (بوابة)', Contractor: 'مقاول (بوابة)' }
+const ROLE_LABEL: Record<string, string> = { Admin: 'مدير النظام', OpsSupervisor: 'مشرف تشغيل', Driver: 'سائق', Storekeeper: 'أمين مستودع', Viewer: 'اطلاع', Carrier: 'ناقل (بوابة)', Contractor: 'مقاول (بوابة)', Consultant: 'استشاري (بوابة)' }
 export const roleLabel = (r?: string) => (r ? ROLE_LABEL[r] ?? r : '')
 
 

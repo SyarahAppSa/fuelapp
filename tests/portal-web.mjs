@@ -165,7 +165,7 @@ ok(new URL(p.url()).pathname === '/portal/orders', 'a contractor page is not off
 await p.goto(B + '/dashboard'); await p.waitForSelector('.pt-nav');
 ok(new URL(p.url()).pathname === '/portal/orders' && await p.locator('aside.side').count() === 0, 'an office address opens the portal, not the office');
 
-// ════ 4. the order is executed (API): dispatch on the carrier truck, drive, approve, tank issues, bill, invoice, certificate ═══
+// ════ 4. the order is executed (API): dispatch on the carrier truck, drive, approve, tank issues, bill, certificate, its invoice ═══
 const tank = (await P(admin, `/api/sites/${C1.id}/tanks`, { name: `خزان البوابة ${tag}`, product: 'ديزل', capacity: 50000, safetyLevel: 8000, dailyUsage: 1500, isActive: true })).j;
 await PUT(admin, `/api/orders/${O1.id}/tank`, { tankId: tank.id });
 await attachRequiredDocs(sup, O1.id);
@@ -189,15 +189,16 @@ const bill = (await P(admin, '/api/carrier-bills', { carrierId: cr.id, supplierI
 await P(admin, `/api/carrier-bills/${bill.id}/approve`, { note: 'مطابق' });
 const pb = await P(admin, `/api/carrier-bills/${bill.id}/pay`, { amount: 300, method: 'تحويل', ref: `TRX-${tag}` });
 ok(bill?.no && pb.s === 200, `carrier bill ${bill?.no} 560 + VAT = 644, approved, 300 paid`, pb.j);
-const inv = (await P(admin, `/api/orders/${O1.id}/invoice`)).j, iss = (await P(admin, `/api/invoices/${inv.id}/issue`)).j;
-await P(admin, `/api/invoices/${inv.id}/collect`, { amount: 500, method: 'تحويل' });
-ok(iss?.no, `customer invoice ${iss?.no} issued (${iss?.total}), 500 collected`);
 let cert = await P(admin, '/api/certificates', { contractId: ct.id, periodFrom: monthStart, periodTo: today, reviewerName: 'م. سارة', reviewerOrg: 'مكتب الاستشاري' });
 const certId = cert.j?.certificate?.id;
 const sub = await P(admin, `/api/certificates/${certId}/submit`, { note: 'نرجو الاعتماد' });
 const lines = sub.j?.groups?.flatMap(g => g.lines) ?? [];
 const dec = await P(admin, `/api/certificates/${certId}/decide`, { lines: lines.map(l => ({ lineId: l.id, approve: true })) });
 ok(cert.s === 200 && sub.s === 200 && dec.s === 200 && dec.j.certificate.totals.approved === 1500, `certificate ${cert.j?.certificate?.no}: 1 trip × 1,500 sent and approved`, dec.j ?? cert.j);
+// the trip is billed through its certificate (v1.9: a certified trip never goes on the order invoice, and the other way round)
+const inv = (await P(admin, `/api/certificates/${certId}/invoice`)).j, iss = (await P(admin, `/api/invoices/${inv.id}/issue`)).j;
+await P(admin, `/api/invoices/${inv.id}/collect`, { amount: 500, method: 'تحويل' });
+ok(iss?.no && inv.certificateId === certId, `customer invoice ${iss?.no} drafted from the certificate and issued (${iss?.total}), 500 collected`);
 
 // ════ 5. carrier: the trip and the bill ════════════════════════════════════════════════════════════════════════════════
 await navTo(p, 'رحلاتي');

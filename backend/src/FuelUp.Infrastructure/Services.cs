@@ -7,7 +7,7 @@ namespace FuelUp.Infrastructure;
 
 /// <summary>Who is acting. Built from the JWT in the API, and by hand in tests.</summary>
 public record Actor(Guid UserId, Guid? DriverId, IReadOnlyDictionary<Section, PermissionLevel> Levels, Guid CompanyId = default, Role Role = Role.Custom, Guid SessionId = default,
-    Guid? CarrierId = null, IReadOnlyList<Guid>? SiteIds = null)
+    Guid? CarrierId = null, IReadOnlyList<Guid>? SiteIds = null, IReadOnlyList<Guid>? ContractIds = null)
 {
     public bool Can(Section s, PermissionLevel min = PermissionLevel.View) => Levels.TryGetValue(s, out var l) && l >= min;
     public void Require(Section s, PermissionLevel min)

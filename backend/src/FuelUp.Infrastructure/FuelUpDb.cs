@@ -84,6 +84,7 @@ public class FuelUpDb(DbContextOptions<FuelUpDb> options, TenantContext? tenant 
     public DbSet<ProgressCertificate> Certificates => Set<ProgressCertificate>();
     public DbSet<CertificateLine> CertificateLines => Set<CertificateLine>();
     public DbSet<CertificateEvent> CertificateEvents => Set<CertificateEvent>();
+    public DbSet<DowntimeEntry> Downtime => Set<DowntimeEntry>();
 
     public bool IsPostgres => Database.ProviderName == "Npgsql.EntityFrameworkCore.PostgreSQL";
 
@@ -95,6 +96,7 @@ public class FuelUpDb(DbContextOptions<FuelUpDb> options, TenantContext? tenant 
             e.HasMany(x => x.Permissions).WithOne().HasForeignKey(p => p.UserId);
             e.Property(x => x.Role).HasConversion<string>();
             Json(e.Property(x => x.SiteIds));
+            Json(e.Property(x => x.ContractIds));
             Json(e.Property(x => x.RecoveryCodeHashes));
         });
         b.Entity<UserSession>(e => { e.ToTable("user_sessions"); e.HasIndex(x => x.UserId); });
@@ -240,6 +242,7 @@ public class FuelUpDb(DbContextOptions<FuelUpDb> options, TenantContext? tenant 
             e.ToTable("invoices");
             e.HasIndex(x => new { x.CompanyId, x.No }).IsUnique();
             e.HasIndex(x => x.OrderId);
+            e.HasIndex(x => x.CertificateId).IsUnique().HasFilter("certificate_id IS NOT NULL").HasDatabaseName("ux_invoices_certificate");   // a certificate is invoiced once
             e.Property(x => x.Status).HasConversion<string>();
             e.HasMany(x => x.Lines).WithOne().HasForeignKey(l => l.InvoiceId);
         });
@@ -250,6 +253,7 @@ public class FuelUpDb(DbContextOptions<FuelUpDb> options, TenantContext? tenant 
             // a trip and a charge are invoiced once
             e.HasIndex(x => x.TripId).IsUnique().HasFilter("kind = 'Trip'").HasDatabaseName("ux_invoice_lines_trip");
             e.HasIndex(x => x.ChargeId).IsUnique().HasFilter("charge_id IS NOT NULL").HasDatabaseName("ux_invoice_lines_charge");
+            e.HasIndex(x => x.CertificateLineId).IsUnique().HasFilter("certificate_line_id IS NOT NULL").HasDatabaseName("ux_invoice_lines_certificate_line");
         });
         b.Entity<InvoiceCounter>(e => { e.ToTable("invoice_counters"); e.HasKey(x => new { x.CompanyId, x.Period }); e.Property(x => x.Period).HasMaxLength(4); });
 
@@ -307,6 +311,11 @@ public class FuelUpDb(DbContextOptions<FuelUpDb> options, TenantContext? tenant 
             e.HasIndex(x => x.ChangeOrderId).IsUnique().HasFilter("change_order_id IS NOT NULL").HasDatabaseName("ux_certificate_lines_change_order");
         });
         b.Entity<CertificateEvent>(e => { e.ToTable("certificate_events"); e.HasIndex(x => new { x.CertificateId, x.At }); });
+        b.Entity<DowntimeEntry>(e =>
+        {
+            e.ToTable("downtime_entries"); e.HasIndex(x => new { x.CompanyId, x.No }).IsUnique(); e.HasIndex(x => new { x.ContractId, x.Start }); e.HasIndex(x => x.TripId);
+            e.Property(x => x.Subject).HasConversion<string>(); e.Property(x => x.Reason).HasConversion<string>();
+        });
         b.Entity<CustomerOrder>().HasIndex(x => x.ContractId);
 
         foreach (var p in b.Model.GetEntityTypes().SelectMany(t => t.GetProperties()).Where(p => p.ClrType == typeof(decimal) || p.ClrType == typeof(decimal?)))
@@ -324,6 +333,8 @@ public class FuelUpDb(DbContextOptions<FuelUpDb> options, TenantContext? tenant 
         b.Entity<CertificateLine>().Property(x => x.UnitPrice).HasColumnType("numeric(14,4)");
         b.Entity<CertificateLine>().Property(x => x.Qty).HasColumnType("numeric(14,3)");
         b.Entity<CertificateLine>().Property(x => x.ApprovedQty).HasColumnType("numeric(14,3)");
+        b.Entity<CertificateLine>().Property(x => x.PrevProgress).HasColumnType("numeric(14,3)");
+        b.Entity<CertificateLine>().Property(x => x.CumProgress).HasColumnType("numeric(14,3)");
         b.Entity<CertificateEvent>().Property(x => x.Qty).HasColumnType("numeric(14,3)");
 
         // PostgreSQL «timestamptz» accepts only UTC offsets from Npgsql: a time sent by the dashboard as Saudi local time (+03:00, e.g. an ETA or a delivery
