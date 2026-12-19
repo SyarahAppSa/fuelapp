@@ -1,0 +1,182 @@
+// Carrier portal: «طلباتي» (accept / decline with a reason), «رحلاتي» (period, totals, Excel), «فواتيري ومدفوعاتي» (per bill total / paid / remaining
+// and its payments). The server shows the carrier its own price only, never the selling price, other carriers or our own trucks' trips.
+import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { CircleCheck, CircleX, ClipboardList, Truck, Wallet } from 'lucide-react'
+import { api, post } from '../api'
+import {
+  Badge, Button, Card, CellText, DataTable, EmptyState, Field, KeyValue, ListCard, Modal, PageHeader, Progress, StatStrip, StatTile, StatusTabs, Toolbar, useToast,
+  shortDate, type Column, type Tone,
+} from '../ds'
+import { ExcelButton, dmy, liters, money, usePeriod, ksaToday } from './common'
+
+// ── «طلباتي» ─────────────────────────────────────────────────────────────────────────────────────────────────
+interface CarrierOrder {
+  id: string; no: string; site: string; address: string; product: string; qty: number; requestedFrom?: string; requestedTo?: string
+  status: string; statusLabel: string; basis: string; basisLabel: string; rate?: number; expected?: number; trips: number
+  accepted: boolean | null; carrierRespondedAt?: string; carrierResponseNote?: string
+}
+type Answer = 'pending' | 'accepted' | 'declined'
+const answerOf = (o: CarrierOrder): Answer => o.accepted == null ? 'pending' : o.accepted ? 'accepted' : 'declined'
+const ANSWER: Record<Answer, { label: string; tone: Tone }> = { pending: { label: 'انتظار', tone: 'warn' }, accepted: { label: 'مقبول', tone: 'ok' }, declined: { label: 'معتذر', tone: 'muted' } }
+const closed = (o: CarrierOrder) => ['Closed', 'Cancelled', 'Delivered'].includes(o.status)
+
+export function CarrierOrders() {
+  const toast = useToast()
+  const q = useQuery({ queryKey: ['portal', 'carrier-orders'], queryFn: () => api<CarrierOrder[]>('/api/portal/carrier/orders') })
+  const [tab, setTab] = useState<'' | Answer>('')
+  const [busy, setBusy] = useState<string | null>(null)
+  const [declining, setDeclining] = useState<CarrierOrder | null>(null)
+  const [reason, setReason] = useState('')
+  const [err, setErr] = useState('')
+  const all = q.data ?? []
+  const rows = all.filter(o => !tab || answerOf(o) === tab)
+  const count = (a: Answer) => all.filter(o => answerOf(o) === a).length
+
+  async function respond(o: CarrierOrder, accept: boolean, note?: string) {
+    setBusy(o.id); setErr('')
+    try {
+      await post(`/api/portal/carrier/orders/${o.id}/respond`, { accept, note: note || null })
+      toast({ tone: 'ok', text: accept ? `قبلت الطلب ${o.no}` : `أُرسل اعتذارك عن الطلب ${o.no}` })
+      setDeclining(null); setReason('')
+      await q.refetch()
+    } catch (e) { const m = (e as Error).message; setErr(m); toast({ tone: 'crit', text: m }) } finally { setBusy(null) }
+  }
+
+  const cols: Column<CarrierOrder>[] = [
+    { key: 'no', header: 'الطلب', sm: 'lead', render: o => <CellText main={<span className="num">{o.no}</span>} sub={o.statusLabel} strong /> },
+    { key: 'site', header: 'الموقع', wrap: true, render: o => <CellText main={o.site} sub={o.address} /> },
+    { key: 'qty', header: 'الكمية', num: true, render: o => <CellText main={<>{liters(o.qty)} <small className="sub">لتر</small></>} sub={o.product} /> },
+    { key: 'when', header: 'الموعد المطلوب', sm: 'hide', render: o => <span className="num">{o.requestedFrom ? `${shortDate(o.requestedFrom)}${o.requestedTo ? ` ← ${shortDate(o.requestedTo)}` : ''}` : '—'}</span> },
+    { key: 'price', header: 'سعري', num: true, render: o => <CellText main={o.expected != null ? <>{money(o.expected)} <small className="sub">ر.س</small></> : '—'} sub={o.rate != null ? `${o.basisLabel} × ${o.rate}` : undefined} /> },
+    { key: 'trips', header: 'الرحلات', num: true, sm: 'hide', render: o => o.trips },
+    { key: 'ans', header: 'ردّي', render: o => { const a = ANSWER[answerOf(o)]; return <CellText main={<Badge tone={a.tone} dot data-answer={answerOf(o)}>{a.label}</Badge>} sub={o.carrierResponseNote ?? undefined} /> } },
+    { key: 'act', header: <span className="sr">الإجراء</span>, smLabel: 'الإجراء', sm: 'full', render: o => closed(o) ? null : (
+      <div className="pt-acts">
+        {o.accepted !== true && <Button size="sm" variant="primary" icon={CircleCheck} data-act="accept" loading={busy === o.id} onClick={() => respond(o, true)}>قبول</Button>}
+        {o.accepted !== false && o.trips === 0 && <Button size="sm" icon={CircleX} data-act="decline" disabled={busy === o.id} onClick={() => { setDeclining(o); setReason(''); setErr('') }}>اعتذار</Button>}
+      </div>) },
+  ]
+  return (
+    <>
+      <PageHeader title="طلباتي" icon={ClipboardList} subtitle="الطلبات المسندة إليك بسعرك المتفق عليه. اقبل الطلب أو اعتذر عنه مع ذكر السبب قبل إرسال شاحناتك." />
+      <ListCard data-list="carrier-orders"
+        tabs={<StatusTabs label="ردّي" value={tab} onChange={k => setTab(k as '' | Answer)} items={[
+          { key: '', label: 'الكل', count: all.length },
+          { key: 'pending', label: 'انتظار', count: count('pending'), tone: count('pending') ? 'warn' : undefined },
+          { key: 'accepted', label: 'مقبول', count: count('accepted') },
+          { key: 'declined', label: 'معتذر', count: count('declined') },
+        ]} />}>
+        <DataTable columns={cols} rows={q.data ? rows : undefined} rowKey={o => o.id} loading={q.isLoading} error={q.error}
+          rowAttrs={o => ({ 'data-no': o.no, 'data-answer': answerOf(o) })} rowClass={o => answerOf(o) === 'pending' && !closed(o) ? 'warnrow' : undefined}
+          empty={<EmptyState icon={ClipboardList} title="لا توجد طلبات" text="تظهر هنا الطلبات التي تسندها إليك الشركة." />} />
+      </ListCard>
+      <Modal open={!!declining} onClose={() => setDeclining(null)} title={`الاعتذار عن الطلب ${declining?.no ?? ''}`}
+        actions={<><Button variant="danger" data-act="confirm-decline" loading={!!declining && busy === declining.id} onClick={() => {
+          if (!reason.trim()) { setErr('اكتب سبب الاعتذار.'); return }
+          if (declining) respond(declining, false, reason.trim())
+        }}>إرسال الاعتذار</Button><Button onClick={() => setDeclining(null)}>إلغاء</Button></>}>
+        <Field label="سبب الاعتذار" required hint="يصل إلى فريق التشغيل مع ردّك.">
+          <textarea name="reason" rows={3} maxLength={500} value={reason} onChange={e => setReason(e.target.value)} autoFocus />
+        </Field>
+        {err && <div className="err" role="alert">{err}</div>}
+      </Modal>
+    </>
+  )
+}
+
+// ── «رحلاتي» ─────────────────────────────────────────────────────────────────────────────────────────────────
+interface TripRow { tripId: string; tripNo: string; date: string; status: string; plate: string; driver: string; site: string; orderNo?: string; product: string; loaded?: number; delivered?: number; amount?: number; billNo?: string; billStatus?: string }
+interface TripsResp { summary: { trips: number; loaded: number; delivered: number; amount: number; unbilled: number }; rows: TripRow[] }
+
+export function CarrierTrips() {
+  const p = usePeriod()
+  const q = useQuery({ queryKey: ['portal', 'carrier-trips', p.qs], queryFn: () => api<TripsResp>(`/api/portal/carrier/trips?${p.qs}`) })
+  const s = q.data?.summary
+  const cols: Column<TripRow>[] = [
+    { key: 'no', header: 'الرحلة', sm: 'lead', render: r => <CellText main={<span className="num">{r.tripNo}</span>} sub={r.date} subNum strong /> },
+    { key: 'st', header: 'الحالة', render: r => <Badge tone={r.status === 'معتمد' ? 'ok' : r.status === 'ملغى' ? 'muted' : 'info'} dot>{r.status}</Badge> },
+    { key: 'truck', header: 'الشاحنة والسائق', render: r => <CellText main={r.plate || '—'} sub={r.driver} /> },
+    { key: 'site', header: 'الموقع', wrap: true, render: r => <CellText main={r.site || '—'} sub={r.orderNo ? `الطلب ${r.orderNo}` : undefined} /> },
+    { key: 'ld', header: 'المحمّل ← المسلّم', num: true, render: r => <span className="num">{liters(r.loaded)} ← {liters(r.delivered)}</span> },
+    { key: 'amt', header: 'المستحق', num: true, render: r => <b className="num">{money(r.amount)}</b> },
+    { key: 'bill', header: 'فاتورتي', render: r => r.billNo ? <CellText main={<span className="num">{r.billNo}</span>} sub={r.billStatus} /> : <Badge tone="warn">لم تُفوتر</Badge> },
+  ]
+  return (
+    <>
+      <PageHeader title="رحلاتي" icon={Truck} subtitle="رحلات شاحناتك بالكميات ومبلغك المستحق وحالة الفوترة." actions={<ExcelButton path={`/api/portal/carrier/trips?${p.qs}&format=xlsx`} file={`carrier-trips-${p.from}-${p.to}.xlsx`} />} />
+      <StatStrip label="إجماليات الفترة" min={150}>
+        <StatTile label="الرحلات" value={s ? s.trips : '—'} scopeLabel={p.label} data-total="trips" />
+        <StatTile label="المحمّل" value={liters(s?.loaded)} unit="لتر" data-total="loaded" />
+        <StatTile label="المسلّم" value={liters(s?.delivered)} unit="لتر" data-total="delivered" />
+        <StatTile label="المستحق" value={money(s?.amount)} unit="ر.س" tone="info" data-total="amount" />
+        <StatTile label="لم يُفوتر بعد" value={money(s?.unbilled)} unit="ر.س" tone={s?.unbilled ? 'warn' : ''} data-total="unbilled" />
+      </StatStrip>
+      <ListCard data-list="carrier-trips" toolbar={<Toolbar end={<span className="ds-count num">{q.data?.rows.length ?? 0}</span>}>{p.filter}</Toolbar>}>
+        <DataTable columns={cols} rows={q.data?.rows} rowKey={r => r.tripId} loading={q.isLoading} error={q.error} rowAttrs={r => ({ 'data-trip': r.tripNo })}
+          empty={<EmptyState icon={Truck} title="لا رحلات في هذه الفترة" />} />
+      </ListCard>
+    </>
+  )
+}
+
+// ── «فواتيري ومدفوعاتي» ──────────────────────────────────────────────────────────────────────────────────────
+interface Bill {
+  id: string; no: string; supplierInvoiceNo?: string; date: string; dueDate?: string; status: string; statusLabel: string
+  subtotal: number; vat: number; total: number; paid: number; remaining: number
+  lines: { tripNo?: string; description?: string; amount: number }[]; payments: { date: string; amount: number; method?: string; ref?: string }[]
+}
+interface BillsResp { summary: { total: number; paid: number; remaining: number }; bills: Bill[] }
+
+export function CarrierBills() {
+  const q = useQuery({ queryKey: ['portal', 'carrier-bills'], queryFn: () => api<BillsResp>('/api/portal/carrier/bills') })
+  const s = q.data?.summary
+  const today = ksaToday()
+  return (
+    <>
+      <PageHeader title="فواتيري ومدفوعاتي" icon={Wallet} subtitle="فواتيرك كما سجّلتها الشركة: الإجمالي والمدفوع والمتبقي، وكل دفعة بتاريخها." />
+      <StatStrip label="إجمالي الفواتير" min={170}>
+        <StatTile label="إجمالي الفواتير" value={money(s?.total)} unit="ر.س" sub={q.data ? `${q.data.bills.length} فاتورة` : undefined} data-total="total" />
+        <StatTile label="المدفوع" value={money(s?.paid)} unit="ر.س" tone="ok" icon={CircleCheck} data-total="paid" />
+        <StatTile label="المتبقي" value={money(s?.remaining)} unit="ر.س" tone={s?.remaining ? 'warn' : ''} data-total="remaining" />
+      </StatStrip>
+      {q.error ? <div className="err" role="alert">{(q.error as Error).message}</div>
+        : q.data && q.data.bills.length === 0 ? <Card><EmptyState icon={Wallet} title="لا توجد فواتير بعد" text="تظهر الفاتورة هنا بعد تسجيلها لدى الشركة." /></Card>
+        : <div className="pt-bills">{q.data?.bills.map(b => {
+          const overdue = b.remaining > 0 && !!b.dueDate && b.dueDate < today
+          return (
+            <Card key={b.id} as="article" data-bill={b.no} title={<span className="num">{b.no}</span>} icon={Wallet}
+              actions={<><Badge tone={b.status === 'Approved' ? 'ok' : 'warn'} dot>{b.statusLabel}</Badge>{b.remaining <= 0 ? <Badge tone="ok">مدفوعة بالكامل</Badge> : overdue ? <Badge tone="crit">متأخرة السداد</Badge> : null}</>}
+              sub={<>فاتورتك {b.supplierInvoiceNo ? <span className="num">{b.supplierInvoiceNo}</span> : '—'} · بتاريخ <span className="num">{dmy(b.date)}</span>{b.dueDate && <> · تستحق <span className="num">{dmy(b.dueDate)}</span></>}</>}>
+              <div className="pt-bill-sum">
+                <KeyValue min={120} items={[
+                  { k: 'قبل الضريبة', v: <span className="num">{money(b.subtotal)}</span> },
+                  { k: 'الضريبة', v: <span className="num">{money(b.vat)}</span> },
+                  { k: 'الإجمالي', v: <b className="num" data-v="total">{money(b.total)}</b> },
+                  { k: 'المدفوع', v: <b className="num" data-v="paid">{money(b.paid)}</b> },
+                  { k: 'المتبقي', v: <b className="num" data-v="remaining">{money(b.remaining)}</b> },
+                ]} />
+                <Progress total={b.total} parts={[{ value: b.paid, color: 'var(--ok)', label: 'المدفوع' }, { value: b.remaining, color: 'var(--line-strong)', label: 'المتبقي' }]} label={`مدفوع ${money(b.paid)} من ${money(b.total)}`} />
+              </div>
+              <div className="pt-bill-cols">
+                <section aria-label="بنود الفاتورة">
+                  <h3 className="pt-h3">البنود</h3>
+                  <DataTable stack={false} columns={[
+                    { key: 't', header: 'الرحلة', render: (l: Bill['lines'][number]) => <CellText main={<span className="num">{l.tripNo ?? '—'}</span>} sub={l.description} /> },
+                    { key: 'a', header: 'المبلغ', num: true, render: (l: Bill['lines'][number]) => money(l.amount) },
+                  ]} rows={b.lines} rowKey={(_, i) => String(i)} empty="لا بنود." />
+                </section>
+                <section aria-label="الدفعات">
+                  <h3 className="pt-h3">الدفعات</h3>
+                  <DataTable stack={false} columns={[
+                    { key: 'd', header: 'التاريخ', render: (p: Bill['payments'][number]) => <span className="num">{dmy(p.date)}</span> },
+                    { key: 'm', header: 'الطريقة', render: (p: Bill['payments'][number]) => <CellText main={p.method ?? '—'} sub={p.ref} /> },
+                    { key: 'a', header: 'المبلغ', num: true, render: (p: Bill['payments'][number]) => <b>{money(p.amount)}</b> },
+                  ]} rows={b.payments} rowKey={(_, i) => String(i)} rowAttrs={() => ({ 'data-payment': '1' })} empty="لم تُسجَّل دفعات بعد." />
+                </section>
+              </div>
+            </Card>)
+        })}</div>}
+    </>
+  )
+}

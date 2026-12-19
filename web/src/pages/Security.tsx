@@ -15,7 +15,7 @@ interface SecEvent { at: string; action: string; severity: 'Low' | 'Medium' | 'H
 
 const sevTone = { Low: 'ok', Medium: 'warn', High: 'crit' } as const
 const sevLabel = { Low: 'منخفض', Medium: 'متوسط', High: 'مرتفع' } as const
-const ROLE: Record<string, string> = { Admin: 'مدير المنظومة', OpsSupervisor: 'مشرف تشغيل', Storekeeper: 'أمين مستودع', Driver: 'سائق', Viewer: 'اطلاع فقط', Custom: 'مخصص' }
+const ROLE: Record<string, string> = { Admin: 'مدير المنظومة', OpsSupervisor: 'مشرف تشغيل', Storekeeper: 'أمين مستودع', Driver: 'سائق', Viewer: 'اطلاع فقط', Custom: 'مخصص', Carrier: 'ناقل (بوابة)', Contractor: 'مقاول (بوابة)' }
 type Ask = { title: string; text: string; path: string; okText: string; label: string }
 
 export default function Security() {

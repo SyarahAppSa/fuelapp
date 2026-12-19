@@ -35,6 +35,8 @@ import SiteOps, { SitesList } from './pages/Sites'
 import Disruptions from './pages/Disruptions'
 import WorkBoard from './pages/WorkBoard'
 import Palette from './Palette'
+import Portal from './portal/Portal'
+import { isPortalRole } from './portal/common'
 import { CertificatesList, CertificateView, ChangeOrderForm, ChangeOrderView, ChangeOrdersList, ContractItems, ProjectContracts } from './pages/Projects'
 
 export function useMe() {
@@ -150,6 +152,8 @@ function Layout() {
   }, [menu])
   if (isError) return <Navigate to="/login" replace />
   if (isLoading) return <div className="boot"><img src="/logo_mark.png" alt="" /><Spinner /></div>
+  // carrier / contractor accounts get the portal only: no office shell, menu or office calls (the server refuses them anyway)
+  if (me && isPortalRole(me.role)) return <Portal me={me} />
   const links: NavItem[] = [
     // «لوحة عملي»: every office account starts here (its items are filtered by permission on the server); drivers keep their own pages
     { to: '/', label: 'لوحة عملي', icon: ListTodo, group: 'يومي', show: me?.role !== 'Driver', badge: 'inbox' },

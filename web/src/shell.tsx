@@ -15,7 +15,7 @@ const GROUP_ICON: Partial<Record<string, LucideIcon>> = { 'التشغيل': Truc
 /** links whose sub-pages keep them active (/orders/123 keeps «طلبات العملاء» lit) */
 const PREFIX = ['/projects/certificates', '/projects/change-orders', '/projects/contracts', '/custody', '/orders', '/documents', '/fill-reports', '/loading-docs', '/sites']
 
-const ROLE_LABEL: Record<string, string> = { Admin: 'مدير النظام', OpsSupervisor: 'مشرف تشغيل', Driver: 'سائق', Storekeeper: 'أمين مستودع', Viewer: 'اطلاع' }
+const ROLE_LABEL: Record<string, string> = { Admin: 'مدير النظام', OpsSupervisor: 'مشرف تشغيل', Driver: 'سائق', Storekeeper: 'أمين مستودع', Viewer: 'اطلاع', Carrier: 'ناقل (بوابة)', Contractor: 'مقاول (بوابة)' }
 export const roleLabel = (r?: string) => (r ? ROLE_LABEL[r] ?? r : '')
 
 
