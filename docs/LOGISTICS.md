@@ -28,7 +28,7 @@
    - **الناقل**: طلباته بسعره هو (لا يرى سعر البيع)، قبول أو اعتذار بسبب (لا اعتذار بعد إسناد شاحناته، ويُبلَّغ التشغيل)، رحلاته وExcel، فواتيره ومدفوعاته.
    - **المقاول**: مواقعه وأرصدة خزاناتها، الاستهلاك حسب المعدة، التوريدات (العداد = السند)، تكلفة كل موقع وExcel، والمستخلصات المرسلة للقراءة مع سجل من اعتمد.
 
-## نواقص المواقع (الإصدار التالي لـ 1.8.0)
+## نواقص المواقع (الإصدار 1.9.0)
 
 ### 1. استيراد الطلبات من Excel («التشغيل ← استيراد الطلبات»، `/orders/import`)
 - **القالب** (`GET /api/order-imports/template`): ستة أعمدة: الموقع/العميل، المنتج، الكمية، التاريخ المطلوب، رقم أمر الشراء، ملاحظات. ورقة ثانية «المواقع» فيها رمز كل موقع واسمه وعنوانه والمنتجات المعروفة.
@@ -82,7 +82,7 @@
   - الإرجاع (`POST /api/equipment/transfers/{id}/return`) يعيدها ويغلق النقل.
   - النقل المتأخر عن موعده يظهر في القائمة.
 
-## العقود والفواتير والأعمار (النواقص بعد 1.8)
+## العقود والفواتير والأعمار (الإصدار 1.9.0)
 
 1. **صفحة العقد الواحدة** (`/contracts/:id`، `pages/ContractView.tsx`) لعقود المبيعات والمشاريع، بتبويبات:
    - **الشروط**: شروط الإصدار الساري، ونمط التعاقد واستهلاكه، وطلبات العقد، ونموذج التعديل.
@@ -143,10 +143,7 @@
 | `20261219171510_AddQuoteSites` | `quotes.sites` (jsonb، الافتراضي `[]`). |
 | `20261219172255_AddPortal` | `users.carrier_id` و`users.site_ids` (jsonb `[]`)؛ رد الناقل على الطلب `customer_orders.carrier_accepted`، `carrier_responded_at`، `carrier_response_note`. |
 | `20261219172718_AddProjectCertificates` | بنود العقد وأوامر التغيير والمستخلصات (التفاصيل في `docs/PROJECTS.md`). |
-| `20261219192431_ProjectsGaps` | v1.9: `invoices.certificate_id` (فريد) و`order_id` اختياري؛ `invoice_lines.certificate_line_id` (فريد) و`trip_id` اختياري؛ `contract_items.unit_name`؛ `certificate_lines.prev_progress`/`cum_progress`/`decided_role`؛ `certificate_events.by_role`؛ `change_orders.decided_role`؛ `users.contract_ids` (jsonb `[]`)؛ جدول `downtime_entries` (التفاصيل في `docs/PROJECTS.md`). |
-| `20261219192336_SiteGaps` | نواقص المواقع: `companies.disabled_modules` (jsonb `[]`)، `customers.code`، `customer_orders.import_batch_id` و`import_row`؛ الجداول `order_import_batches`، `returnable_batches`، `returnable_movements`، `equipment`، `equipment_transfers`؛ `tank_movements.equipment_id` و`trip_charges.returnable_batch_id`. |
-| `20261219192108_ContractVersionsAgingBundles` | `contract_versions` (الشروط والتعرفة jsonb، رقم فريد لكل عقد، فهرس فريد جزئي: إصدار مفتوح واحد لكل عقد)، `contract_events` (للإضافة فقط)؛ على `contracts`: `current_version` وأعمدة الباقة والحجز الأسبوعي و`allocations` (jsonb `[]`)؛ على `invoices`: `contract_id`، `issue_date`، `payment_days`، `due_date`. |
-| `20261219193346_AddOpsGaps` | «النواقص التشغيلية» (القسم التالي): جدول `trip_stages`؛ على `trips` أوقات بوابة التحميل ومصدرها (`station_arrived_at/_source`، `load_start_at/_source`، `departed_source`)؛ على `trip_deliveries` المغادرة من موقع العميل ومصدر الأوقات، تأكيد المستلم (`recipient_*`، `signature_id`، `code_hash`، `code_expires_at`، `code_attempts`) والتزويد المباشر (`equipment`، `equipment_meter`، `operator`)؛ على `trip_handovers` نوع التسليم (`kind`، الافتراضي `Driver`) والمراحل والناقلين والعهدة والكمية المستلمة؛ على `trip_charges` البوابة والدقائق وحصة الناقل والمصدر (`source`، الافتراضي `manual`)؛ على `contracts` تعرفة الانتظار؛ `carrier_bill_lines.stage_id` (فهرسان فريدان: سطر لكل رحلة بلا مرحلة، وسطر لكل مرحلة). |
+| `20261219204901_Gaps19` | الإصدار 1.9.0 — ترحيل واحد يجمع نواقص الفروع الأربعة. **المشاريع:** `invoices.certificate_id` (فريد) و`order_id` اختياري؛ `invoice_lines.certificate_line_id` (فريد) و`trip_id` اختياري؛ `contract_items.unit_name`؛ `certificate_lines.prev_progress`/`cum_progress`/`decided_role`؛ `certificate_events.by_role`؛ `change_orders.decided_role`؛ `users.contract_ids` (jsonb `[]`)؛ جدول `downtime_entries` (التفاصيل في `docs/PROJECTS.md`). **المواقع:** `companies.disabled_modules` (jsonb `[]`)، `customers.code`، `customer_orders.import_batch_id` و`import_row`؛ الجداول `order_import_batches`، `returnable_batches`، `returnable_movements`، `equipment`، `equipment_transfers`؛ `tank_movements.equipment_id` و`trip_charges.returnable_batch_id`. **العقود والفواتير:** `contract_versions` (الشروط والتعرفة jsonb، رقم فريد لكل عقد، فهرس فريد جزئي: إصدار مفتوح واحد لكل عقد)، `contract_events` (للإضافة فقط)؛ على `contracts`: `current_version` وأعمدة الباقة والحجز الأسبوعي و`allocations` (jsonb `[]`)؛ على `invoices`: `contract_id`، `issue_date`، `payment_days`، `due_date`. **التشغيل:** «النواقص التشغيلية» (القسم التالي): جدول `trip_stages`؛ على `trips` أوقات بوابة التحميل ومصدرها (`station_arrived_at/_source`، `load_start_at/_source`، `departed_source`)؛ على `trip_deliveries` المغادرة من موقع العميل ومصدر الأوقات، تأكيد المستلم (`recipient_*`، `signature_id`، `code_hash`، `code_expires_at`، `code_attempts`) والتزويد المباشر (`equipment`، `equipment_meter`، `operator`)؛ على `trip_handovers` نوع التسليم (`kind`، الافتراضي `Driver`) والمراحل والناقلين والعهدة والكمية المستلمة؛ على `trip_charges` البوابة والدقائق وحصة الناقل والمصدر (`source`، الافتراضي `manual`)؛ على `contracts` تعرفة الانتظار؛ `carrier_bill_lines.stage_id` (فهرسان فريدان: سطر لكل رحلة بلا مرحلة، وسطر لكل مرحلة). القيم الافتراضية للصفوف القائمة: `companies.disabled_modules` = `[]` (كل الوحدات مفعّلة)، `users.contract_ids` و`contracts.allocations` = `[]`، `trip_handovers.kind` = `Driver` (التسليمات السابقة بين السائقين)، `trip_charges.source` = `manual`، `invoices.payment_days` = 0 (الفواتير الصادرة سابقًا مستحقة يوم إصدارها)، و`contracts.current_version` = 1 لكل عقد غير مسودة (ويُنشأ صف إصداره الأول من شروطه السارية عند أول قراءة). |
 
 - كل الأعمدة الجديدة على الجداول القائمة اختيارية أو لها قيمة افتراضية، فلا تُعدَّل البيانات القديمة.
 - كل الجداول الجديدة فيها `company_id` فتُعزل تلقائيًا بـ RLS (`DbHardening`).
@@ -174,7 +171,7 @@ ASPNETCORE_ENVIRONMENT=Development ConnectionStrings__Default="Host=localhost;Da
 - قاعدة جديدة تُملأ بالبيانات التجريبية (admin / supervisor / driver1 / driver2، كلمة المرور `FuelUp@2026`).
 - `Seed__Sample=true` يضيف بيانات نموذجية كبيرة للتقارير.
 
-## النواقص التشغيلية (الإصدار التالي لـ 1.8)
+## النواقص التشغيلية (الإصدار 1.9.0)
 
 ### صفحة الرحلة `/trips/{id}`
 - `GET /api/trips/{id}/detail`: مسار الرحلة (الإنشاء، الوصول لموقع التحميل وبدء التحميل، التحميل، بدء الرحلة، الوصول والتفريغ والتسليم وتأكيد المستلم والمغادرة لكل محطة، التسليم بين السائقين أو المراحل، الاعتماد)، البوابات والانتظار، المحطات، الصور والمستندات، الرسوم، الربحية، والروابط (الطلب، المطابقة، فاتورة العميل، رد السائق، فواتير الناقلين، تقرير التعبئة، العقد).
