@@ -71,6 +71,8 @@ public class FuelUpDb(DbContextOptions<FuelUpDb> options, TenantContext? tenant 
     public DbSet<InvoiceCounter> InvoiceCounters => Set<InvoiceCounter>();
     public DbSet<Carrier> Carriers => Set<Carrier>();
     public DbSet<Contract> Contracts => Set<Contract>();
+    public DbSet<ContractVersion> ContractVersions => Set<ContractVersion>();
+    public DbSet<ContractEvent> ContractEvents => Set<ContractEvent>();
     public DbSet<Tariff> Tariffs => Set<Tariff>();
     public DbSet<Quote> Quotes => Set<Quote>();
     public DbSet<DriverAllowance> DriverAllowances => Set<DriverAllowance>();
@@ -248,6 +250,7 @@ public class FuelUpDb(DbContextOptions<FuelUpDb> options, TenantContext? tenant 
             e.HasIndex(x => new { x.CompanyId, x.No }).IsUnique();
             e.HasIndex(x => x.OrderId);
             e.HasIndex(x => x.CertificateId).IsUnique().HasFilter("certificate_id IS NOT NULL").HasDatabaseName("ux_invoices_certificate");   // a certificate is invoiced once
+            e.HasIndex(x => x.CustomerId);
             e.Property(x => x.Status).HasConversion<string>();
             e.HasMany(x => x.Lines).WithOne().HasForeignKey(l => l.InvoiceId);
         });
@@ -264,7 +267,19 @@ public class FuelUpDb(DbContextOptions<FuelUpDb> options, TenantContext? tenant 
 
         // ── النقليات: carriers, contracts, tariffs, quotes, driver allowances, carrier bills, operating costs, payments ──
         b.Entity<Carrier>(e => { e.ToTable("carriers"); e.HasIndex(x => new { x.CompanyId, x.Name }).IsUnique(); Json(e.Property(x => x.Services)); });
-        b.Entity<Contract>(e => { e.ToTable("contracts"); e.HasIndex(x => new { x.CompanyId, x.No }).IsUnique(); e.HasIndex(x => x.CustomerId); e.Property(x => x.Status).HasConversion<string>(); });
+        b.Entity<Contract>(e =>
+        {
+            e.ToTable("contracts"); e.HasIndex(x => new { x.CompanyId, x.No }).IsUnique(); e.HasIndex(x => x.CustomerId); e.Property(x => x.Status).HasConversion<string>();
+            e.Property(x => x.BundleUnit).HasConversion<string>(); Json(e.Property(x => x.Allocations));
+        });
+        b.Entity<ContractVersion>(e =>
+        {
+            e.ToTable("contract_versions"); e.HasIndex(x => new { x.ContractId, x.No }).IsUnique(); e.Property(x => x.Status).HasConversion<string>();
+            Json(e.Property(x => x.Terms)); Json(e.Property(x => x.Tariffs));
+            // at most one version of a contract in the approval flow at a time
+            e.HasIndex(x => x.ContractId).IsUnique().HasFilter("status IN ('Draft','Submitted','Approved','Sent')").HasDatabaseName("ux_contract_versions_open");
+        });
+        b.Entity<ContractEvent>(e => { e.ToTable("contract_events"); e.HasIndex(x => new { x.ContractId, x.At }); });
         b.Entity<Tariff>(e =>
         {
             e.ToTable("tariffs"); e.HasIndex(x => new { x.Side, x.CustomerId }); e.HasIndex(x => x.CarrierId); e.HasIndex(x => x.ContractId);

@@ -109,6 +109,12 @@ public class Invoice : Entity
     public Guid CreatedBy { get; set; }
     public DateTimeOffset? IssuedAt { get; set; }
     public Guid? IssuedBy { get; set; }
+    /// <summary>Contract of the order when drafted: its payment days set the due date on issue.</summary>
+    public Guid? ContractId { get; set; }
+    /// <summary>Set on issue: the issue day (KSA), the payment days of the contract (0 = due on issue) and the due date.</summary>
+    public DateOnly? IssueDate { get; set; }
+    public int PaymentDays { get; set; }
+    public DateOnly? DueDate { get; set; }
     public List<InvoiceLine> Lines { get; set; } = new();
 }
 

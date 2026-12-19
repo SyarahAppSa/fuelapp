@@ -230,7 +230,7 @@ export function CertificateView() {
     <div className="pj">
       <PageHeader title={`المستخلص ${c.no}`} icon={ClipboardCheck} crumbs={[{ label: 'المستخلصات', to: '/projects/certificates' }]}
         chips={<Chip tone={CERT_TONE[c.status]} value={c.status}>{c.statusLabel}</Chip>}
-        subtitle={<>العقد <Link to={`/projects/contracts/${c.contractId}/items`}>{d.contract.no}</Link> · {d.contract.title} · {d.contract.customerName} · الفترة <span className="num">{c.periodFrom} ← {c.periodTo}</span></>}
+        subtitle={<>العقد <Link to={`/contracts/${c.contractId}?tab=items`}>{d.contract.no}</Link> · {d.contract.title} · {d.contract.customerName} · الفترة <span className="num">{c.periodFrom} ← {c.periodTo}</span></>}
         actions={<>
           {contractor && d.canEdit && drafts > 0 && <Button variant="primary" icon={Send} data-act="submit" onClick={() => setSending(true)}>إرسال للمراجعة ({drafts})</Button>}
           {reviewer && underReview.length > 1 && <Button variant="primary" icon={ListChecks} data-act="approve-all" loading={r.busy} onClick={approveAll}>اعتماد كل البنود قيد المراجعة ({underReview.length})</Button>}
@@ -268,7 +268,7 @@ export function CertificateView() {
             onIssue={() => inv && r.run(() => post(`/api/invoices/${inv.id}/issue`), `صدرت الفاتورة ${inv.no}`)} onCollect={() => setCollecting(true)} />
           <AsidePanel title="المستخلص">
             <FactList items={[
-              { k: 'العقد', v: <Link to={`/projects/contracts/${c.contractId}/items`}>{d.contract.no}</Link> },
+              { k: 'العقد', v: <Link to={`/contracts/${c.contractId}?tab=items`}>{d.contract.no}</Link> },
               { k: 'المراجع', v: c.reviewerName ? `${c.reviewerName}${c.reviewerOrg ? ` — ${c.reviewerOrg}` : ''}` : 'لم يُحدد' },
               { k: 'أنشأه', v: `${c.createdBy ?? ''} · ${shortDate(c.createdAt)}` },
               !!c.submittedAt && { k: 'أرسله', v: `${d.submittedBy ?? ''} · ${shortDate(c.submittedAt)}` },
@@ -604,7 +604,7 @@ export function ChangeOrderView() {
         aside={<AsidePanel title="البيانات">
           <FactList items={[
             { k: 'النوع', v: c.kindLabel },
-            !!c.contractNo && { k: 'العقد', v: <Link to={`/projects/contracts/${c.contractId}/items`}>{c.contractNo}</Link> },
+            !!c.contractNo && { k: 'العقد', v: <Link to={`/contracts/${c.contractId}?tab=items`}>{c.contractNo}</Link> },
             !!c.item && { k: 'بند العقد', v: c.item },
             !!c.orderNo && { k: 'الطلب', v: <Link to={`/orders/${c.orderId}`}>{c.orderNo}</Link> },
             !!c.tripNo && { k: 'الرحلة', v: <span className="num">{c.tripNo}</span> },
@@ -624,7 +624,7 @@ export function ProjectContracts() {
   const nav = useNavigate()
   const q = useQuery({ queryKey: ['contracts'], queryFn: () => api<(ContractRow & { tariffs: number })[]>('/api/contracts') })
   const cols: Column<ContractRow>[] = [
-    { key: 'no', header: 'العقد', sm: 'lead', render: c => <CellText main={<Link to={`/projects/contracts/${c.id}/items`} className="num">{c.no}</Link>} sub={c.title} /> },
+    { key: 'no', header: 'العقد', sm: 'lead', render: c => <CellText main={<Link to={`/contracts/${c.id}?tab=items`} className="num">{c.no}</Link>} sub={c.title} /> },
     { key: 'cust', header: 'العميل / الموقع', render: c => c.customerName },
     { key: 'from', header: 'السريان', render: c => <span className="num">{c.from}{c.to ? ` ← ${c.to}` : ''}</span> },
     { key: 'st', header: 'الحالة', render: c => <Chip tone={c.inForce ? 'ok' : 'muted'} value={c.status}>{c.statusLabel}</Chip> },
@@ -632,7 +632,7 @@ export function ProjectContracts() {
   return (
     <div className="pj">
       <PageHeader title="عقود المشاريع" icon={HardHat} subtitle="اختر عقدًا لإدارة بنوده (جدول الكميات) ومتابعة المعتمد والمتبقي لكل بند." />
-      <Card flush><DataTable className="ds-table stack" columns={cols} rows={q.data} rowKey={c => c.id} loading={q.isLoading} error={q.error} onRowClick={c => nav(`/projects/contracts/${c.id}/items`)}
+      <Card flush><DataTable className="ds-table stack" columns={cols} rows={q.data} rowKey={c => c.id} loading={q.isLoading} error={q.error} onRowClick={c => nav(`/contracts/${c.id}?tab=items`)}
         empty={<EmptyState icon={HardHat} title="لا توجد عقود" text="تُنشأ العقود من «المبيعات والعقود»." />} /></Card>
     </div>
   )
@@ -671,7 +671,7 @@ export function ContractItems() {
   ]
   return (
     <div className="pj">
-      <PageHeader title={`بنود العقد ${d.contract.no}`} icon={HardHat} crumbs={[{ label: 'عقود المشاريع', to: '/projects/contracts' }]}
+      <PageHeader title={`بنود العقد ${d.contract.no}`} icon={HardHat} crumbs={[{ label: 'عقود المشاريع', to: '/contracts?type=project' }]}
         subtitle={`${d.contract.title} · ${d.contract.customerName} · ${d.contract.statusLabel}`}
         actions={contractor && <Button variant="primary" icon={Plus} data-act="add-item" onClick={() => setEdit('new')}>إضافة بند</Button>} />
       <StatStrip label="قيمة العقد" min={170}>

@@ -109,6 +109,7 @@ public class InvoiceService(FuelUpDb db, AuditWriter audit)
         var inv = new Invoice
         {
             No = await NextNoAsync(company, ct), OrderId = o.Id, CustomerId = o.CustomerId, CustomerName = o.CustomerName, Currency = company.Currency, VatRate = company.VatRate, CreatedBy = a.UserId,
+            ContractId = o.ContractId,
         };
         var n = 0;
         foreach (var t in trips)
@@ -146,7 +147,14 @@ public class InvoiceService(FuelUpDb db, AuditWriter audit)
         var inv = await db.Invoices.Include(x => x.Lines).FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw new NotFoundException("الفاتورة");
         if (inv.Status == InvoiceStatus.Issued) throw new DomainException($"الفاتورة {inv.No} صادرة ولا تُعدَّل.");
         inv.Status = InvoiceStatus.Issued; inv.IssuedAt = DateTimeOffset.UtcNow; inv.IssuedBy = a.UserId;
-        audit.Write(a, "invoice", inv.Id, "إصدار الفاتورة", $"{inv.No} · {inv.Total.ToString("#,0.00", CultureInfo.InvariantCulture)} {inv.Currency}");
+        // «تاريخ الاستحقاق»: issue day (KSA) + the payment days of the contract (the order's, or the certificate's); no contract = due on issue
+        inv.ContractId ??= inv.OrderId is { } ordId ? await db.Orders.Where(o => o.Id == ordId).Select(o => o.ContractId).FirstOrDefaultAsync(ct)
+            : inv.CertificateId is { } certId ? await db.Certificates.Where(c => c.Id == certId).Select(c => (Guid?)c.ContractId).FirstOrDefaultAsync(ct) : null;
+        inv.PaymentDays = inv.ContractId is { } kid ? await db.Contracts.Where(c => c.Id == kid).Select(c => c.PaymentDays).FirstOrDefaultAsync(ct) : 0;
+        inv.IssueDate = Ksa.Day(inv.IssuedAt.Value);
+        inv.DueDate = Aging.Due(inv.IssueDate.Value, inv.PaymentDays);
+        audit.Write(a, "invoice", inv.Id, "إصدار الفاتورة", $"{inv.No} · {inv.Total.ToString("#,0.00", CultureInfo.InvariantCulture)} {inv.Currency} · يستحق {inv.DueDate:yyyy-MM-dd}"
+            + (inv.PaymentDays == 0 ? " (عند الإصدار)" : $" ({inv.PaymentDays} يومًا)"));
         if (inv.OrderId is { } oid) audit.Write(a, "order", oid, "إصدار الفاتورة", inv.No);
         if (inv.CertificateId is { } cid) audit.Write(a, "certificate", cid, "إصدار فاتورة المستخلص", $"{inv.No} · {inv.Total.ToString("#,0.00", CultureInfo.InvariantCulture)} {inv.Currency}");
         await db.SaveChangesAsync(ct);
@@ -184,7 +192,7 @@ public class InvoiceService(FuelUpDb db, AuditWriter audit)
         var company = await CompanySettings.GetAsync(db, ct);
         var inv = new Invoice
         {
-            No = await NextNoAsync(company, ct), CertificateId = r.Id, CustomerId = c.CustomerId, CustomerName = c.CustomerName, Currency = company.Currency, VatRate = company.VatRate, CreatedBy = a.UserId,
+            No = await NextNoAsync(company, ct), CertificateId = r.Id, ContractId = c.Id, CustomerId = c.CustomerId, CustomerName = c.CustomerName, Currency = company.Currency, VatRate = company.VatRate, CreatedBy = a.UserId,
         };
         var n = 0;
         foreach (var l in approved)
@@ -217,6 +225,7 @@ public class InvoiceService(FuelUpDb db, AuditWriter audit)
     {
         i.Id, i.No, i.OrderId, orderNo, i.CertificateId, certificateNo, i.CustomerId, i.CustomerName, status = i.Status, statusLabel = i.Status == InvoiceStatus.Issued ? "صادرة" : "مسودة",
         i.Currency, i.VatRate, i.Subtotal, i.Vat, i.Total, i.CreatedAt, createdBy = names.GetValueOrDefault(i.CreatedBy), i.IssuedAt,
+        i.ContractId, i.IssueDate, i.PaymentDays, dueDate = InvoiceBook.DueOf(i),
         issuedBy = i.IssuedBy is { } u ? names.GetValueOrDefault(u) : null,
         lines = i.Lines.OrderBy(l => l.LineNo).Select(l => new { l.Id, l.LineNo, l.Kind, l.TripId, l.ChargeId, l.CertificateLineId, l.Description, l.Qty, l.UnitPrice, l.Amount }),
     };

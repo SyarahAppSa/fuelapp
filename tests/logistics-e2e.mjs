@@ -188,6 +188,9 @@ const inv = await P(admin, `/api/orders/${order.id}/invoice`), invB = await P(ad
 const iss = await P(admin, `/api/invoices/${inv.j.id}/issue`), issB = await P(admin, `/api/invoices/${invB.j.id}/issue`);
 ok(inv.s === 200 && iss.s === 200 && issB.s === 200, `invoices ${iss.j?.no} (${iss.j?.subtotal}) and ${issB.j?.no} (${issB.j?.subtotal}) drafted from the delivered quantities of each site and issued`);
 const subtotal = Number(iss.j?.subtotal) + Number(issB.j?.subtotal);
+// due date fixed on issue: issue day + the contract's payment days (30 here)
+const plus = (d, n) => { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+ok(iss.j?.contractId === ct.j.id && iss.j?.paymentDays === 30 && iss.j?.dueDate === plus(iss.j?.issueDate, 30), `invoice ${iss.j?.no} due ${iss.j?.dueDate} = issued ${iss.j?.issueDate} + 30 days of contract ${ct.j.no}`);
 
 // ════ 7. Profit: trip report, truck report, Excel matches the screen ════════════════════════════════════════════════
 const tp = (await G(admin, `/api/reports/trip-profit`)).j;

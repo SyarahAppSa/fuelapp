@@ -57,7 +57,7 @@ public static class DbHardening
 {
     // Tables reached before the company is known (sign-in, token refresh). Protected by EF filters and code instead.
     private static readonly string[] PreTenantTables = ["users", "user_sessions", "refresh_tokens"];
-    private static readonly string[] AppendOnly = ["audit", "meter_readings", "part_movements", "fleet_document_versions", "document_alerts", "tank_movements", "invoice_lines", "certificate_events"];
+    private static readonly string[] AppendOnly = ["audit", "meter_readings", "part_movements", "fleet_document_versions", "document_alerts", "tank_movements", "invoice_lines", "certificate_events", "contract_events"];
     // contract_items: an unused item can be deleted; certificate_lines: a line not sent yet can be removed (frees the trip for another certificate).
     private static readonly string[] AppDeletes = ["user_permissions", "contract_items", "certificate_lines"];
 

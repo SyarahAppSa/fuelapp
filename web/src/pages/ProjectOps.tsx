@@ -276,7 +276,7 @@ export function CostCenterView() {
   return (
     <div className="pj">
       <PageHeader title={`مركز تكلفة ${d.contract.no}`} icon={ChartNoAxesCombined} crumbs={crumbs}
-        subtitle={<>{d.contract.title} · {d.contract.customerName} · {d.contract.statusLabel} · <Link to={`/projects/contracts/${d.contract.id}/items`}>بنود العقد</Link> · <Link to={`/projects/downtime?contractId=${d.contract.id}&tab=report`}>سجل التوقف</Link></>}
+        subtitle={<>{d.contract.title} · {d.contract.customerName} · {d.contract.statusLabel} · <Link to={`/contracts/${d.contract.id}?tab=items`}>بنود العقد</Link> · <Link to={`/projects/downtime?contractId=${d.contract.id}&tab=report`}>سجل التوقف</Link></>}
         actions={exporter && <Button icon={FileSpreadsheet} loading={xl.busy} data-act="excel" onClick={() => xl.run(`/api/projects/${id}/cost-center?${qs}&format=xlsx`, `cost-center-${d.contract.no}.xlsx`)}>Excel</Button>} />
       <ListCard toolbar={<Toolbar end={from || to ? <Button size="sm" variant="quiet" onClick={() => setSp({}, { replace: true })}>كل المدة</Button> : <span className="sub">كل مدة العقد</span>}>
         <DateFilter from={from || d.contract.from} to={to || ksaToday()} onChange={r => setSp(r, { replace: true })} /></Toolbar>}><div /></ListCard>

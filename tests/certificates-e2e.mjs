@@ -39,7 +39,8 @@ ok(contractor && consultant && drv, 'contractor, consultant and driver sign in (
 // ── the project: two sites, a contract with an item for site A (1,500 per trip, 20 trips) and a sell tariff ─────────────────
 const siteA = (await P(admin, '/api/master/customers', { name: `مشروع الجبيل ${tag}`, project: 'توسعة الجبيل', site: 'الموقع أ — البوابة 3' })).j;
 const siteB = (await P(admin, '/api/master/customers', { name: `مشروع الجبيل ${tag}`, project: 'توسعة الجبيل', site: 'الموقع ب — الردم الشمالي' })).j;
-const contract = (await P(contractor, '/api/contracts', { customerId: siteA.id, title: `نقل ديزل مشروع الجبيل ${tag}`, from: monthStart, to: null, paymentDays: 30, status: 'Active' })).j;
+// registered directly as signed (status Active skips the approval flow, so it needs Approve: Edit, i.e. the admin)
+const contract = (await P(admin, '/api/contracts', { customerId: siteA.id, title: `نقل ديزل مشروع الجبيل ${tag}`, from: monthStart, to: null, paymentDays: 30, status: 'Active' })).j;
 ok(contract?.no?.startsWith('CT-'), `contract ${contract?.no} for the project`);
 r = await P(contractor, `/api/contracts/${contract.id}/items`, { code: '1.1', description: 'نقل ديزل بالصهريج إلى الموقع أ', unit: 'Trip', unitPrice: 1500, qty: 20, siteId: siteA.id, product: 'ديزل' });
 const item = r.j;

@@ -49,6 +49,17 @@ public class Contract : Entity
     public string? Notes { get; set; }
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
     public Guid CreatedBy { get; set; }
+    /// <summary>Number of the signed version in force (0 = never signed yet). See <see cref="ContractVersion"/>.</summary>
+    public int CurrentVersion { get; set; }
+    /// <summary>«باقة»: N trips or N litres for a period, at a price (null = no bundle).</summary>
+    public BundleUnit? BundleUnit { get; set; }
+    public decimal? BundleQty { get; set; }
+    public DateOnly? BundleFrom { get; set; }
+    public DateOnly? BundleTo { get; set; }
+    public decimal? BundlePrice { get; set; }
+    /// <summary>«حجز سعة أسبوعية»: trips per week reserved for the customer, split between its sites / projects.</summary>
+    public int? WeeklyTrips { get; set; }
+    public List<CapacityAllocation> Allocations { get; set; } = [];
 }
 
 /// <summary>

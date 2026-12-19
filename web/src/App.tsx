@@ -1,10 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Navigate, Route, Routes, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { Navigate, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import qrcode from 'qrcode-generator'
 import {
   Building, Camera, ChartColumn, CircleX, ClipboardList, Clock, Database, Eye, EyeOff, FileChartColumn, FileCheck, Gauge, IdCard, KeyRound, ListTodo, LoaderCircle,
-  Lock, LogIn, Package, FileText, FileSignature, Handshake, Wallet, Receipt, CircleDollarSign, ChartNoAxesCombined, PackageCheck, Scale, ShieldCheck, Siren, Truck, User, UserRoundCheck, Users as UsersIcon, Workflow, type LucideIcon,
+  Lock, LogIn, Package, FileText, ReceiptText, FileSignature, Handshake, Wallet, Receipt, CircleDollarSign, ChartNoAxesCombined, PackageCheck, Scale, ShieldCheck, Siren, Truck, User, UserRoundCheck, Users as UsersIcon, Workflow, type LucideIcon,
   ClipboardCheck, GitCompareArrows, HardHat, PauseCircle, Landmark, Boxes, Cog, FileSpreadsheet, LayoutGrid,
 } from 'lucide-react'
 import { api, can, enrollMfa, login, moduleOn, verifyMfa, type LoginStep, type Me } from './api'
@@ -36,6 +36,9 @@ import Disruptions from './pages/Disruptions'
 import WorkBoard from './pages/WorkBoard'
 import Carriers from './pages/Carriers'
 import Contracts from './pages/Contracts'
+import ContractView from './pages/ContractView'
+import Invoices, { InvoiceView } from './pages/Invoices'
+import AgingPage from './pages/Aging'
 import Quotes, { QuoteNew, QuoteView } from './pages/Quotes'
 import Allowances from './pages/Allowances'
 import CarrierBills from './pages/CarrierBills'
@@ -49,7 +52,7 @@ import Returnables, { ReturnableLabels } from './pages/Returnables'
 import EquipmentList, { EquipmentLabels, EquipmentView } from './pages/Equipment'
 import Modules from './pages/Modules'
 import { Gate } from './sitegaps'
-import { CertificatesList, CertificateView, ChangeOrderForm, ChangeOrderView, ChangeOrdersList, ContractItems, ProjectContracts } from './pages/Projects'
+import { CertificatesList, CertificateView, ChangeOrderForm, ChangeOrderView, ChangeOrdersList } from './pages/Projects'
 import { CostCenterView, CostCenters, Downtime } from './pages/ProjectOps'
 
 export function useMe() {
@@ -189,7 +192,7 @@ function Layout() {
     // «المشاريع»: progress certificates, change orders, contract items (contractor = Sales, reviewer = Approve)
     { to: '/projects/certificates', label: 'المستخلصات', icon: ClipboardCheck, group: 'المشاريع', show: (can(me, 'Sales') || can(me, 'Approve')) && proj },
     { to: '/projects/change-orders', label: 'أوامر التغيير', icon: GitCompareArrows, group: 'المشاريع', show: (can(me, 'Sales') || can(me, 'Approve') || can(me, 'Ops', 'Edit')) && proj },
-    { to: '/projects/contracts', label: 'بنود عقود المشاريع', icon: HardHat, group: 'المشاريع', show: (can(me, 'Sales') || can(me, 'Approve')) && proj },
+    { to: '/contracts?type=project', label: 'عقود المشاريع وبنودها', icon: HardHat, group: 'المشاريع', show: can(me, 'Sales') && proj },
     { to: '/projects/downtime', label: 'سجل التوقف', icon: PauseCircle, group: 'المشاريع', show: (can(me, 'Sales') || can(me, 'Approve') || can(me, 'Ops')) && proj },
     { to: '/projects/cost-centers', label: 'مراكز تكلفة المشاريع', icon: Landmark, group: 'المشاريع', show: can(me, 'Costs') && proj },
     { to: '/assign', label: 'الإسناد', icon: UserRoundCheck, group: 'الأسطول والعهد', show: can(me, 'Assign') },
@@ -198,6 +201,8 @@ function Layout() {
     { to: '/meters', label: 'العدادات', icon: Gauge, group: 'الأسطول والعهد', show: can(me, 'Meters') },
     { to: '/custody', label: 'العُهد وقطع الغيار', icon: Package, group: 'الأسطول والعهد', show: can(me, 'Custody') },
     { to: '/my-custody', label: 'عهدتي', icon: PackageCheck, group: 'الأسطول والعهد', show: !!me?.driverId },
+    { to: '/invoices', label: 'الفواتير', icon: ReceiptText, group: 'المالية', show: can(me, 'Costs') },
+    { to: '/aging', label: 'أعمار الديون', icon: Scale, group: 'المالية', show: can(me, 'Costs') },
     { to: '/allowances', label: 'ردود السائقين', icon: Wallet, group: 'المالية', show: can(me, 'Costs') && logi },
     { to: '/carrier-bills', label: 'فواتير الناقلين', icon: Receipt, group: 'المالية', show: can(me, 'Costs') && logi },
     { to: '/costs', label: 'تكاليف التشغيل', icon: CircleDollarSign, group: 'المالية', show: can(me, 'Costs') && logi },
@@ -262,8 +267,9 @@ function Layout() {
             <Route path="/projects/change-orders" element={<Gate me={me} module="projects"><ChangeOrdersList /></Gate>} />
             <Route path="/projects/change-orders/new" element={<Gate me={me} module="projects"><ChangeOrderForm /></Gate>} />
             <Route path="/projects/change-orders/:id" element={<Gate me={me} module="projects"><ChangeOrderView /></Gate>} />
-            <Route path="/projects/contracts" element={<Gate me={me} module="projects"><ProjectContracts /></Gate>} />
-            <Route path="/projects/contracts/:id/items" element={<Gate me={me} module="projects"><ContractItems /></Gate>} />
+            {/* one contract page for sales and project contracts: the old project URLs redirect to it */}
+            <Route path="/projects/contracts" element={<Navigate to="/contracts?type=project" replace />} />
+            <Route path="/projects/contracts/:id/items" element={<ToContractItems />} />
             <Route path="/projects/downtime" element={<Gate me={me} module="projects"><Downtime /></Gate>} />
             <Route path="/projects/cost-centers" element={<Gate me={me} module="projects"><CostCenters /></Gate>} />
             <Route path="/projects/cost-centers/:id" element={<Gate me={me} module="projects"><CostCenterView /></Gate>} />
@@ -272,6 +278,10 @@ function Layout() {
             <Route path="/quotes/:id" element={<Gate me={me} module="logistics"><QuoteView /></Gate>} />
             <Route path="/quotes/:id/edit" element={<Gate me={me} module="logistics"><QuoteNew /></Gate>} />
             <Route path="/contracts" element={<Gate me={me} module={['logistics', 'projects']}><Contracts /></Gate>} />
+            <Route path="/contracts/:id" element={<Gate me={me} module={['logistics', 'projects']}><ContractView /></Gate>} />
+            <Route path="/invoices" element={<Invoices />} />
+            <Route path="/invoices/:id" element={<InvoiceView />} />
+            <Route path="/aging" element={<AgingPage />} />
             <Route path="/carriers" element={<Gate me={me} module="logistics"><Carriers /></Gate>} />
             <Route path="/allowances" element={<Gate me={me} module="logistics"><Allowances /></Gate>} />
             <Route path="/carrier-bills" element={<Gate me={me} module="logistics"><CarrierBills /></Gate>} />
@@ -298,4 +308,10 @@ export default function App() {
       <Route path="/*" element={<Layout />} />
     </Routes>
   )
+}
+
+/** Old project-contract URL → the items tab of the one contract page. */
+function ToContractItems() {
+  const { id = '' } = useParams()
+  return <Navigate to={`/contracts/${id}?tab=items`} replace />
 }
