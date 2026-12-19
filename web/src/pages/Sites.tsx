@@ -10,6 +10,7 @@ import { api, post } from '../api'
 import { useAction } from '../ui'
 import { DEFAULT_SETTINGS, formatters, type CompanySettings } from '../company'
 import { DayChart, Donut, InsightBand, InsightCard, RankBars } from '../ds'
+import SiteConsumption from './SiteConsumption'
 import { AsidePanel, Badge, Button, Card, CellText, Collapsible, DataTable, DetailLayout, EmptyState, FactList, Field, LevelBar, ListCard, Modal, PageHeader, SearchInput, Skeleton, StatusChip, StatusTabs, Tabs, TankGauge, TimeAxis, Toolbar, clockText, type Column } from '../ds'
 
 interface TankRow {
@@ -32,7 +33,7 @@ interface OpenOrder { id: string; no: string; qtyRequested: number; planned: num
 interface Approval { kind: string; id: string; no?: string; title: string; reason: string; actor: string; link: string; allowed: boolean }
 interface Movement {
   id: string; seq: number; kind: string; kindLabel: string; qty: number; balanceAfter: number; bookBefore?: number; actual?: number; atText: string; ref?: string; note?: string
-  tripId?: string; tripNo?: string; countLink?: { text: string; receipt?: { tripId?: string; tripNo?: string; ref?: string } | null } | null
+  tripId?: string; tripNo?: string; equipment?: string; equipmentMeter?: number; receivedBy?: string; countLink?: { text: string; receipt?: { tripId?: string; tripNo?: string; ref?: string } | null } | null
 }
 interface Overview {
   site: { id: string; name: string; project?: string; site: string }
@@ -175,7 +176,8 @@ export default function SiteOps() {
     e.preventDefault()
     if (!form) return
     const fd = new FormData(e.currentTarget)
-    const body = { kind: form.kind, qty: Number(fd.get('qty')), toTankId: fd.get('toTankId') || null, ref: fd.get('ref') || null, note: fd.get('note') || null }
+    const body = { kind: form.kind, qty: Number(fd.get('qty')), toTankId: fd.get('toTankId') || null, ref: fd.get('ref') || null, note: fd.get('note') || null,
+      ...(form.kind === 'Issue' ? { equipment: fd.get('equipment') || null, equipmentMeter: fd.get('equipmentMeter') ? Number(fd.get('equipmentMeter')) : null, receivedBy: fd.get('receivedBy') || null } : {}) }
     act.run(async () => { await post(`/api/sites/${o!.site.id}/tanks/${form.tankId}/movements`, body); setForm(null) },
       form.kind === 'Count' ? 'سُجّل الجرد.' : form.kind === 'Transfer' ? 'سُجّل التحويل.' : 'سُجّل الصرف.')
   }
@@ -204,6 +206,7 @@ export default function SiteOps() {
     { key: 'r', header: 'المرجع', render: m => <>{m.tripId ? <Link className="num" to={`/trips?open=${m.tripId}`}>{m.tripNo}</Link> : null} <span className="sub">{m.ref}</span></> },
     { key: 'n', header: 'ملاحظة / ربط الجرد', wrap: true, sm: 'full', render: m => <>{m.kind === 'Count' && <div className="sub num">الدفتر {f.qty(m.bookBefore, false)} · المقاس {f.qty(m.actual, false)}</div>}
       {m.countLink && <div className="so-link">{m.countLink.receipt?.tripId ? <Link to={`/trips?open=${m.countLink.receipt.tripId}`}>{m.countLink.text}</Link> : m.countLink.text}</div>}
+      {m.equipment && <div className="so-link" data-equipment>المعدة: {m.equipment}{m.equipmentMeter != null && <> · العداد <span className="num">{m.equipmentMeter}</span></>}{m.receivedBy && <> · المستلم {m.receivedBy}</>}</div>}
       <span className="sub">{m.note}</span></> },
   ]
   const crit = o.alerts.filter(a => a.level === 'critical').length
@@ -286,6 +289,7 @@ export default function SiteOps() {
               </div>
               <div className="ds-list"><DataTable className="ds-table stack" columns={moveCols} rows={allRows ? ledger.movements : ledger.movements.slice(0, 12)} rowKey={m => m.id} rowClass={m => m.kind === 'Count' && m.qty !== 0 ? 'flag' : undefined} empty="لا توجد حركات." /></div>
             </Collapsible>)}
+          <SiteConsumption siteId={o.site.id} />
         </>}
         aside={<>
           <AsidePanel title="الموقع">
@@ -324,6 +328,12 @@ export default function SiteOps() {
           <div className="ds-form-grid">
             <Field label={form.kind === 'Count' ? 'الكمية المقاسة' : 'الكمية'} required><input name="qty" type="number" min={0} step="any" required /></Field>
             {form.kind === 'Transfer' && <Field label="إلى خزان" required><select name="toTankId" required>{o.tanks.filter(x => x.id !== form.tankId && x.isActive).map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Field>}
+            {form.kind === 'Issue' && <>
+              <Field label="المعدة" hint="مولد، حفار، رافعة… لتتبع الاستهلاك حسب المعدة"><input name="equipment" maxLength={80} list="so-equipment" /></Field>
+              <Field label="عداد المعدة" hint="ساعات التشغيل أو الكيلومترات"><input name="equipmentMeter" type="number" min={0} step="any" /></Field>
+              <Field label="المستلم"><input name="receivedBy" maxLength={100} /></Field>
+              <datalist id="so-equipment">{[...new Set(o.ledgers.flatMap(l => l.movements.map(m => m.equipment).filter(Boolean)))].map(e => <option key={e} value={e} />)}</datalist>
+            </>}
             <Field label="المرجع" hint="سند الصرف، رقم التحويل…"><input name="ref" maxLength={60} /></Field>
             <Field label={form.kind === 'Count' ? 'من قاس ومتى' : 'ملاحظة'} required={form.kind === 'Count'}><input name="note" maxLength={500} required={form.kind === 'Count'} /></Field>
           </div>

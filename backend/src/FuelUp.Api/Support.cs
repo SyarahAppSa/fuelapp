@@ -19,6 +19,13 @@ namespace FuelUp.Api;
 public class ActorAccessor(IHttpContextAccessor http, FuelUpDb db, TenantContext tenant)
 {
     private Actor? _actor;
+
+    /// <summary>
+    /// A server-side scenario (Seed__LogisticsScenario) running the same controller code a signed-in user runs: the acting user is fixed by the
+    /// caller, there is no request and no token. Never reachable from HTTP (internal, used only by the start-up seeding).
+    /// </summary>
+    internal static ActorAccessor Fixed(Actor a, FuelUpDb db, TenantContext tenant) => new(new HttpContextAccessor(), db, tenant) { _actor = a };
+
     public async Task<Actor> GetAsync()
     {
         if (_actor != null) return _actor;
@@ -32,9 +39,10 @@ public class ActorAccessor(IHttpContextAccessor http, FuelUpDb db, TenantContext
         if (u.CompanyId != session.CompanyId || !await db.Companies.IgnoreQueryFilters().AnyAsync(c => c.Id == u.CompanyId && c.IsActive)) throw new UnauthorizedAccessException();
         tenant.Set(u.CompanyId);
         var levels = await db.UserPermissions.Where(x => x.UserId == uid).ToDictionaryAsync(x => x.Section, x => x.Level);
+        if (u.Role is Role.Carrier or Role.Contractor) levels = [];   // portal users never hold office rights, whatever is stored
         // A management account that skipped two-step verification gets no management rights.
         if (!session.MfaVerified && !MfaService.IsExempt(u.Username) && MfaService.IsRequired(u.Role, levels)) throw new UnauthorizedAccessException();
-        return _actor = new Actor(u.Id, u.DriverId, levels, u.CompanyId, u.Role, sid);
+        return _actor = new Actor(u.Id, u.DriverId, levels, u.CompanyId, u.Role, sid, u.Role == Role.Carrier ? u.CarrierId : null, u.Role == Role.Contractor ? u.SiteIds : []);
     }
 }
 

@@ -161,11 +161,13 @@ public static class Permissions
             [Section.Assign] = PermissionLevel.Edit, [Section.Meters] = PermissionLevel.Edit, [Section.Tracking] = PermissionLevel.Edit,
             [Section.VehicleFile] = PermissionLevel.Edit, [Section.Custody] = PermissionLevel.View, [Section.Master] = PermissionLevel.View,
             [Section.Costs] = PermissionLevel.View, [Section.Export] = PermissionLevel.Edit, [Section.Attendance] = PermissionLevel.View, [Section.FillReports] = PermissionLevel.Edit,
-            [Section.Documents] = PermissionLevel.Edit, [Section.Sites] = PermissionLevel.Edit,
+            [Section.Documents] = PermissionLevel.Edit, [Section.Sites] = PermissionLevel.Edit, [Section.Sales] = PermissionLevel.View,
         },
         [Role.Storekeeper] = new Dictionary<Section, PermissionLevel> { [Section.Custody] = PermissionLevel.Edit, [Section.VehicleFile] = PermissionLevel.View, [Section.Export] = PermissionLevel.Edit },
         [Role.Driver] = new Dictionary<Section, PermissionLevel> { [Section.Driver] = PermissionLevel.Edit, [Section.VehicleFile] = PermissionLevel.Edit },
         [Role.Viewer] = Enum.GetValues<Section>().Where(s => s is not (Section.Driver or Section.Approve)).ToDictionary(s => s, s => s == Section.Export ? PermissionLevel.Edit : PermissionLevel.View),
         [Role.Custom] = new Dictionary<Section, PermissionLevel>(),
+        [Role.Carrier] = new Dictionary<Section, PermissionLevel>(),
+        [Role.Contractor] = new Dictionary<Section, PermissionLevel>(),
     };
 }

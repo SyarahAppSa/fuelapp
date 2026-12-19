@@ -15,7 +15,8 @@ public record TankInput([Required, StringLength(100, MinimumLength = 1)] string 
     DateTimeOffset? SensorAt, bool IsActive = true);
 /// <summary>Kind: Issue (صرف), Transfer (تحويل to <see cref="ToTankId"/>), Count (جرد: <see cref="Qty"/> is the measured quantity).</summary>
 public record MovementInput([Required, RegularExpression("^(Issue|Transfer|Count)$")] string Kind, [Range(typeof(decimal), "0", "10000000")] decimal Qty,
-    Guid? ToTankId, DateTimeOffset? At, [StringLength(60)] string? Ref, [StringLength(500)] string? Note);
+    Guid? ToTankId, DateTimeOffset? At, [StringLength(60)] string? Ref, [StringLength(500)] string? Note,
+    [StringLength(80)] string? Equipment = null, [Range(typeof(decimal), "0", "100000000")] decimal? EquipmentMeter = null, [StringLength(100)] string? ReceivedBy = null);
 public record SetTankInput(Guid? TankId);
 public record ChargeInput(Guid TripId, [Required, RegularExpression("^(Waiting|Toll|Return|Other)$")] string Kind, [Range(typeof(decimal), "0.01", "1000000")] decimal Amount,
     [Required, StringLength(500, MinimumLength = 3)] string Note);
@@ -95,6 +96,7 @@ public class InvoiceService(FuelUpDb db, AuditWriter audit)
 
         var unit = CompanySettings.UnitLabel(company.VolumeUnit);
         var price = InvoiceMath.UnitPrice(o.Type, o.TransportRatePerLiter, o.FuelPricePerLiter);
+        var perTrip = o.RateBasis == RateBasis.PerTrip && o.Type == OrderType.Transport;
         var inv = new Invoice
         {
             No = await NextNoAsync(company, ct), OrderId = o.Id, CustomerId = o.CustomerId, CustomerName = o.CustomerName, Currency = company.Currency, VatRate = company.VatRate, CreatedBy = a.UserId,
@@ -106,7 +108,8 @@ public class InvoiceService(FuelUpDb db, AuditWriter audit)
             var receipts = string.Join("، ", t.Deliveries.Where(d => d.SubmittedAt != null && !string.IsNullOrEmpty(d.ReceiptNo)).Select(d => d.ReceiptNo));
             inv.Lines.Add(new InvoiceLine
             {
-                InvoiceId = inv.Id, LineNo = ++n, Kind = "Trip", TripId = t.Id, Qty = qty, UnitPrice = price, Amount = InvoiceMath.LineAmount(qty, price),
+                // «للرحلة»: a flat price per trip (transport only); else the receipt quantity × the price per unit
+                InvoiceId = inv.Id, LineNo = ++n, Kind = "Trip", TripId = t.Id, Qty = perTrip ? 1 : qty, UnitPrice = price, Amount = perTrip ? InvoiceMath.Round(price) : InvoiceMath.LineAmount(qty, price),
                 Description = $"{(o.Type == OrderType.TransportAndSupply ? "نقل وتوريد" : "نقل")} {o.Product} · الرحلة {t.No} · سند الاستلام {receipts} · {qty.ToString("#,0.##", CultureInfo.InvariantCulture)} {unit}",
             });
         }

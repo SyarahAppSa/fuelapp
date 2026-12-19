@@ -1,0 +1,224 @@
+// Contractor portal: «مواقعي» (tank balances, low-balance warning, open orders), a site's balance equation per tank with its receipts
+// (meter vs. customer receipt) and «الاستهلاك حسب المعدة», «التوريدات», and «تكلفة المواقع» (invoiced, paid, due, cost per litre, Excel).
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
+import { Building, Cog, Container, Droplets, Fuel, PackageCheck, Receipt, TriangleExclamationPoint } from 'lucide-react'
+import { api } from '../api'
+import {
+  Badge, Card, CellText, DataTable, DateCell, EmptyState, ListCard, PageHeader, Progress, Skeleton, StatStrip, StatTile, Toolbar, type Column,
+} from '../ds'
+import { ExcelButton, liters, money, usePeriod } from './common'
+import { usePortalSites } from './sites'
+
+// ── «مواقعي» ─────────────────────────────────────────────────────────────────────────────────────────────────
+export function ContractorSites() {
+  const nav = useNavigate()
+  const q = usePortalSites()
+  const low = (q.data ?? []).flatMap(s => s.tanks).filter(t => t.low).length
+  return (
+    <>
+      <PageHeader title="مواقعي" icon={Building} subtitle="أرصدة خزانات مواقعك الآن، والطلبات المفتوحة لها. افتح الموقع لمعادلة الرصيد والاستلامات والاستهلاك حسب المعدة." />
+      {low > 0 && <div className="pt-warn" role="status" data-low={low}><TriangleExclamationPoint size={17} aria-hidden /> {low === 1 ? 'خزان واحد تحت حد الأمان' : `${low} خزانات تحت حد الأمان`}، اطلب التوريد قبل نفاد الرصيد.</div>}
+      {q.error && <div className="err" role="alert">{(q.error as Error).message}</div>}
+      {q.isLoading && <Card><Skeleton lines={4} h={16} gap={12} /></Card>}
+      <div className="pt-sites">
+        {q.data?.map(s => (
+          <article key={s.id} className="ds-card pt-site" data-site={s.name}>
+            <button type="button" className="pt-site-h" onClick={() => nav(`/portal/sites/${s.id}`)} aria-label={`فتح ${s.name}`}>
+              <span className="pt-site-ic"><Building size={20} aria-hidden /></span>
+              <span className="pt-site-t"><b>{s.name}</b><small>{[s.project, s.site].filter(Boolean).join(' · ')}</small></span>
+              {s.tanks.some(t => t.low) && <Badge tone="crit" icon={TriangleExclamationPoint}>رصيد منخفض</Badge>}
+            </button>
+            <div className="pt-tanks">
+              {s.tanks.length === 0 && <div className="sub">لا خزانات مسجلة لهذا الموقع.</div>}
+              {s.tanks.map(t => (
+                <div key={t.id} className={`pt-tank${t.low ? ' low' : ''}`} data-tank={t.name} data-low={t.low ? '1' : undefined}>
+                  <div className="pt-tank-h"><span><Container size={15} aria-hidden /> <b>{t.name}</b> <small className="sub">{t.product}</small></span>
+                    <span className="num"><b data-balance>{liters(t.balance)}</b> <small className="sub">/ {liters(t.capacity)} لتر</small></span></div>
+                  <Progress total={t.capacity || 1} parts={[{ value: t.balance, color: t.low ? 'var(--crit)' : 'var(--brand)', label: 'الرصيد' }]} label={`الرصيد ${liters(t.balance)} من ${liters(t.capacity)} لتر`} />
+                  <div className="pt-tank-f sub"><span>حد الأمان <span className="num">{liters(t.safetyLevel)}</span></span>
+                    {t.sensorReading != null && <span>قراءة الحساس <span className="num">{liters(t.sensorReading)}</span></span>}
+                    {t.low && <b className="pt-low">تحت حد الأمان</b>}</div>
+                </div>))}
+            </div>
+            <div className="pt-site-f">
+              <span className="sub">{s.openOrders ? <>طلبات مفتوحة <b className="num">{s.openOrders}</b> · <span className="num">{liters(s.openQty)}</span> لتر</> : 'لا طلبات مفتوحة'}</span>
+              <Link to={`/portal/sites/${s.id}`} data-act="open-site">الرصيد والاستهلاك ←</Link>
+            </div>
+          </article>))}
+      </div>
+      {q.data && q.data.length === 0 && <Card><EmptyState icon={Building} title="لا مواقع مرتبطة بحسابك" /></Card>}
+    </>
+  )
+}
+
+// ── a site: balance equation, receipts, consumption per equipment ────────────────────────────────────────────
+interface Receipt { at: string; qty: number; tripId?: string; tripNo?: string; orderNo?: string; meterDelivered?: number; receiptQty?: number; receiptNo?: string }
+interface TankCons { id: string; name: string; product: string; opening: number; received: number; issued: number; transfers: number; counts: number; closing: number; balanceNow: number; sensor?: number; receipts: Receipt[] }
+interface Equip { equipment: string; liters: number; times: number; last: string; meterFrom?: number; meterTo?: number; meterSpan?: number; litersPerUnit?: number
+  issues: { id: string; tankId: string; at: string; liters: number; equipmentMeter?: number; receivedBy?: string; ref?: string; note?: string }[] }
+interface Consumption { site: { id: string; name: string; site: string }; totals: { received: number; issued: number; closing: number; withoutEquipment: number }; tanks: TankCons[]; equipment: Equip[] }
+
+const sign = (v: number) => (v >= 0 ? '+ ' : '− ') + liters(Math.abs(v))
+/** Meter vs. customer receipt of one tank receipt: equal (within 0.5 L), different, or not comparable. */
+function Check({ r }: { r: Receipt }) {
+  if (r.meterDelivered == null || r.receiptQty == null) return <Badge tone="neutral" data-check="na">لا يمكن المقارنة</Badge>
+  const d = r.meterDelivered - r.receiptQty
+  return Math.abs(d) < 0.5 ? <Badge tone="ok" dot data-check="ok">العداد = السند</Badge> : <Badge tone="warn" dot data-check="diff">فرق <span className="num">{sign(d)}</span></Badge>
+}
+
+export function ContractorSite() {
+  const { id = '' } = useParams()
+  const p = usePeriod()
+  const sites = usePortalSites()
+  const site = sites.data?.find(s => s.id === id)
+  const q = useQuery({ queryKey: ['portal', 'consumption', id, p.qs], queryFn: () => api<Consumption>(`/api/portal/sites/${id}/consumption?${p.qs}`) })
+  const d = q.data
+  const rcols: Column<Receipt>[] = [
+    { key: 'at', header: 'التاريخ', render: r => <DateCell iso={r.at} /> },
+    { key: 'trip', header: 'الرحلة', sm: 'lead', render: r => <CellText main={<span className="num">{r.tripNo ?? '—'}</span>} sub={r.orderNo ? `الطلب ${r.orderNo}` : undefined} /> },
+    { key: 'qty', header: 'أُضيف للخزان', num: true, render: r => <b>{liters(r.qty)}</b> },
+    { key: 'meter', header: 'العداد', num: true, render: r => liters(r.meterDelivered) },
+    { key: 'rq', header: 'سند الاستلام', num: true, render: r => liters(r.receiptQty) },
+    { key: 'rno', header: 'رقم السند', render: r => <span className="num">{r.receiptNo || '—'}</span> },
+    { key: 'chk', header: 'المطابقة', render: r => <Check r={r} /> },
+  ]
+  const ecols: Column<Equip>[] = [
+    { key: 'e', header: 'المعدة', sm: 'lead', render: e => <CellText main={<b>{e.equipment}</b>} sub={`${e.times} مرة صرف`} /> },
+    { key: 'l', header: 'اللترات', num: true, render: e => <b>{liters(e.liters)}</b> },
+    { key: 'm', header: 'عداد المعدة', num: true, render: e => e.meterFrom != null ? <span className="num">{qtyText(e.meterFrom)} ← {qtyText(e.meterTo)}</span> : '—' },
+    { key: 's', header: 'الفرق', num: true, render: e => qtyText(e.meterSpan) },
+    { key: 'u', header: 'لتر / وحدة', num: true, title: 'لترات الصرف بعد أول قراءة ÷ فرق عداد المعدة (ساعة أو كم)', render: e => e.litersPerUnit != null ? <b data-lpu>{e.litersPerUnit.toLocaleString('en-US', { maximumFractionDigits: 2 })}</b> : '—' },
+    { key: 'last', header: 'آخر صرف', render: e => <DateCell iso={e.last} /> },
+  ]
+  return (
+    <>
+      <PageHeader title={site?.name ?? d?.site.name ?? 'الموقع'} icon={Building} crumbs={[{ label: 'مواقعي', to: '/portal/sites' }]}
+        subtitle={[site?.project, site?.site ?? d?.site.site].filter(Boolean).join(' · ')} />
+      <Toolbar className="pt-filter">{p.filter}</Toolbar>
+      {q.error && <div className="err" role="alert">{(q.error as Error).message}</div>}
+      <StatStrip label="خلاصة الفترة" min={150}>
+        <StatTile label="المستلم" value={liters(d?.totals.received)} unit="لتر" icon={PackageCheck} scopeLabel={p.label} data-total="received" />
+        <StatTile label="المصروف" value={liters(d?.totals.issued)} unit="لتر" icon={Fuel} data-total="issued" />
+        <StatTile label="رصيد الإقفال" value={liters(d?.totals.closing)} unit="لتر" icon={Droplets} tone="info" data-total="closing" />
+        <StatTile label="صرف بلا معدة" value={liters(d?.totals.withoutEquipment)} unit="لتر" tone={d?.totals.withoutEquipment ? 'warn' : ''} data-total="no-equipment" />
+      </StatStrip>
+      {d?.tanks.map(t => (
+        <Card key={t.id} title={`${t.name} — ${t.product}`} icon={Container} data-tank={t.name} flush
+          sub={<>الرصيد الدفتري الآن <b className="num">{liters(t.balanceNow)}</b> لتر{t.sensor != null && <> · الحساس <span className="num">{liters(t.sensor)}</span></>}</>}>
+          <div className="pt-eq" role="group" aria-label={`معادلة رصيد ${t.name}`} data-equation>
+            <Term k="أول الفترة" v={liters(t.opening)} />
+            <Op>+</Op><Term k="المستلم" v={liters(t.received)} tone="ok" data="received" />
+            <Op>−</Op><Term k="المصروف" v={liters(t.issued)} data="issued" />
+            {(t.transfers !== 0 || t.counts !== 0) && <><Op>±</Op><Term k="تحويل وجرد" v={sign(t.transfers + t.counts)} /></>}
+            <Op>=</Op><Term k="آخر الفترة" v={liters(t.closing)} strong data="closing" />
+          </div>
+          <h3 className="pt-h3 pad">الاستلامات <small className="sub">({t.receipts.length}) — كمية العداد مقابل سند الاستلام</small></h3>
+          <DataTable columns={rcols} rows={t.receipts} rowKey={(r, i) => (r.tripId ?? '') + i} rowAttrs={r => ({ 'data-receipt': r.tripNo })}
+            rowClass={r => r.meterDelivered != null && r.receiptQty != null && Math.abs(r.meterDelivered - r.receiptQty) >= 0.5 ? 'warnrow' : undefined}
+            empty="لا استلامات في هذه الفترة." />
+        </Card>))}
+      {d && d.tanks.length === 0 && <Card><EmptyState icon={Container} title="لا خزانات مسجلة لهذا الموقع" /></Card>}
+      <Card title="الاستهلاك حسب المعدة" icon={Cog} flush data-card="equipment"
+        sub="كل صرف من الخزان مسجل باسم المعدة وقراءة عدادها؛ اللتر لكل وحدة = اللترات بعد أول قراءة ÷ فرق العداد.">
+        <DataTable columns={ecols} rows={d?.equipment} rowKey={e => e.equipment} loading={q.isLoading} rowAttrs={e => ({ 'data-equipment': e.equipment })}
+          empty="لا صرف في هذه الفترة." />
+      </Card>
+    </>
+  )
+}
+const qtyText = (v?: number | null) => v == null ? '—' : v.toLocaleString('en-US', { maximumFractionDigits: 1 })
+const Op = ({ children }: { children: string }) => <span className="pt-eq-op" aria-hidden>{children}</span>
+function Term({ k, v, tone, strong, data }: { k: string; v: string; tone?: 'ok'; strong?: boolean; data?: string }) {
+  return <span className={`pt-eq-t${tone ? ' ' + tone : ''}${strong ? ' strong' : ''}`} data-term={data}><small>{k}</small><b className="num">{v}</b></span>
+}
+
+// ── «التوريدات» ──────────────────────────────────────────────────────────────────────────────────────────────
+interface DeliveryRow { id: string; no: string; site?: string; orderNo?: string; product: string; at?: string; delivered: number; received?: number; meter?: number; receiptNo: string }
+interface DeliveriesResp { summary: { trips: number; delivered: number }; rows: DeliveryRow[] }
+
+export function ContractorDeliveries() {
+  const p = usePeriod()
+  const sites = usePortalSites()
+  const [siteId, setSiteId] = useSiteParam()
+  const q = useQuery({ queryKey: ['portal', 'deliveries', siteId, p.qs], queryFn: () => api<DeliveriesResp>(`/api/portal/deliveries?${p.qs}${siteId ? `&siteId=${siteId}` : ''}`) })
+  const s = q.data?.summary
+  const cols: Column<DeliveryRow>[] = [
+    { key: 'no', header: 'الرحلة', sm: 'lead', render: r => <CellText main={<span className="num">{r.no}</span>} sub={r.orderNo ? `الطلب ${r.orderNo}` : undefined} strong /> },
+    { key: 'at', header: 'التسليم', render: r => <DateCell iso={r.at} /> },
+    { key: 'site', header: 'الموقع', wrap: true, render: r => r.site ?? '—' },
+    { key: 'p', header: 'المنتج', render: r => r.product },
+    { key: 'd', header: 'المسلّم', num: true, render: r => <b>{liters(r.delivered)}</b> },
+    { key: 'm', header: 'العداد', num: true, render: r => liters(r.meter) },
+    { key: 'r', header: 'سند الاستلام', num: true, render: r => <CellText main={liters(r.received)} sub={r.receiptNo || undefined} subNum /> },
+    { key: 'c', header: 'المطابقة', render: r => <Check r={{ at: '', qty: r.delivered, meterDelivered: r.meter, receiptQty: r.received }} /> },
+  ]
+  return (
+    <>
+      <PageHeader title="التوريدات" icon={PackageCheck} subtitle="الرحلات المعتمدة إلى مواقعك: الكمية المسلّمة وقراءة العداد وسند الاستلام." />
+      <StatStrip label="إجماليات الفترة" min={170}>
+        <StatTile label="التوريدات" value={s ? s.trips : '—'} unit="رحلة" scopeLabel={p.label} data-total="trips" />
+        <StatTile label="المسلّم" value={liters(s?.delivered)} unit="لتر" tone="info" data-total="delivered" />
+      </StatStrip>
+      <ListCard data-list="deliveries" toolbar={<Toolbar end={<span className="ds-count num">{q.data?.rows.length ?? 0}</span>}>
+        {(sites.data?.length ?? 0) > 1 && <select aria-label="الموقع" value={siteId} onChange={e => setSiteId(e.target.value)}><option value="">كل المواقع</option>{sites.data?.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}
+        {p.filter}</Toolbar>}>
+        <DataTable columns={cols} rows={q.data?.rows} rowKey={r => r.id} loading={q.isLoading} error={q.error} rowAttrs={r => ({ 'data-trip': r.no })}
+          empty={<EmptyState icon={PackageCheck} title="لا توريدات معتمدة في هذه الفترة" />} />
+      </ListCard>
+    </>
+  )
+}
+function useSiteParam(): [string, (v: string) => void] {
+  const [sp, setSp] = useSearchParams()
+  return [sp.get('siteId') ?? '', v => { const n = new URLSearchParams(sp); if (v) n.set('siteId', v); else n.delete('siteId'); setSp(n, { replace: true }) }]
+}
+
+// ── «تكلفة المواقع» ──────────────────────────────────────────────────────────────────────────────────────────
+interface CostSite { siteId: string; site: string; project?: string; invoices: number; liters: number; subtotal: number; vat: number; total: number; paid: number; due: number; perLiter?: number }
+interface CostInvoice { id: string; no: string; customerId: string; site: string; issuedAt?: string; subtotal: number; vat: number; total: number; paid: number; due: number; liters: number }
+interface CostsResp { summary: { liters: number; total: number; paid: number; due: number }; sites: CostSite[]; invoices: CostInvoice[] }
+
+export function SiteCosts() {
+  const p = usePeriod()
+  const q = useQuery({ queryKey: ['portal', 'site-costs', p.qs], queryFn: () => api<CostsResp>(`/api/portal/site-costs?${p.qs}`) })
+  const s = q.data?.summary
+  const scols: Column<CostSite>[] = [
+    { key: 's', header: 'الموقع', sm: 'lead', wrap: true, render: r => <CellText main={<b>{r.site}</b>} sub={r.project} /> },
+    { key: 'n', header: 'الفواتير', num: true, render: r => r.invoices },
+    { key: 'l', header: 'اللترات', num: true, render: r => liters(r.liters) },
+    { key: 't', header: 'الإجمالي', num: true, render: r => <b>{money(r.total)}</b> },
+    { key: 'p', header: 'المدفوع', num: true, render: r => money(r.paid) },
+    { key: 'd', header: 'المتبقي', num: true, render: r => r.due > 0 ? <b className="pt-due">{money(r.due)}</b> : money(r.due) },
+    { key: 'pl', header: 'التكلفة للتر', num: true, render: r => <b data-per-liter>{r.perLiter != null ? r.perLiter.toLocaleString('en-US', { minimumFractionDigits: 4, maximumFractionDigits: 4 }) : '—'}</b> },
+  ]
+  const icols: Column<CostInvoice>[] = [
+    { key: 'no', header: 'الفاتورة', sm: 'lead', render: r => <CellText main={<span className="num">{r.no}</span>} sub={r.site} strong /> },
+    { key: 'at', header: 'تاريخ الإصدار', render: r => <DateCell iso={r.issuedAt} time={false} /> },
+    { key: 'l', header: 'اللترات', num: true, render: r => liters(r.liters) },
+    { key: 'st', header: 'قبل الضريبة', num: true, render: r => money(r.subtotal) },
+    { key: 'v', header: 'الضريبة', num: true, render: r => money(r.vat) },
+    { key: 't', header: 'الإجمالي', num: true, render: r => <b>{money(r.total)}</b> },
+    { key: 'p', header: 'المدفوع', num: true, render: r => money(r.paid) },
+    { key: 'd', header: 'المتبقي', num: true, render: r => money(r.due) },
+  ]
+  return (
+    <>
+      <PageHeader title="تكلفة المواقع" icon={Receipt} subtitle="ما فُوتر على كل موقع من فواتير صادرة، والمدفوع والمتبقي، والتكلفة لكل لتر مسلّم."
+        actions={<ExcelButton path={`/api/portal/site-costs?${p.qs}&format=xlsx`} file={`site-costs-${p.from}-${p.to}.xlsx`} />} />
+      <StatStrip label="إجماليات الفترة" min={160}>
+        <StatTile label="اللترات المفوترة" value={liters(s?.liters)} unit="لتر" scopeLabel={p.label} data-total="liters" />
+        <StatTile label="الإجمالي" value={money(s?.total)} unit="ر.س" tone="info" data-total="total" />
+        <StatTile label="المدفوع" value={money(s?.paid)} unit="ر.س" tone="ok" data-total="paid" />
+        <StatTile label="المتبقي" value={money(s?.due)} unit="ر.س" tone={s?.due ? 'warn' : ''} data-total="due" />
+      </StatStrip>
+      <ListCard data-list="site-costs" toolbar={<Toolbar>{p.filter}</Toolbar>}>
+        <DataTable columns={scols} rows={q.data?.sites} rowKey={r => r.siteId} loading={q.isLoading} error={q.error} rowAttrs={r => ({ 'data-site': r.site })}
+          empty="لا مواقع." />
+      </ListCard>
+      <Card title="الفواتير الصادرة" icon={Receipt} flush className="pt-gap">
+        <DataTable columns={icols} rows={q.data?.invoices} rowKey={r => r.id} rowAttrs={r => ({ 'data-invoice': r.no })} empty="لا فواتير صادرة في هذه الفترة." />
+      </Card>
+    </>
+  )
+}

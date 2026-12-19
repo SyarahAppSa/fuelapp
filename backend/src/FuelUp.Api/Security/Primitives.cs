@@ -73,7 +73,7 @@ public class MfaService(IDataProtectionProvider dp)
         return null;
     }
     public static bool IsRequired(Role role, IReadOnlyDictionary<Section, PermissionLevel> levels) =>
-        role is Role.Admin or Role.OpsSupervisor || levels.GetValueOrDefault(Section.Users) == PermissionLevel.Edit;
+        role is Role.Admin or Role.OpsSupervisor or Role.Carrier or Role.Contractor || levels.GetValueOrDefault(Section.Users) == PermissionLevel.Edit;
 
     public string NewProtectedSecret() => _protector.Protect(Base32Encoding.ToString(KeyGeneration.GenerateRandomKey(20)));
     public string Reveal(string protectedSecret) => _protector.Unprotect(protectedSecret);

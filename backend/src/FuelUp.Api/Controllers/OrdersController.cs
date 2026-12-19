@@ -117,9 +117,15 @@ public class OrdersController(FuelUpDb db, ActorAccessor actor, OrderService svc
         var names = await db.Users.Where(u => uids.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.DisplayName);
         var money = a.Can(Section.Costs);
         var rate = (o.TransportRatePerLiter ?? 0) + (o.Type == OrderType.TransportAndSupply ? o.FuelPricePerLiter ?? 0 : 0);
+        var perTrip = o is { RateBasis: RateBasis.PerTrip, Type: OrderType.Transport };
         var missingDocs = await OrderDocs.MissingAsync(db, o);
+        // the price trail of an order made from a quote (quote, contract, tariff note) and the chosen carrier — read-only view data
+        var quoteNo = o.QuoteId is { } qid ? await db.Quotes.Where(q => q.Id == qid).Select(q => q.No).FirstOrDefaultAsync() : null;
+        var contractNo = o.ContractId is { } kid ? await db.Contracts.Where(c => c.Id == kid).Select(c => c.No).FirstOrDefaultAsync() : null;
+        var carrierName = o.CarrierId is { } crid ? await db.Carriers.Where(c => c.Id == crid).Select(c => c.Name).FirstOrDefaultAsync() : null;
         return new
         {
+            pricing = new { o.QuoteId, quoteNo, o.ContractId, contractNo, rateBasis = o.RateBasis, priceNote = money ? o.PriceNote : null, o.CarrierId, carrierName, carrierRate = money ? o.CarrierRate : null },
             order = Row(o, totals, money),
             createdBy = names.GetValueOrDefault(o.CreatedBy),
             // «المسؤول عن الخطوة التالية» and the required documents still missing (they block the dispatch)
@@ -144,8 +150,11 @@ public class OrdersController(FuelUpDb db, ActorAccessor actor, OrderService svc
             photos,
             money = money ? new
             {
-                o.TransportRatePerLiter, o.FuelPricePerLiter, ratePerLiter = rate,
-                revenueEstimate = Math.Round(totals.Delivered * rate, 2), orderValue = Math.Round(o.QtyRequested * rate, 2),
+                o.TransportRatePerLiter, o.FuelPricePerLiter, rateBasis = o.RateBasis,
+                // a per-trip price (transport only) is money per trip, not per litre: value = trips × price
+                ratePerLiter = perTrip ? (decimal?)null : rate, ratePerTrip = perTrip ? o.TransportRatePerLiter : null,
+                revenueEstimate = perTrip ? Math.Round(list.Count(t => OrderRules.Delivered(t) is > 0) * rate, 2) : Math.Round(totals.Delivered * rate, 2),
+                orderValue = perTrip ? Math.Round(Math.Max(1, list.Count(t => t.Status != TripStatus.Cancelled)) * rate, 2) : Math.Round(o.QtyRequested * rate, 2),
             } : null,
             history = history.Select(h => new { h.At, h.Action, h.Detail, h.OldValue, h.NewValue, by = h.UserId is { } u ? names.GetValueOrDefault(u) : null }),
         };

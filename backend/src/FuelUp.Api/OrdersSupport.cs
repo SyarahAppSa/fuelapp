@@ -9,10 +9,10 @@ namespace FuelUp.Api;
 
 public record CreateOrderInput(Guid CustomerId, OrderType Type, [Required, StringLength(40)] string Product, [Range(typeof(decimal), "1", "10000000")] decimal QtyRequested,
     OrderPriority Priority, DateTimeOffset? RequestedFrom, DateTimeOffset? RequestedTo, [StringLength(60)] string? CustomerRef, [StringLength(1000)] string? Notes,
-    [Range(typeof(decimal), "0", "100")] decimal? TransportRatePerLiter, [Range(typeof(decimal), "0", "100")] decimal? FuelPricePerLiter);
+    [Range(typeof(decimal), "0", "1000000")] decimal? TransportRatePerLiter, [Range(typeof(decimal), "0", "100")] decimal? FuelPricePerLiter);
 public record UpdateOrderInput(Guid CustomerId, OrderType Type, [Required, StringLength(40)] string Product, [Range(typeof(decimal), "1", "10000000")] decimal QtyRequested,
     OrderPriority Priority, DateTimeOffset? RequestedFrom, DateTimeOffset? RequestedTo, [StringLength(60)] string? CustomerRef, [StringLength(1000)] string? Notes,
-    [Range(typeof(decimal), "0", "100")] decimal? TransportRatePerLiter, [Range(typeof(decimal), "0", "100")] decimal? FuelPricePerLiter,
+    [Range(typeof(decimal), "0", "1000000")] decimal? TransportRatePerLiter, [Range(typeof(decimal), "0", "100")] decimal? FuelPricePerLiter,
     [Required, StringLength(500, MinimumLength = 3)] string Reason);
 public record DispatchInput(Guid VehicleId, Guid? DriverId, Guid StationId, [Required, StringLength(60)] string SourceRef, [Range(typeof(decimal), "1", "200000")] decimal Qty,
     DateTimeOffset? Eta, [StringLength(500)] string? OverrideReason);

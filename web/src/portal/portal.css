@@ -1,0 +1,85 @@
+/* «البوابة» (carrier / contractor): a light shell — brand bar with the account and logout, a short nav row — and the portal pages. Tokens only. */
+.pt { min-height: 100vh; display: flex; flex-direction: column }
+.pt-top { position: sticky; top: 0; z-index: 40; background: color-mix(in srgb, var(--bg) 86%, transparent); backdrop-filter: saturate(1.4) blur(10px); border-bottom: 1px solid var(--line) }
+.pt-bar { display: flex; align-items: center; gap: 14px; max-width: 1400px; margin-inline: auto; padding: 10px 24px 6px }
+.pt-brand { display: flex; align-items: center; gap: 10px; flex: none }
+.pt-brand img { width: 36px; height: 36px; object-fit: contain; background: #fff; border-radius: 11px; padding: 4px; border: 1px solid var(--line) }
+.pt-brand b { display: block; font-size: 16px; line-height: 1.2 } .pt-brand small { display: block; font-size: 11.5px; color: var(--accent); font-weight: 700 }
+.pt-acct { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; padding-inline-start: 14px; border-inline-start: 1px solid var(--line) }
+.pt-acct b { font-size: var(--fs-md); white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.pt-acct small { color: var(--ink-3); font-size: var(--fs-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.pt-end { margin-inline-start: auto; display: flex; gap: 4px; align-items: center; flex: none }
+.pt-out:hover:not(:disabled) { color: var(--crit) }
+.pt-nav { display: flex; gap: 4px; max-width: 1400px; margin-inline: auto; padding: 0 20px; overflow-x: auto; scrollbar-width: none }
+.pt-nav::-webkit-scrollbar { display: none }
+.pt-nav a { display: inline-flex; align-items: center; gap: 7px; flex: none; padding: 9px 12px 10px; color: var(--ink-2); text-decoration: none; font-weight: 600; font-size: var(--fs-sm);
+  border-bottom: 2px solid transparent; white-space: nowrap }
+.pt-nav a > svg { color: var(--ink-3) }
+.pt-nav a:hover { color: var(--ink) }
+.pt-nav a.active { color: var(--brand); border-bottom-color: var(--brand) } .pt-nav a.active > svg { color: var(--brand) }
+.pt-main { flex: 1; width: 100%; max-width: 1400px; margin-inline: auto; padding: 22px 24px 64px; min-width: 0; display: flex; flex-direction: column; gap: 16px }
+.pt-main > .ds-ph { margin-bottom: 0 }
+.pt-main .ds-card + .ds-card { margin-top: 0 }
+
+.pt-acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end }
+.pt-h3 { font-size: var(--fs-sm); font-weight: 700; margin: 0 0 6px } .pt-h3.pad { padding: 12px 16px 0 }
+.pt-filter { padding: 0; border: 0; background: none }
+.pt-due { color: var(--warn-ink, var(--warn)) }
+
+/* bills */
+.pt-bills { display: grid; gap: 16px }
+.pt-bill-sum { display: grid; gap: 10px; margin-bottom: 14px }
+.pt-bill-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; min-width: 0 }
+.pt-bill-cols > section { min-width: 0 }
+.pt-bill-cols .tblw { border: 1px solid var(--line); border-radius: var(--r-md, 10px); overflow-x: auto }
+
+/* contractor sites */
+.pt-warn { display: flex; gap: 8px; align-items: center; padding: 10px 14px; border-radius: var(--r-md, 10px); border-inline-start: 3px solid var(--crit); background: var(--surface); border: 1px solid var(--line); border-inline-start-width: 3px; border-inline-start-color: var(--crit); color: var(--ink) }
+.pt-warn svg { color: var(--crit); flex: none }
+.pt-sites { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr)); gap: 16px }
+.pt-site { display: flex; flex-direction: column; padding: 0; overflow: hidden }
+.pt-site-h { display: flex; align-items: center; gap: 10px; width: 100%; padding: 14px 16px; border: 0; border-bottom: 1px solid var(--line); background: none; text-align: start; cursor: pointer; color: inherit; font: inherit }
+.pt-site-h:hover { background: var(--surface-2) }
+.pt-site-ic { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; background: var(--brand-soft); color: var(--brand); flex: none }
+.pt-site-t { display: flex; flex-direction: column; min-width: 0; flex: 1 }
+.pt-site-t b { font-size: var(--fs-md); overflow-wrap: anywhere } .pt-site-t small { color: var(--ink-3); font-size: var(--fs-xs); overflow-wrap: anywhere }
+.pt-tanks { display: grid; gap: 12px; padding: 14px 16px; flex: 1 }
+.pt-tank { display: grid; gap: 6px; padding-inline-start: 10px; border-inline-start: 3px solid var(--line) }
+.pt-tank.low { border-inline-start-color: var(--crit) }
+.pt-tank-h { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; min-width: 0 }
+.pt-tank-h > span:first-child { display: inline-flex; align-items: center; gap: 5px; min-width: 0 } .pt-tank-h svg { color: var(--ink-3) }
+.pt-tank-f { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: var(--fs-xs) }
+.pt-low { color: var(--crit) }
+.pt-site-f { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 16px; border-top: 1px solid var(--line); background: var(--surface-2); font-size: var(--fs-sm) }
+
+/* balance equation */
+.pt-eq { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 14px 16px; border-bottom: 1px solid var(--line) }
+.pt-eq-t { display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line); min-width: 96px }
+.pt-eq-t small { color: var(--ink-3); font-size: var(--fs-xs) } .pt-eq-t b { font-size: var(--fs-lg, 17px) }
+.pt-eq-t.ok b { color: var(--ok) }
+.pt-eq-t.strong { background: var(--brand-soft); border-color: var(--brand-line) } .pt-eq-t.strong b { color: var(--brand) }
+.pt-eq-op { font-size: 18px; font-weight: 700; color: var(--ink-3) }
+
+/* office «المستخدمون»: portal account binding (sites checklist) */
+.pscope { display: grid; gap: 8px }
+.pscope ul { list-style: none; margin: 0; padding: 4px; display: grid; gap: 2px; max-height: 240px; overflow-y: auto; border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--surface) }
+.pscope label { display: flex; gap: 10px; align-items: flex-start; padding: 6px 8px; border-radius: 6px; cursor: pointer; min-width: 0 }
+.pscope label:hover { background: var(--surface-2) }
+.pscope label > span { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere } .pscope small { font-size: var(--fs-xs) }
+.pscope input[type=checkbox] { margin-top: 4px; flex: none }
+
+@media (max-width: 900px) {
+  .pt-bill-cols { grid-template-columns: 1fr }
+}
+@media (max-width: 640px) {
+  .pt-bar { padding: 8px 14px 4px; gap: 10px }
+  .pt-brand > span { display: none }
+  .pt-acct { padding-inline-start: 10px }
+  .pt-nav { padding: 0 8px }
+  .pt-nav a { padding: 8px 9px 9px; gap: 5px }
+  .pt-main { padding: 14px 14px 48px; gap: 12px }
+  .pt-eq { gap: 6px } .pt-eq-t { min-width: 0; flex: 1 1 40%; padding: 6px 10px }
+  .pt-eq-op { display: none }
+  .pt-acts { justify-content: flex-start }
+}
+@media (max-width: 430px) { .pt-nav a > svg { display: none } .pt-nav a { padding-inline: 8px } }

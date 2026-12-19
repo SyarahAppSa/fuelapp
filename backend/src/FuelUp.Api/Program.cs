@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 using FuelUp.Api;
+using FuelUp.Api.Controllers;
 using FuelUp.Api.Security;
 using FuelUp.Infrastructure;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -57,6 +58,8 @@ builder.Services.AddScoped<OrderService>();
 builder.Services.AddScoped<ReadinessService>();
 builder.Services.AddScoped<TankLedger>();
 builder.Services.AddScoped<InvoiceService>();
+builder.Services.AddScoped<PaymentService>();
+builder.Services.AddScoped<ProfitService>();
 builder.Services.AddScoped<ReconciliationBuilder>();
 builder.Services.AddScoped<DisruptionService>();
 builder.Services.AddScoped<SiteOverviewBuilder>();
@@ -163,6 +166,11 @@ else if (MfaService.Exempt.Count > 0) app.Logger.LogWarning("Trial environment: 
     {
         try { await OpsScenario.RunAsync(owner, tenant, cfg, app.Environment, app.Logger); }
         catch (Exception e) { app.Logger.LogError(e, "Ops scenario failed"); tenant.Clear(); }
+    }
+    if (cfg.GetValue<bool>("Seed:LogisticsScenario"))
+    {
+        try { await LogisticsScenario.RunAsync(owner, tenant, cfg, app.Environment, app.Logger); }
+        catch (Exception e) { app.Logger.LogError(e, "Logistics scenario failed"); tenant.Clear(); }
     }
     await WorkBoardDemo.RunAsync(owner, tenant, cfg, app.Logger);
     if (Cs("Migrations") is null)

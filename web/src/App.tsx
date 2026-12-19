@@ -4,7 +4,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import qrcode from 'qrcode-generator'
 import {
   Building, Camera, ChartColumn, CircleX, ClipboardList, Clock, Database, Eye, EyeOff, FileChartColumn, FileCheck, Gauge, IdCard, KeyRound, ListTodo, LoaderCircle,
-  Lock, LogIn, Package, PackageCheck, Scale, ShieldCheck, Siren, Truck, User, UserRoundCheck, Users as UsersIcon, Workflow, type LucideIcon,
+  Lock, LogIn, Package, FileText, FileSignature, Handshake, Wallet, Receipt, CircleDollarSign, ChartNoAxesCombined, PackageCheck, Scale, ShieldCheck, Siren, Truck, User, UserRoundCheck, Users as UsersIcon, Workflow, type LucideIcon,
+  ClipboardCheck, GitCompareArrows, HardHat,
 } from 'lucide-react'
 import { api, can, enrollMfa, login, verifyMfa, type LoginStep, type Me } from './api'
 import { Sidebar, Topbar, type NavItem } from './shell'
@@ -33,7 +34,17 @@ import Documents, { DocumentView } from './pages/Documents'
 import SiteOps, { SitesList } from './pages/Sites'
 import Disruptions from './pages/Disruptions'
 import WorkBoard from './pages/WorkBoard'
+import Carriers from './pages/Carriers'
+import Contracts from './pages/Contracts'
+import Quotes, { QuoteNew, QuoteView } from './pages/Quotes'
+import Allowances from './pages/Allowances'
+import CarrierBills from './pages/CarrierBills'
+import Costs from './pages/Costs'
+import Profit from './pages/Profit'
 import Palette from './Palette'
+import Portal from './portal/Portal'
+import { isPortalRole } from './portal/common'
+import { CertificatesList, CertificateView, ChangeOrderForm, ChangeOrderView, ChangeOrdersList, ContractItems, ProjectContracts } from './pages/Projects'
 
 export function useMe() {
   return useQuery({ queryKey: ['me'], queryFn: () => api<Me>('/api/me'), staleTime: 60_000, retry: false })
@@ -148,6 +159,8 @@ function Layout() {
   }, [menu])
   if (isError) return <Navigate to="/login" replace />
   if (isLoading) return <div className="boot"><img src="/logo_mark.png" alt="" /><Spinner /></div>
+  // carrier / contractor accounts get the portal only: no office shell, menu or office calls (the server refuses them anyway)
+  if (me && isPortalRole(me.role)) return <Portal me={me} />
   const links: NavItem[] = [
     // «لوحة عملي»: every office account starts here (its items are filtered by permission on the server); drivers keep their own pages
     { to: '/', label: 'لوحة عملي', icon: ListTodo, group: 'يومي', show: me?.role !== 'Driver', badge: 'inbox' },
@@ -156,15 +169,26 @@ function Layout() {
     { to: '/dispatch', label: 'لوحة التوزيع', icon: Workflow, group: 'التشغيل', show: can(me, 'Ops') },
     { to: '/trips', label: 'الرحلات', icon: Truck, group: 'التشغيل', show: can(me, 'Ops') },
     { to: '/sites', label: 'تشغيل المواقع', icon: Building, group: 'التشغيل', show: can(me, 'Sites') },
+    { to: '/quotes', label: 'عروض الأسعار', icon: FileText, group: 'المبيعات والعقود', show: can(me, 'Sales') },
+    { to: '/contracts', label: 'العقود والتعرفة', icon: FileSignature, group: 'المبيعات والعقود', show: can(me, 'Sales') },
+    { to: '/carriers', label: 'الناقلون', icon: Handshake, group: 'المبيعات والعقود', show: can(me, 'Sales') },
     { to: '/fill-reports', label: 'تقارير التعبئة', icon: FileCheck, group: 'التوثيق والمطابقة', show: can(me, 'FillReports') },
     { to: '/loading-docs', label: 'توثيق التعبئة', icon: Camera, group: 'التوثيق والمطابقة', show: can(me, 'FillReports') },
     { to: '/fill-report', label: 'تقرير الكميات والعمليات', icon: FileChartColumn, group: 'التوثيق والمطابقة', show: can(me, 'Moves') },
+    // «المشاريع»: progress certificates, change orders, contract items (contractor = Sales, reviewer = Approve)
+    { to: '/projects/certificates', label: 'المستخلصات', icon: ClipboardCheck, group: 'المشاريع', show: can(me, 'Sales') || can(me, 'Approve') },
+    { to: '/projects/change-orders', label: 'أوامر التغيير', icon: GitCompareArrows, group: 'المشاريع', show: can(me, 'Sales') || can(me, 'Approve') || can(me, 'Ops', 'Edit') },
+    { to: '/projects/contracts', label: 'بنود عقود المشاريع', icon: HardHat, group: 'المشاريع', show: can(me, 'Sales') || can(me, 'Approve') },
     { to: '/assign', label: 'الإسناد', icon: UserRoundCheck, group: 'الأسطول والعهد', show: can(me, 'Assign') },
     // same rule as the server (DocumentService.CanSeeDates): office roles with «ملف المركبة» too, never the driver
     { to: '/documents', label: 'وثائق المركبات والسائقين', icon: IdCard, group: 'الأسطول والعهد', show: can(me, 'Documents') || can(me, 'Ops') || can(me, 'Master') || (can(me, 'VehicleFile') && me?.role !== 'Driver') },
     { to: '/meters', label: 'العدادات', icon: Gauge, group: 'الأسطول والعهد', show: can(me, 'Meters') },
     { to: '/custody', label: 'العُهد وقطع الغيار', icon: Package, group: 'الأسطول والعهد', show: can(me, 'Custody') },
     { to: '/my-custody', label: 'عهدتي', icon: PackageCheck, group: 'الأسطول والعهد', show: !!me?.driverId },
+    { to: '/allowances', label: 'ردود السائقين', icon: Wallet, group: 'المالية', show: can(me, 'Costs') },
+    { to: '/carrier-bills', label: 'فواتير الناقلين', icon: Receipt, group: 'المالية', show: can(me, 'Costs') },
+    { to: '/costs', label: 'تكاليف التشغيل', icon: CircleDollarSign, group: 'المالية', show: can(me, 'Costs') },
+    { to: '/profit', label: 'الربحية', icon: ChartNoAxesCombined, group: 'المالية', show: can(me, 'Costs') },
     { to: '/attendance', label: 'الحضور والانصراف', icon: Clock, group: 'الموارد', show: true },
     { to: '/dashboard', label: 'لوحة التحكم', icon: ChartColumn, group: 'التقارير', show: can(me, 'Ops') },
     { to: '/master', label: 'البيانات الأساسية', icon: Database, group: 'الإدارة', show: can(me, 'Master') },
@@ -211,6 +235,23 @@ function Layout() {
             <Route path="/custody/truck/:id" element={<TruckFile />} />
             <Route path="/custody/labels" element={<PartLabels />} />
             <Route path="/my-custody" element={<MyCustody />} />
+            <Route path="/projects/certificates" element={<CertificatesList />} />
+            <Route path="/projects/certificates/:id" element={<CertificateView />} />
+            <Route path="/projects/change-orders" element={<ChangeOrdersList />} />
+            <Route path="/projects/change-orders/new" element={<ChangeOrderForm />} />
+            <Route path="/projects/change-orders/:id" element={<ChangeOrderView />} />
+            <Route path="/projects/contracts" element={<ProjectContracts />} />
+            <Route path="/projects/contracts/:id/items" element={<ContractItems />} />
+            <Route path="/quotes" element={<Quotes />} />
+            <Route path="/quotes/new" element={<QuoteNew />} />
+            <Route path="/quotes/:id" element={<QuoteView />} />
+            <Route path="/quotes/:id/edit" element={<QuoteNew />} />
+            <Route path="/contracts" element={<Contracts />} />
+            <Route path="/carriers" element={<Carriers />} />
+            <Route path="/allowances" element={<Allowances />} />
+            <Route path="/carrier-bills" element={<CarrierBills />} />
+            <Route path="/costs" element={<Costs />} />
+            <Route path="/profit" element={<Profit />} />
           </Routes>
         </main>
       </div>

@@ -38,6 +38,10 @@ public class User : Entity
     public string DisplayName { get; set; } = "";
     public Role Role { get; set; }
     public Guid? DriverId { get; set; }
+    /// <summary>Portal: the carrier a Carrier user belongs to.</summary>
+    public Guid? CarrierId { get; set; }
+    /// <summary>Portal: the delivery sites (customer rows) a Contractor user may see.</summary>
+    public List<Guid> SiteIds { get; set; } = new();
     public bool IsActive { get; set; } = true;
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
     public List<UserPermission> Permissions { get; set; } = new();
@@ -123,6 +127,10 @@ public class Vehicle : Entity
     public VehicleStatus Status { get; set; } = VehicleStatus.Active;
     public string? StatusReason { get; set; }
     public DateTimeOffset? StatusSince { get; set; }
+    /// <summary>«ناقل خارجي»: the truck belongs to this carrier (null = own fleet).</summary>
+    public Guid? CarrierId { get; set; }
+    /// <summary>Vehicle kind used by tariffs (e.g. «صهريج 32 ألف»).</summary>
+    public string? Kind { get; set; }
 }
 
 public class Driver : Entity
@@ -132,6 +140,8 @@ public class Driver : Entity
     public string? Phone { get; set; }
     public string? NationalId { get; set; }     // shown only to users allowed to see driver details
     public DriverType Type { get; set; }
+    /// <summary>«سائق ناقل»: works for this carrier (null = our driver).</summary>
+    public Guid? CarrierId { get; set; }
 }
 
 /// <summary>«إجازة سائق»: the driver is not available from <see cref="From"/> to <see cref="To"/> (Saudi dates, inclusive). Trips and handovers
@@ -232,6 +242,10 @@ public class Trip : Entity
     public DateTimeOffset? ClosedAt { get; set; }
     public DateTimeOffset? DepartedAt { get; set; }
     public TripSnapshot? Snapshot { get; set; }
+    /// <summary>External carrier of the trip (from its truck) and the agreed buy price for the trip (estimate until the carrier's bill).</summary>
+    public Guid? CarrierId { get; set; }
+    public decimal? CarrierCost { get; set; }
+    public string? CarrierCostSource { get; set; }
     public TripLoading? Loading { get; set; }
     public List<TripDelivery> Deliveries { get; set; } = new();
     public List<TripHandover> Handovers { get; set; } = new();
@@ -722,6 +736,21 @@ public class CustomerOrder : Entity
     public string Site { get; set; } = "";
     /// <summary>Default destination tank of the order's trips (optional).</summary>
     public Guid? TankId { get; set; }
+    /// <summary>Pricing trail: the quote and contract it came from, the tariff line and the basis of the transport rate (per liter or per trip).</summary>
+    public Guid? QuoteId { get; set; }
+    public Guid? ContractId { get; set; }
+    public Guid? TariffId { get; set; }
+    public RateBasis RateBasis { get; set; } = RateBasis.PerLiter;
+    public string? PriceNote { get; set; }
+    /// <summary>Carrier chosen on the quote (dispatch suggests its trucks) and its buy price per the basis.</summary>
+    public Guid? CarrierId { get; set; }
+    public decimal? CarrierRate { get; set; }
+    /// <summary>The carrier's answer from its portal: null = awaiting, true = accepted, false = declined (with a note).</summary>
+    public bool? CarrierAccepted { get; set; }
+    public DateTimeOffset? CarrierRespondedAt { get; set; }
+    public string? CarrierResponseNote { get; set; }
+    /// <summary>«بند عقد المشروع» the order's trips execute (progress certificates); null = matched by site / product.</summary>
+    public Guid? ContractItemId { get; set; }
 }
 
 /// <summary>Per-company, per-month counter for customer order numbers SO-yyMM-0001.</summary>
