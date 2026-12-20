@@ -7788,6 +7788,441 @@ namespace FuelUp.Infrastructure.Migrations
                     b.ToTable("work_orders", (string)null);
                 });
 
+            modelBuilder.Entity("FuelUp.Domain.WsCustomer", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Address")
+                        .HasColumnType("text")
+                        .HasColumnName("address");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_id");
+
+                    b.Property<string>("Email")
+                        .HasColumnType("text")
+                        .HasColumnName("email");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("name");
+
+                    b.Property<string>("Phone")
+                        .HasColumnType("text")
+                        .HasColumnName("phone");
+
+                    b.Property<string>("VatNo")
+                        .HasColumnType("text")
+                        .HasColumnName("vat_no");
+
+                    b.HasKey("Id")
+                        .HasName("pk_ws_customers");
+
+                    b.HasIndex("CompanyId", "Name")
+                        .HasDatabaseName("ix_ws_customers_company_id_name");
+
+                    b.HasIndex("CompanyId", "Phone")
+                        .HasDatabaseName("ix_ws_customers_company_id_phone");
+
+                    b.ToTable("ws_customers", (string)null);
+                });
+
+            modelBuilder.Entity("FuelUp.Domain.WsJob", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("ApprovalMethod")
+                        .HasColumnType("text")
+                        .HasColumnName("approval_method");
+
+                    b.Property<DateTimeOffset?>("ApprovedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("approved_at");
+
+                    b.Property<string>("ApprovedBy")
+                        .HasColumnType("text")
+                        .HasColumnName("approved_by");
+
+                    b.Property<decimal?>("ApprovedTotal")
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("approved_total");
+
+                    b.Property<string>("CancelReason")
+                        .HasColumnType("text")
+                        .HasColumnName("cancel_reason");
+
+                    b.Property<DateTimeOffset>("CheckInAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("check_in_at");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_id");
+
+                    b.Property<string>("Complaint")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("complaint");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_id");
+
+                    b.Property<string>("DeclineReason")
+                        .HasColumnType("text")
+                        .HasColumnName("decline_reason");
+
+                    b.Property<DateTimeOffset?>("DeliveredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("delivered_at");
+
+                    b.Property<string>("DeliveredTo")
+                        .HasColumnType("text")
+                        .HasColumnName("delivered_to");
+
+                    b.Property<decimal?>("DeliveryKm")
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("delivery_km");
+
+                    b.Property<string>("Diagnosis")
+                        .HasColumnType("text")
+                        .HasColumnName("diagnosis");
+
+                    b.Property<string>("External")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("external");
+
+                    b.Property<string>("FaultCodeIds")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("fault_code_ids");
+
+                    b.Property<string>("FuelLevel")
+                        .HasColumnType("text")
+                        .HasColumnName("fuel_level");
+
+                    b.Property<DateOnly?>("InvoiceDate")
+                        .HasColumnType("date")
+                        .HasColumnName("invoice_date");
+
+                    b.Property<string>("InvoiceNo")
+                        .HasColumnType("text")
+                        .HasColumnName("invoice_no");
+
+                    b.Property<decimal?>("Km")
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("km");
+
+                    b.Property<string>("Lines")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("lines");
+
+                    b.Property<Guid?>("LocationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("location_id");
+
+                    b.Property<string>("No")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("no");
+
+                    b.Property<string>("Parts")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("parts");
+
+                    b.Property<string>("Photos")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("photos");
+
+                    b.Property<DateOnly?>("PromisedDate")
+                        .HasColumnType("date")
+                        .HasColumnName("promised_date");
+
+                    b.Property<DateTimeOffset?>("QcAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("qc_at");
+
+                    b.Property<Guid?>("QcByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("qc_by_user_id");
+
+                    b.Property<int>("QcFailures")
+                        .HasColumnType("integer")
+                        .HasColumnName("qc_failures");
+
+                    b.Property<string>("QcNote")
+                        .HasColumnType("text")
+                        .HasColumnName("qc_note");
+
+                    b.Property<string>("Stage")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("stage");
+
+                    b.Property<decimal>("Subtotal")
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("subtotal");
+
+                    b.Property<Guid?>("TechnicianId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("technician_id");
+
+                    b.Property<string>("Time")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("time");
+
+                    b.Property<decimal>("Total")
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("total");
+
+                    b.Property<decimal>("Vat")
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("vat");
+
+                    b.Property<decimal>("VatRate")
+                        .HasColumnType("numeric(6,4)")
+                        .HasColumnName("vat_rate");
+
+                    b.Property<Guid>("VehicleId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("vehicle_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_ws_jobs");
+
+                    b.HasIndex("CustomerId")
+                        .HasDatabaseName("ix_ws_jobs_customer_id");
+
+                    b.HasIndex("VehicleId")
+                        .HasDatabaseName("ix_ws_jobs_vehicle_id");
+
+                    b.HasIndex("CompanyId", "InvoiceNo")
+                        .IsUnique()
+                        .HasDatabaseName("ux_ws_jobs_invoice")
+                        .HasFilter("invoice_no IS NOT NULL");
+
+                    b.HasIndex("CompanyId", "No")
+                        .IsUnique()
+                        .HasDatabaseName("ix_ws_jobs_company_id_no");
+
+                    b.HasIndex("CompanyId", "Stage")
+                        .HasDatabaseName("ix_ws_jobs_company_id_stage");
+
+                    b.ToTable("ws_jobs", (string)null);
+                });
+
+            modelBuilder.Entity("FuelUp.Domain.WsMaster", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("code");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_id");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("name");
+
+                    b.Property<string>("Note")
+                        .HasColumnType("text")
+                        .HasColumnName("note");
+
+                    b.Property<Guid?>("ParentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("parent_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_ws_masters");
+
+                    b.HasIndex("ParentId")
+                        .HasDatabaseName("ix_ws_masters_parent_id");
+
+                    b.HasIndex("CompanyId", "Kind", "Code")
+                        .IsUnique()
+                        .HasDatabaseName("ix_ws_masters_company_id_kind_code");
+
+                    b.ToTable("ws_masters", (string)null);
+                });
+
+            modelBuilder.Entity("FuelUp.Domain.WsServiceType", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("code");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_id");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<decimal>("LabourRate")
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("labour_rate");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("name");
+
+                    b.Property<decimal>("StdHours")
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("std_hours");
+
+                    b.HasKey("Id")
+                        .HasName("pk_ws_service_types");
+
+                    b.HasIndex("CompanyId", "Code")
+                        .IsUnique()
+                        .HasDatabaseName("ix_ws_service_types_company_id_code");
+
+                    b.ToTable("ws_service_types", (string)null);
+                });
+
+            modelBuilder.Entity("FuelUp.Domain.WsTechnician", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_id");
+
+                    b.Property<decimal>("HourlyCost")
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("hourly_cost");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<Guid?>("LocationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("location_id");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("name");
+
+                    b.Property<string>("Phone")
+                        .HasColumnType("text")
+                        .HasColumnName("phone");
+
+                    b.Property<string>("Specialty")
+                        .HasColumnType("text")
+                        .HasColumnName("specialty");
+
+                    b.HasKey("Id")
+                        .HasName("pk_ws_technicians");
+
+                    b.HasIndex("CompanyId", "Name")
+                        .IsUnique()
+                        .HasDatabaseName("ix_ws_technicians_company_id_name");
+
+                    b.ToTable("ws_technicians", (string)null);
+                });
+
+            modelBuilder.Entity("FuelUp.Domain.WsVehicle", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("BrandId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("brand_id");
+
+                    b.Property<Guid?>("ColorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("color_id");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_id");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_id");
+
+                    b.Property<decimal?>("LastKm")
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("last_km");
+
+                    b.Property<Guid?>("ModelId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("model_id");
+
+                    b.Property<string>("Plate")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("plate");
+
+                    b.Property<string>("Vin")
+                        .HasColumnType("text")
+                        .HasColumnName("vin");
+
+                    b.Property<int?>("Year")
+                        .HasColumnType("integer")
+                        .HasColumnName("year");
+
+                    b.HasKey("Id")
+                        .HasName("pk_ws_vehicles");
+
+                    b.HasIndex("CustomerId")
+                        .HasDatabaseName("ix_ws_vehicles_customer_id");
+
+                    b.HasIndex("CompanyId", "Plate")
+                        .IsUnique()
+                        .HasDatabaseName("ix_ws_vehicles_company_id_plate");
+
+                    b.ToTable("ws_vehicles", (string)null);
+                });
+
             modelBuilder.Entity("FuelUp.Domain.CarrierBillLine", b =>
                 {
                     b.HasOne("FuelUp.Domain.CarrierBill", null)

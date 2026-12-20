@@ -515,6 +515,8 @@ public class PostingLine
     public Guid? VehicleId { get; set; }
     public Guid? ContractId { get; set; }
     public string? CostCenter { get; set; }
+    /// <summary>«مركز الخدمة»: the external customer of a workshop invoice (receivable / revenue).</summary>
+    public Guid? CustomerId { get; set; }
     public string? Memo { get; set; }
 }
 

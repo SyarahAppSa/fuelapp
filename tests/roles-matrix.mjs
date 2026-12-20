@@ -249,6 +249,25 @@ function purRows() {
     ['edit', 'POST', '/api/maintenance/work-orders', mE, { vehicleId: X, type: 'صيانة', complaint: 'مسبار' }], ['edit', 'PUT', `/api/maintenance/work-orders/${X}`, mE, {}],
     ['edit', 'POST', `/api/maintenance/work-orders/${X}/labour`, mE, { technician: 'مسبار', hours: 1, rate: 1 }],
     ['edit', 'POST', `/api/maintenance/work-orders/${X}/external`, mE, { vendor: 'مسبار', description: 'مسبار', cost: 1 }], ['edit', 'POST', `/api/maintenance/work-orders/${X}/close`, mE, {}],
+    // service center (external customers' vehicles) — module «workshop»
+    ['view', 'GET', '/api/workshop/meta', mR], ['view', 'GET', '/api/workshop/masters', mR], ['view', 'GET', '/api/workshop/technicians', mR], ['view', 'GET', '/api/workshop/service-types', mR],
+    ['view', 'GET', '/api/workshop/customers', mR], ['view', 'GET', `/api/workshop/customers/${X}`, mR], ['view', 'GET', '/api/workshop/vehicles', mR], ['view', 'GET', '/api/workshop/jobs', mR],
+    ['view', 'GET', `/api/workshop/jobs/${X}`, mR], ['view', 'GET', `/api/workshop/jobs/${X}/photos/${X}`, mR], ['view', 'GET', '/api/workshop/reports', mR],
+    ['edit', 'POST', '/api/workshop/masters', mE, { kind: 'Color', code: 'MP', name: 'مسبار', parentId: X }, 'a colour has no parent → 400'],
+    ['edit', 'PUT', `/api/workshop/masters/${X}`, mE, { kind: 'Color', code: 'MP', name: 'مسبار' }],
+    ['edit', 'POST', '/api/workshop/technicians', mE, { name: 'مسبار', hourlyCost: 1, locationId: X }, 'unknown location → 400'], ['edit', 'PUT', `/api/workshop/technicians/${X}`, mE, { name: 'مسبار', hourlyCost: 1 }],
+    ['edit', 'POST', '/api/workshop/service-types', mE, { code: 'MP', name: 'مسبار', labourRate: 0, stdHours: 1 }, 'no labour rate → 400'],
+    ['edit', 'PUT', `/api/workshop/service-types/${X}`, mE, { code: 'MP', name: 'مسبار', labourRate: 1, stdHours: 1 }],
+    ['edit', 'POST', '/api/workshop/customers', mE, { name: 'مسبار', vatNo: '123' }, 'bad VAT number → 400'], ['edit', 'PUT', `/api/workshop/customers/${X}`, mE, { name: 'مسبار' }],
+    ['edit', 'POST', '/api/workshop/vehicles', mE, { customerId: X, plate: 'MP 1' }], ['edit', 'PUT', `/api/workshop/vehicles/${X}`, mE, { customerId: X, plate: 'MP 1' }],
+    ['edit', 'POST', '/api/workshop/jobs', mE, { customerId: X, vehicleId: X, complaint: 'مسبار' }, 'unknown customer → 404'],
+    ['edit', 'POST', `/api/workshop/jobs/${X}/photos`, mE, 'FORM'], ['edit', 'PUT', `/api/workshop/jobs/${X}/diagnosis`, mE, {}],
+    ['edit', 'PUT', `/api/workshop/jobs/${X}/estimate`, mE, { lines: [] }], ['edit', 'POST', `/api/workshop/jobs/${X}/send`, mE, {}],
+    ['edit', 'POST', `/api/workshop/jobs/${X}/approval`, mE, { approved: true, by: 'مسبار' }], ['edit', 'POST', `/api/workshop/jobs/${X}/start`, mE, {}],
+    ['edit', 'POST', `/api/workshop/jobs/${X}/time`, mE, { technicianId: X, hours: 1 }],
+    ['edit', 'POST', `/api/workshop/jobs/${X}/parts`, (p) => mE(p) && whE(p), { warehouseId: X, lines: [] }],
+    ['edit', 'POST', `/api/workshop/jobs/${X}/external`, mE, { vendor: 'مسبار', description: 'مسبار', cost: 1 }], ['edit', 'POST', `/api/workshop/jobs/${X}/qc`, mE, { passed: true }],
+    ['edit', 'POST', `/api/workshop/jobs/${X}/deliver`, mE, {}], ['edit', 'POST', `/api/workshop/jobs/${X}/cancel`, mE, { reason: 'مسبار' }],
   ];
 }
 // [kind, method, path, rule, body?, note?]  kind: view | edit | export | self (own account) | auth (sign-in, anonymous)

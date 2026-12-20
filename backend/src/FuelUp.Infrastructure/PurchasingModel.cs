@@ -24,6 +24,12 @@ public partial class FuelUpDb
     public DbSet<InventoryEvent> InventoryEvents => Set<InventoryEvent>();
     public DbSet<MaintenancePlan> MaintenancePlans => Set<MaintenancePlan>();
     public DbSet<AssetReading> AssetReadings => Set<AssetReading>();
+    public DbSet<WsMaster> WsMasters => Set<WsMaster>();
+    public DbSet<WsTechnician> WsTechnicians => Set<WsTechnician>();
+    public DbSet<WsServiceType> WsServiceTypes => Set<WsServiceType>();
+    public DbSet<WsCustomer> WsCustomers => Set<WsCustomer>();
+    public DbSet<WsVehicle> WsVehicles => Set<WsVehicle>();
+    public DbSet<WsJob> WsJobs => Set<WsJob>();
 
     private static void ConfigurePurchasing(ModelBuilder b)
     {
@@ -102,11 +108,26 @@ public partial class FuelUpDb
         b.Entity<InventoryEvent>(e => { e.ToTable("inventory_events"); e.HasIndex(x => new { x.CompanyId, x.Key }).IsUnique(); e.HasIndex(x => new { x.SourceType, x.SourceId }); Json(e.Property(x => x.Lines)); });
         b.Entity<MaintenancePlan>(e => { e.ToTable("maintenance_plans"); e.HasIndex(x => x.VehicleId); e.HasIndex(x => x.EquipmentId); Json(e.Property(x => x.Parts)); });
         b.Entity<AssetReading>(e => { e.ToTable("asset_readings"); e.HasIndex(x => new { x.VehicleId, x.At }); e.HasIndex(x => new { x.EquipmentId, x.At }); });
+
+        // «مركز الخدمة» (external customers' vehicles)
+        b.Entity<WsMaster>(e => { e.ToTable("ws_masters"); e.Property(x => x.Kind).HasConversion<string>(); e.HasIndex(x => new { x.CompanyId, x.Kind, x.Code }).IsUnique(); e.HasIndex(x => x.ParentId); });
+        b.Entity<WsTechnician>(e => { e.ToTable("ws_technicians"); e.HasIndex(x => new { x.CompanyId, x.Name }).IsUnique(); });
+        b.Entity<WsServiceType>(e => { e.ToTable("ws_service_types"); e.HasIndex(x => new { x.CompanyId, x.Code }).IsUnique(); });
+        b.Entity<WsCustomer>(e => { e.ToTable("ws_customers"); e.HasIndex(x => new { x.CompanyId, x.Phone }); e.HasIndex(x => new { x.CompanyId, x.Name }); });
+        b.Entity<WsVehicle>(e => { e.ToTable("ws_vehicles"); e.HasIndex(x => new { x.CompanyId, x.Plate }).IsUnique(); e.HasIndex(x => x.CustomerId); });
+        b.Entity<WsJob>(e =>
+        {
+            e.ToTable("ws_jobs"); e.HasIndex(x => new { x.CompanyId, x.No }).IsUnique(); e.HasIndex(x => new { x.CompanyId, x.Stage }); e.HasIndex(x => x.VehicleId); e.HasIndex(x => x.CustomerId);
+            e.HasIndex(x => new { x.CompanyId, x.InvoiceNo }).IsUnique().HasFilter("invoice_no IS NOT NULL").HasDatabaseName("ux_ws_jobs_invoice");
+            e.Property(x => x.Stage).HasConversion<string>();
+            Json(e.Property(x => x.FaultCodeIds)); Json(e.Property(x => x.Lines)); Json(e.Property(x => x.Time)); Json(e.Property(x => x.Parts)); Json(e.Property(x => x.External)); Json(e.Property(x => x.Photos));
+        });
     }
 
     private static void ConfigurePurchasingPrecision(ModelBuilder b)
     {
         b.Entity<PartCatalog>().Property(x => x.AvgCost).HasColumnType("numeric(18,4)");
         b.Entity<PartCatalog>().Property(x => x.WeightKg).HasColumnType("numeric(14,3)");
+        b.Entity<WsJob>().Property(x => x.VatRate).HasColumnType("numeric(6,4)");
     }
 }

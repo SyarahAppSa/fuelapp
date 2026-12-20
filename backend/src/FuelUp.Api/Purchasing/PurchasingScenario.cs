@@ -75,6 +75,7 @@ public static class PurchasingScenario
         public InventoryController Inv => Ctl(new InventoryController(db, Accessor, new AuditWriter(db), Service, Custody));
         public PurchasingController Pur => Ctl(new PurchasingController(db, Accessor, new AuditWriter(db), Service, new NoRfqSender()));
         public MaintenanceController Mnt => Ctl(new MaintenanceController(db, Accessor, new AuditWriter(db), Custody));
+        public WorkshopController Ws => Ctl(new WorkshopController(db, Accessor, new AuditWriter(db), Service, null!, null!));   // no photos in the scenario
         private ActorAccessor Accessor => ActorAccessor.Fixed(A, db, tenant);
         private CustodyService Custody { get; } = new(db);
         private InventoryService Service => new(db, Custody, new TankLedger(db, new AuditWriter(db)), new AuditWriter(db), new RecordOnlyInventoryAccounting());
@@ -195,9 +196,61 @@ public static class PurchasingScenario
             await boss.Mnt.AddLabour(wo, new("سعيد الفني", 2.5m, 85, null, "تغيير الزيت والفلاتر"));
             await boss.Mnt.AddExternal(wo, new("مركز الفرامل المتقدم", "خرط هوبات أمامية", 420, "BR-3381"));
         }
+        await WorkshopAsync(boss, main, oilF, oil, batt);
+
         db.Settings.Add(new Setting { Key = Marker, Value = DateTimeOffset.UtcNow.ToString("O") });
         await db.SaveChangesAsync();
-        log.LogWarning("Purchasing scenario loaded in company {Company}: suppliers, items, 2 warehouses, PR→RFQ→PO→GRN cycle, transfer, stocktake, job card. Accounts pur.buyer / pur.approver / pur.manager / pur.store {Login}.",
+        log.LogWarning("Purchasing scenario loaded in company {Company}: suppliers, items, 2 warehouses, PR→RFQ→PO→GRN cycle, transfer, stocktake, job card, service-center jobs. Accounts pur.buyer / pur.approver / pur.manager / pur.store {Login}.",
             company.Name, pwd is null ? "(sign-in disabled: set Demo__PurchasingPassword)" : "(sign-in with Demo__PurchasingPassword)");
+    }
+
+    /// <summary>
+    /// «مركز الخدمة»: brands/models/colours/fault codes/locations, two technicians, three service types, two external customers; one job taken all
+    /// the way (check-in → diagnosis → estimate → customer approval → work with time, parts and external work → QC failing once then passing →
+    /// delivery with invoice WSI-…), one waiting for the customer's approval, and a returning vehicle with the same fault code (repeat-fault report).
+    /// </summary>
+    private static async Task WorkshopAsync(Ctx boss, Guid main, Guid oilF, Guid oil, Guid batt)
+    {
+        var ws = boss.Ws;
+        async Task<Guid> M(WsMasterKind k, string code, string name, Guid? parent = null) => Id(await ws.AddMaster(new(k, code, name, parent, null)));
+        var toyota = await M(WsMasterKind.Brand, "TOY", "تويوتا"); var hyundai = await M(WsMasterKind.Brand, "HYU", "هيونداي");
+        var hilux = await M(WsMasterKind.Model, "HILUX", "هايلكس", toyota); await M(WsMasterKind.Model, "CAMRY", "كامري", toyota); var accent = await M(WsMasterKind.Model, "ACCENT", "أكسنت", hyundai);
+        var white = await M(WsMasterKind.Color, "WHT", "أبيض"); var silver = await M(WsMasterKind.Color, "SLV", "فضي");
+        var noStart = await M(WsMasterKind.FaultCode, "E-01", "تعذّر التشغيل / ضعف البطارية"); var oilLeak = await M(WsMasterKind.FaultCode, "M-04", "تسريب زيت المحرك");
+        var service = await M(WsMasterKind.FaultCode, "S-10", "صيانة دورية"); await M(WsMasterKind.FaultCode, "B-02", "صوت في الفرامل");
+        var dammam = await M(WsMasterKind.Location, "DMM", "مركز خدمة الدمام"); await M(WsMasterKind.Location, "JUB", "مركز خدمة الجبيل");
+        var t1 = Id(await ws.AddTech(new("ماجد الفني (العرض)", "0551000001", "ميكانيكا", 45, dammam)));
+        var t2 = Id(await ws.AddTech(new("أنور الكهربائي (العرض)", "0551000002", "كهرباء", 40, dammam)));
+        var oilSvc = Id(await ws.AddService(new("OIL-CHG", "تغيير زيت وفلتر", 120, 0.5m)));
+        var elecSvc = Id(await ws.AddService(new("ELEC", "فحص وإصلاح كهرباء", 150, 1)));
+        var gasket = Id(await ws.AddService(new("GASKET", "تغيير جوان غطاء المحرك", 180, 2)));
+
+        // 1 ─ a full job: oil leak + service, QC fails once, delivered and invoiced
+        var j1 = Id(await ws.CheckIn(new(dammam, null, new("مؤسسة الريان للمقاولات (العرض)", "0559000001", "310000000000003", null), null,
+            new("ر ي ن 4521", toyota, hilux, white, 2021, null), 84_300, "نصف", "تسريب زيت تحت المحرك + موعد الصيانة الدورية", [oilLeak, service], t1, PurText.Today.AddDays(1), null)));
+        await ws.Diagnose(j1, new("تلف جوان غطاء الصمامات؛ الزيت والفلتر مستحقان", [oilLeak, service], t1, null));
+        await ws.Estimate(j1, new([new(WsLineKind.Labour, gasket, null, null, 2, null), new(WsLineKind.Labour, oilSvc, null, null, 1, null),
+            new(WsLineKind.Part, null, oilF, null, 1, 55), new(WsLineKind.Part, null, oil, null, 7, 28), new(WsLineKind.External, null, null, "تنظيف المحرك بالبخار", 1, 90)]));
+        await ws.SendEstimate(j1);
+        await ws.Approval(j1, new(true, "أبو ريان", "هاتفي", null));
+        await ws.Start(j1);
+        await boss.Ws.Parts(j1, new(main, [new(oilF, 1, null), new(oil, 7, null)], Guid.NewGuid()));
+        await ws.Time(j1, new(t1, 2.75m, null, "تغيير الجوان"));
+        await ws.Time(j1, new(t2, 0.5m, null, "فحص الحساسات"));
+        await ws.External(j1, new("مغسلة الخليج", "تنظيف المحرك بالبخار", 50, "GW-118"));
+        await ws.Qc(j1, new(false, "رشح خفيف من زاوية الغطاء"));
+        await ws.Time(j1, new(t1, 0.5m, null, "إعادة شد الجوان"));
+        await ws.Qc(j1, new(true, "لا تسريب بعد تشغيل 15 دقيقة"));
+        await ws.Deliver(j1, new("أبو ريان", 84_310, null));
+
+        // 2 ─ waiting for the customer: a battery
+        var j2 = Id(await ws.CheckIn(new(dammam, null, new("خالد العتيبي (العرض)", "0559000002", null, null), null,
+            new("س ع د 7781", hyundai, accent, silver, 2018, null), 132_000, "ربع", "السيارة لا تشتغل صباحًا", [noStart], t2, null, null)));
+        await ws.Estimate(j2, new([new(WsLineKind.Labour, elecSvc, null, null, 1, null), new(WsLineKind.Part, null, batt, "بطارية 200 أمبير", 1, 520)]));
+        await ws.SendEstimate(j2);
+
+        // 3 ─ the first customer's vehicle comes back with the same leak (repeat fault)
+        var c1 = (await ws.Jobs(null, null, null, null, null, null) is ObjectResult o ? J(o) : default).EnumerateArray().First(x => x.GetProperty("id").GetGuid() == j1);
+        await ws.CheckIn(new(dammam, c1.GetProperty("customerId").GetGuid(), null, c1.GetProperty("vehicleId").GetGuid(), null, 85_100, "نصف", "رجع تسريب الزيت", [oilLeak], t1, null, null));
     }
 }
