@@ -74,7 +74,9 @@ public class MfaService(IDataProtectionProvider dp)
     }
     public static bool IsRequired(Role role, IReadOnlyDictionary<Section, PermissionLevel> levels) =>
         role is Role.Admin or Role.OpsSupervisor or Role.Carrier or Role.Contractor or Role.Consultant || levels.GetValueOrDefault(Section.Users) == PermissionLevel.Edit
-        || levels.GetValueOrDefault(Section.EInvoicing) == PermissionLevel.Edit;   // holds the e-invoicing signing keys and certificates
+        || levels.GetValueOrDefault(Section.EInvoicing) == PermissionLevel.Edit   // holds the e-invoicing signing keys and certificates
+        // approving or paying salaries moves money: the same protection as administrators
+        || levels.GetValueOrDefault(Section.PayrollApprove) == PermissionLevel.Edit || levels.GetValueOrDefault(Section.PayrollPay) == PermissionLevel.Edit;
 
     public string NewProtectedSecret() => _protector.Protect(Base32Encoding.ToString(KeyGeneration.GenerateRandomKey(20)));
     public string Reveal(string protectedSecret) => _protector.Unprotect(protectedSecret);

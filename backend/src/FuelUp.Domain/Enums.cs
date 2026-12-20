@@ -32,6 +32,14 @@ public enum Section
     Sales,
     /// <summary>«الفوترة الإلكترونية» (ZATCA / فاتورة): View to follow submissions, Edit to manage the billing entity, units, keys and certificates and to (re)send.</summary>
     EInvoicing,
+    /// <summary>«الموارد البشرية»: employee files, documents, leaves, attendance, training (View / Edit). Salary amounts need Payroll.</summary>
+    Hr,
+    /// <summary>«الرواتب»: View = see salaries, payroll runs and payslips (review reading); Edit = prepare (salary structures, runs, adjustments, loans).</summary>
+    Payroll,
+    /// <summary>«اعتماد الرواتب»: View = mark a payroll run reviewed; Edit = approve / lock runs, approve fines, bonuses, loans and end-of-service settlements.</summary>
+    PayrollApprove,
+    /// <summary>«صرف الرواتب»: Edit = record the payment of a locked run or a settlement (bank file, paid).</summary>
+    PayrollPay,
 }
 
 public enum PermissionLevel { None = 0, View = 1, Edit = 2 }

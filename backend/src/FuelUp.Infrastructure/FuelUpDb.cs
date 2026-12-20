@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace FuelUp.Infrastructure;
 
-public class FuelUpDb(DbContextOptions<FuelUpDb> options, TenantContext? tenant = null) : DbContext(options)
+public partial class FuelUpDb(DbContextOptions<FuelUpDb> options, TenantContext? tenant = null) : DbContext(options)
 {
     /// <summary>Company of the current request. Null in the API means "not signed in yet": tenant tables then return no rows.</summary>
     public Guid? CurrentCompanyId => tenant?.CompanyId;
@@ -403,6 +403,8 @@ public class FuelUpDb(DbContextOptions<FuelUpDb> options, TenantContext? tenant 
         b.Entity<CertificateLine>().Property(x => x.PrevProgress).HasColumnType("numeric(14,3)");
         b.Entity<CertificateLine>().Property(x => x.CumProgress).HasColumnType("numeric(14,3)");
         b.Entity<CertificateEvent>().Property(x => x.Qty).HasColumnType("numeric(14,3)");
+
+        ConfigureHr(b);   // «الموارد البشرية والرواتب» (FuelUpDb.Hr.cs)
 
         // PostgreSQL «timestamptz» accepts only UTC offsets from Npgsql: a time sent by the dashboard as Saudi local time (+03:00, e.g. an ETA or a delivery
         // window) used to fail with a 500. Every DateTimeOffset is stored as the same instant in UTC.
