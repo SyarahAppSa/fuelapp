@@ -71,6 +71,7 @@ builder.Services.AddScoped<WorkService>();
 builder.Services.AddSingleton(new OwnerDb(new DbContextOptionsBuilder<FuelUpDb>().UseNpgsql(Cs("Migrations") ?? runtimeCs).UseSnakeCaseNamingConvention().AddInterceptors(interceptor).Options));
 builder.Services.AddSingleton<DocumentAlertWorker>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<DocumentAlertWorker>());
+builder.Services.AddEInvoicing(runtimeCs);   // «الفوترة الإلكترونية» (FuelUp.Zatca, EInvoicingSupport.cs)
 builder.Services.AddScoped<ActorAccessor>();
 builder.Services.AddScoped<SessionService>();
 builder.Services.AddSingleton<TokenService>();
@@ -168,7 +169,9 @@ else if (MfaService.Exempt.Count > 0) app.Logger.LogWarning("Trial environment: 
     var tenant = new TenantContext();
     await using var owner = new FuelUpDb(opts, tenant);
     await owner.Database.MigrateAsync();
+    await EInvoicingSetup.MigrateAsync(ownerCs);   // its own tables and history, before hardening so they get row-level security too
     await DbHardening.ApplyAsync(owner, cfg["Database:AppRole"]);
+    await EInvoicingSetup.HardenAsync(ownerCs, cfg["Database:AppRole"]);
     if (cfg.GetValue<bool>("Seed:Demo")) await DemoSeeder.RunAsync(owner, tenant);
     await Bootstrap.RunAsync(owner, tenant, cfg, app.Logger);
     await PresetSync.RunAsync(owner, tenant, app.Logger);

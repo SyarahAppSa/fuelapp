@@ -30,6 +30,8 @@ public enum Section
     Sites,
     /// <summary>«المبيعات والعقود»: carriers, contracts, tariffs and quotes.</summary>
     Sales,
+    /// <summary>«الفوترة الإلكترونية» (ZATCA / فاتورة): View to follow submissions, Edit to manage the billing entity, units, keys and certificates and to (re)send.</summary>
+    EInvoicing,
 }
 
 public enum PermissionLevel { None = 0, View = 1, Edit = 2 }
