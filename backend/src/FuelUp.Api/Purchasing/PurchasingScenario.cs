@@ -28,6 +28,7 @@ public static class PurchasingScenario
 {
     public const string SupplierName = "مؤسسة قطع الشرق (العرض)";
     private const string Marker = "purchasing_scenario";
+    private const string OpeningReason = "رصيد افتتاحي";
 
     public static async Task RunAsync(FuelUpDb db, TenantContext tenant, IConfiguration cfg, IHostEnvironment env, ILogger log)
     {
@@ -40,8 +41,16 @@ public static class PurchasingScenario
             if (await db.Suppliers.AnyAsync(s => s.Name == SupplierName))
             {
                 var done = await db.Settings.AnyAsync(s => s.Key == Marker);
-                log.LogWarning("Purchasing scenario already present in company {Company}{Partial}. Nothing changed.", company.Name, done ? "" : " — INCOMPLETE (an earlier run failed part way)");
-                return;
+                // An earlier run that stopped after the master data (categories, suppliers, items, warehouses) or the opening adjustment
+                // (still awaiting approval) resumes: they are reused. Anything further along is left as it is.
+                var resumable = !done && !await db.PurchaseRequests.AnyAsync()
+                    && !await db.StockAdjustments.AnyAsync(x => x.Reason != OpeningReason || x.Status != StockDocStatus.PendingApproval);
+                if (!resumable)
+                {
+                    log.LogWarning("Purchasing scenario already present in company {Company}{Partial}. Nothing changed.", company.Name, done ? "" : " — INCOMPLETE (an earlier run failed part way)");
+                    return;
+                }
+                log.LogWarning("Purchasing scenario: an earlier run stopped after the master data in company {Company}; resuming.", company.Name);
             }
             await CreateAsync(db, tenant, company, cfg, log);
         }
@@ -49,6 +58,9 @@ public static class PurchasingScenario
     }
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() }, ReferenceHandler = ReferenceHandler.IgnoreCycles };
+    // Master data is looked up by code first, so a run that failed after creating it can resume (see RunAsync).
+    private static async Task<Guid> Once<T>(IQueryable<T> existing, Func<Task<IActionResult>> create) where T : Entity =>
+        await existing.Select(x => (Guid?)x.Id).FirstOrDefaultAsync() ?? Id(await create());
     private static JsonElement J(IActionResult r) => JsonSerializer.SerializeToElement(((ObjectResult)r).Value, Json);
     private static Guid Id(IActionResult r, string name = "id") => J(r).GetProperty(name).GetGuid();
     private static T Ctl<T>(T c) where T : ControllerBase { c.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }; return c; }
@@ -99,31 +111,31 @@ public static class PurchasingScenario
         var buyer = new Ctx(db, tenant, buyerU); var approver = new Ctx(db, tenant, approverU); var manager = new Ctx(db, tenant, managerU); var store = new Ctx(db, tenant, storeU);
 
         // ── item tree and items ──
-        var parts = Id(await boss.Inv.AddCategory(new("D-SP", "قطع غيار (العرض)", null)));
-        var filters = Id(await boss.Inv.AddCategory(new("D-FLT", "فلاتر", parts)));
-        var elec = Id(await boss.Inv.AddCategory(new("D-ELC", "كهرباء وبطاريات", parts)));
-        var oils = Id(await boss.Inv.AddCategory(new("D-OIL", "زيوت ومواد تشحيم (العرض)", null)));
-        var svc = Id(await boss.Inv.AddCategory(new("D-SRV", "خدمات (العرض)", null)));
+        var parts = await Once(db.ItemCategories.Where(x => x.Code == "D-SP"), async () => await boss.Inv.AddCategory(new("D-SP", "قطع غيار (العرض)", null)));
+        var filters = await Once(db.ItemCategories.Where(x => x.Code == "D-FLT"), async () => await boss.Inv.AddCategory(new("D-FLT", "فلاتر", parts)));
+        var elec = await Once(db.ItemCategories.Where(x => x.Code == "D-ELC"), async () => await boss.Inv.AddCategory(new("D-ELC", "كهرباء وبطاريات", parts)));
+        var oils = await Once(db.ItemCategories.Where(x => x.Code == "D-OIL"), async () => await boss.Inv.AddCategory(new("D-OIL", "زيوت ومواد تشحيم (العرض)", null)));
+        var svc = await Once(db.ItemCategories.Where(x => x.Code == "D-SRV"), async () => await boss.Inv.AddCategory(new("D-SRV", "خدمات (العرض)", null)));
 
-        var s1 = Id(await buyer.Pur.AddSupplier(new("D-S1", SupplierName, "300000000000003", "2050000001", "أبو فيصل", "0550000001", "east@example.com", "الدمام — الصناعية الثانية", 30, "30 يوم من الفاتورة", ["قطع غيار", "زيوت"])));
-        var s2 = Id(await buyer.Pur.AddSupplier(new("D-S2", "شركة الزيوت المتحدة (العرض)", "300000000000103", null, "م. خالد", "0550000002", null, "الجبيل", 45, null, ["زيوت"])));
-        var s3 = Id(await buyer.Pur.AddSupplier(new("D-S3", "مركز البطاريات الحديثة (العرض)", "300000000000203", null, null, "0550000003", null, "الخبر", 15, null, ["كهرباء"])));
+        var s1 = await Once(db.Suppliers.Where(x => x.Code == "D-S1"), async () => await buyer.Pur.AddSupplier(new("D-S1", SupplierName, "300000000000003", "2050000001", "أبو فيصل", "0550000001", "east@example.com", "الدمام — الصناعية الثانية", 30, "30 يوم من الفاتورة", ["قطع غيار", "زيوت"])));
+        var s2 = await Once(db.Suppliers.Where(x => x.Code == "D-S2"), async () => await buyer.Pur.AddSupplier(new("D-S2", "شركة الزيوت المتحدة (العرض)", "300000000000103", null, "م. خالد", "0550000002", null, "الجبيل", 45, null, ["زيوت"])));
+        var s3 = await Once(db.Suppliers.Where(x => x.Code == "D-S3"), async () => await buyer.Pur.AddSupplier(new("D-S3", "مركز البطاريات الحديثة (العرض)", "300000000000203", null, null, "0550000003", null, "الخبر", 15, null, ["كهرباء"])));
 
         ItemInput Item(string code, string name, ItemType t, PartTracking tr, Guid cat, string unit, decimal? min, decimal? reorder, List<UnitInput>? units = null, List<KitInput>? kit = null, decimal? w = null, decimal? cost = null, string? brand = null) =>
             new(code, name, t, tr, cat, null, brand, null, null, unit, null, min, reorder, units, kit, [s1], w, 7, null, null, cost);
-        var oilF = Id(await store.Inv.AddItem(Item("D-FLT-OIL", "فلتر زيت محرك (العرض)", ItemType.SparePart, PartTracking.Quantity, filters, "حبة", 10, 24, [new("كرتون", 12, "6281000000011")], w: 0.6m) with { Barcode = "6281000000004" }));
-        var fuelF = Id(await store.Inv.AddItem(Item("D-FLT-FUEL", "فلتر ديزل (العرض)", ItemType.SparePart, PartTracking.Quantity, filters, "حبة", 10, 24, [new("كرتون", 12, null)], w: 0.8m)));
-        var oil = Id(await store.Inv.AddItem(Item("D-OIL-15W40", "زيت محرك 15W-40 (العرض)", ItemType.Consumable, PartTracking.Quantity, oils, "لتر", 100, 416, [new("برميل", 208, null), new("جالون", 20, null)], w: 0.9m)));
-        var batt = Id(await store.Inv.AddItem(Item("D-BAT-200", "بطارية 200 أمبير (العرض)", ItemType.SparePart, PartTracking.Individual, elec, "حبة", 2, 4, w: 55, brand: "VARTA")));
-        var diag = Id(await store.Inv.AddItem(Item("D-SRV-DIAG", "فحص كمبيوتر (خدمة)", ItemType.Service, PartTracking.Quantity, svc, "خدمة", null, null)));
-        var kit = Id(await store.Inv.AddItem(Item("D-KIT-10K", "طقم صيانة 10,000 كم (العرض)", ItemType.SparePart, PartTracking.Quantity, parts, "طقم", null, null, kit: [new(oilF, 1), new(fuelF, 1), new(oil, 20)])));
+        var oilF = await Once(db.PartCatalog.Where(x => x.Code == "D-FLT-OIL"), async () => await store.Inv.AddItem(Item("D-FLT-OIL", "فلتر زيت محرك (العرض)", ItemType.SparePart, PartTracking.Quantity, filters, "حبة", 10, 24, [new("كرتون", 12, "6281000000011")], w: 0.6m) with { Barcode = "6281000000004" }));
+        var fuelF = await Once(db.PartCatalog.Where(x => x.Code == "D-FLT-FUEL"), async () => await store.Inv.AddItem(Item("D-FLT-FUEL", "فلتر ديزل (العرض)", ItemType.SparePart, PartTracking.Quantity, filters, "حبة", 10, 24, [new("كرتون", 12, null)], w: 0.8m)));
+        var oil = await Once(db.PartCatalog.Where(x => x.Code == "D-OIL-15W40"), async () => await store.Inv.AddItem(Item("D-OIL-15W40", "زيت محرك 15W-40 (العرض)", ItemType.Consumable, PartTracking.Quantity, oils, "لتر", 100, 416, [new("برميل", 208, null), new("جالون", 20, null)], w: 0.9m)));
+        var batt = await Once(db.PartCatalog.Where(x => x.Code == "D-BAT-200"), async () => await store.Inv.AddItem(Item("D-BAT-200", "بطارية 200 أمبير (العرض)", ItemType.SparePart, PartTracking.Individual, elec, "حبة", 2, 4, w: 55, brand: "VARTA")));
+        var diag = await Once(db.PartCatalog.Where(x => x.Code == "D-SRV-DIAG"), async () => await store.Inv.AddItem(Item("D-SRV-DIAG", "فحص كمبيوتر (خدمة)", ItemType.Service, PartTracking.Quantity, svc, "خدمة", null, null)));
+        var kit = await Once(db.PartCatalog.Where(x => x.Code == "D-KIT-10K"), async () => await store.Inv.AddItem(Item("D-KIT-10K", "طقم صيانة 10,000 كم (العرض)", ItemType.SparePart, PartTracking.Quantity, parts, "طقم", null, null, kit: [new(oilF, 1), new(fuelF, 1), new(oil, 20)])));
 
         // ── warehouses ──
-        var main = Id(await store.Inv.AddWarehouse(new("المستودع الرئيسي (العرض)", "D-MAIN", WarehouseKind.General, "الدمام — الورشة", "أمين المستودع", storeU.Id, "الدمام", null, null, null, ["A-01", "A-02", "B-01", "OIL"])));
-        var site = Id(await store.Inv.AddWarehouse(new("مستودع موقع المشروع (العرض)", "D-SITE", WarehouseKind.General, "موقع المشروع — الجبيل", null, null, "الجبيل", null, null, null, [])));
+        var main = await Once(db.Warehouses.Where(x => x.Code == "D-MAIN"), async () => await store.Inv.AddWarehouse(new("المستودع الرئيسي (العرض)", "D-MAIN", WarehouseKind.General, "الدمام — الورشة", "أمين المستودع", storeU.Id, "الدمام", null, null, null, ["A-01", "A-02", "B-01", "OIL"])));
+        var site = await Once(db.Warehouses.Where(x => x.Code == "D-SITE"), async () => await store.Inv.AddWarehouse(new("مستودع موقع المشروع (العرض)", "D-SITE", WarehouseKind.General, "موقع المشروع — الجبيل", null, null, "الجبيل", null, null, null, [])));
 
         // ── opening stock (approved adjustment) ──
-        var open = Id(await store.Inv.CreateAdjustment(new(main, "رصيد افتتاحي", "أرصدة افتتاحية للعرض",
+        var open = await Once(db.StockAdjustments.Where(x => x.WarehouseId == main && x.Reason == OpeningReason && x.Status == StockDocStatus.PendingApproval), async () => await store.Inv.CreateAdjustment(new(main, OpeningReason, "أرصدة افتتاحية للعرض",
             [new(oilF, 30, null, null, null, 34, null), new(fuelF, 20, null, null, null, 42, null), new(oil, 300, null, null, null, 17.5m, null)])));
         await approver.Inv.ApproveAdjustment(open, new("مطابق لكشف الجرد الافتتاحي"));
 

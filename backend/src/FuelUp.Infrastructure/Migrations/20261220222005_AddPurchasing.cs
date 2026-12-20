@@ -28,7 +28,7 @@ namespace FuelUp.Infrastructure.Migrations
                 table: "work_orders",
                 type: "jsonb",
                 nullable: false,
-                defaultValue: "");
+                defaultValue: "[]");
 
             migrationBuilder.AddColumn<decimal>(
                 name: "hours",
@@ -41,7 +41,7 @@ namespace FuelUp.Infrastructure.Migrations
                 table: "work_orders",
                 type: "jsonb",
                 nullable: false,
-                defaultValue: "");
+                defaultValue: "[]");
 
             migrationBuilder.AddColumn<bool>(
                 name: "out_of_service",
@@ -67,7 +67,7 @@ namespace FuelUp.Infrastructure.Migrations
                 table: "work_orders",
                 type: "text",
                 nullable: false,
-                defaultValue: "");
+                defaultValue: "Open");
 
             migrationBuilder.AddColumn<string>(
                 name: "technician",
@@ -80,7 +80,7 @@ namespace FuelUp.Infrastructure.Migrations
                 table: "warehouses",
                 type: "jsonb",
                 nullable: false,
-                defaultValue: "");
+                defaultValue: "[]");
 
             migrationBuilder.AddColumn<string>(
                 name: "branch",
@@ -123,7 +123,7 @@ namespace FuelUp.Infrastructure.Migrations
                 table: "warehouses",
                 type: "text",
                 nullable: false,
-                defaultValue: "");
+                defaultValue: "General");
 
             migrationBuilder.AddColumn<Guid>(
                 name: "site_id",
@@ -197,7 +197,7 @@ namespace FuelUp.Infrastructure.Migrations
                 table: "part_catalog",
                 type: "jsonb",
                 nullable: false,
-                defaultValue: "");
+                defaultValue: "[]");
 
             migrationBuilder.AddColumn<string>(
                 name: "fuel_product",
@@ -216,21 +216,21 @@ namespace FuelUp.Infrastructure.Migrations
                 table: "part_catalog",
                 type: "jsonb",
                 nullable: false,
-                defaultValue: "");
+                defaultValue: "[]");
 
             migrationBuilder.AddColumn<string>(
                 name: "type",
                 table: "part_catalog",
                 type: "text",
                 nullable: false,
-                defaultValue: "");
+                defaultValue: "SparePart");
 
             migrationBuilder.AddColumn<string>(
                 name: "units",
                 table: "part_catalog",
                 type: "jsonb",
                 nullable: false,
-                defaultValue: "");
+                defaultValue: "[]");
 
             migrationBuilder.AddColumn<decimal>(
                 name: "weight_kg",
