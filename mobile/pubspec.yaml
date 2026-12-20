@@ -1,7 +1,7 @@
 name: fuelup_driver
 description: تطبيق السائق — منظومة فيول آب
 publish_to: none
-version: 1.0.0+1
+version: 1.0.1+2
 
 environment:
   sdk: ">=3.4.0 <4.0.0"
@@ -46,8 +46,9 @@ flutter:
 flutter_launcher_icons:
   android: true
   ios: true
-  image_path: assets/logo_mark.png
+  image_path: assets/logo_full.png
   remove_alpha_ios: true
   background_color_ios: "#ffffff"
   adaptive_icon_background: "#ffffff"
-  adaptive_icon_foreground: assets/logo_mark.png
+  adaptive_icon_foreground: assets/logo_full.png
+  adaptive_icon_foreground_inset: 21
