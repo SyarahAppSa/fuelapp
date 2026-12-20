@@ -8,7 +8,7 @@ import { ArrowLeftRight, ArrowRight, Cog, Fuel, Pencil, Plus, Printer, QrCode, T
 import { api, post, type Me } from '../api'
 import { qrDataUrl } from '../custody'
 import {
-  Alert, AsidePanel, Badge, Button, Card, CellText, DataTable, DateCell, DetailLayout, EmptyState, FactList, Field, ListCard, Modal, PageHeader, Skeleton, StatStrip, StatTile, useToast, type Column,
+  Alert, AsidePanel, Badge, Button, Card, CellText, DataTable, DateCell, DetailLayout, DocExport, EmptyState, ExportButton, filterText, type XField, type XSheet, FactList, Field, ListCard, Modal, PageHeader, Skeleton, StatStrip, StatTile, useToast, type Column,
 } from '../ds'
 import { day, eqQr, n0, useSitePicks } from '../sitegaps'
 import { TripLink } from '../ui'
@@ -33,6 +33,30 @@ interface Detail {
     source?: 'tank' | 'direct'; tripId?: string | null; tripNo?: string | null }[]
   transfers: Transfer[]; can: { edit: boolean }
 }
+
+const EQ_X: XField[] = [
+  { path: 'code', label: 'الرمز' }, { path: 'name', label: 'المعدة' }, { path: 'type', label: 'النوع' }, { path: 'site', label: 'الموقع' }, { path: 'project', label: 'المشروع' },
+  { path: 'operator', label: 'المشغّل' }, { path: 'meterLabel', label: 'العداد' }, { path: 'liters30', label: 'لترات 30 يومًا', type: 'number', sum: true },
+  { path: 'times30', label: 'مرات الصرف', type: 'int', sum: true }, { path: 'rate30', label: 'المعدل', type: 'number' }, { path: 'rateUnit', label: 'وحدة المعدل' },
+  { path: 'norm', label: 'المعيار', type: 'number' }, { path: 'lastMeter', label: 'آخر عداد', type: 'number' }, { path: 'lastIssue', label: 'آخر صرف', type: 'datetime' },
+  { path: 'anomalies30', label: 'حالات الشذوذ', type: 'int', sum: true }, { path: 'transfer.returnDue', label: 'موعد إرجاع النقل', type: 'date' },
+  { path: 'transfer.daysLate', label: 'أيام تأخر الإرجاع', type: 'int' }, { path: 'isActive', label: 'نشطة', type: 'bool' },
+]
+const EQ_FIELDS: XField[] = [
+  ...EQ_X.slice(0, 7).map(c => ({ ...c, path: `equipment.${c.path}` })), { path: 'equipment.isActive', label: 'نشطة', type: 'bool' }, { path: 'equipment.createdAt', label: 'سُجّلت', type: 'date' },
+  { path: 'usage.liters', label: 'لترات الفترة', type: 'number' }, { path: 'usage.times', label: 'مرات الصرف', type: 'int' }, { path: 'usage.meterFrom', label: 'العداد من', type: 'number' },
+  { path: 'usage.meterTo', label: 'العداد إلى', type: 'number' }, { path: 'usage.rate', label: 'المعدل', type: 'number' }, { path: 'usage.norm', label: 'المعيار', type: 'number' },
+  { path: 'usage.anomalies', label: 'حالات الشذوذ', type: 'int' },
+]
+const EQ_SHEETS: XSheet[] = [
+  { name: 'الصرف', rows: 'issues', columns: [{ path: 'at', label: 'التاريخ', type: 'datetime' }, { path: 'source', label: 'المصدر', map: { tank: 'خزان', direct: 'تزويد مباشر' } },
+    { path: 'site', label: 'الموقع' }, { path: 'tank', label: 'الخزان' }, { path: 'tripNo', label: 'الرحلة' }, { path: 'liters', label: 'لترات', type: 'number', sum: true },
+    { path: 'meter', label: 'العداد', type: 'number' }, { path: 'span', label: 'التقدم', type: 'number' }, { path: 'rate', label: 'المعدل', type: 'number' },
+    { path: 'anomaly', label: 'الشذوذ' }, { path: 'receivedBy', label: 'المستلم' }, { path: 'ref', label: 'المرجع' }, { path: 'note', label: 'ملاحظة' }] },
+  { name: 'النقل', rows: 'transfers', columns: [{ path: 'at', label: 'التاريخ', type: 'datetime' }, { path: 'isReturn', label: 'إرجاع', type: 'bool' }, { path: 'from', label: 'من' },
+    { path: 'to', label: 'إلى' }, { path: 'fromProject', label: 'من مشروع' }, { path: 'toProject', label: 'إلى مشروع' }, { path: 'returnDue', label: 'موعد الإرجاع', type: 'date' },
+    { path: 'returnedAt', label: 'أُرجعت', type: 'date' }, { path: 'daysLate', label: 'أيام التأخير', type: 'int' }, { path: 'transportCost', label: 'تكلفة النقل', type: 'money', sum: true }, { path: 'note', label: 'ملاحظة' }] },
+]
 
 const over = (rate?: number | null, norm?: number | null, tol = 0.15) => rate != null && norm != null && rate > norm * (1 + tol)
 function Rate({ rate, norm, unit }: { rate?: number | null; norm?: number | null; unit: string }) {
@@ -77,7 +101,8 @@ export default function EquipmentList({ me: _me }: { me?: Me }) {
       </StatStrip>
       {late.data && late.data.length > 0 && <Alert tone="warn">معدات منقولة تجاوزت موعد إرجاعها: {late.data.map(t => `${t.equipment?.name ?? ''} (${t.to ?? '—'}، متأخرة ${t.daysLate} يوم)`).join('، ')}.</Alert>}
       <ListCard className="ds-list" toolbar={<div className="ds-toolbar sg-toolbar"><select aria-label="الموقع" value={site} onChange={e => set(e.target.value)}><option value="">كل المواقع</option>{sites.data?.map(x => <option key={x.id} value={x.id}>{x.name} — {x.site}</option>)}</select>
-        <span className="ds-count num">{rows?.length ?? ''}</span></div>}>
+        <span className="ds-count num">{rows?.length ?? ''}</span>
+        <ExportButton title="سجل المعدات" path={`/api/equipment${site ? `?siteId=${site}` : ''}`} columns={EQ_X} rows="rows" filters={filterText([['الموقع', site && sites.data?.find(x => x.id === site)?.name]])} /></div>}>
         <DataTable className="ds-table stack" columns={cols} rows={rows} loading={q.isLoading} error={q.error} rowKey={e => e.id} onRowClick={e => nav(`/equipment/${e.id}`)}
           rowClass={e => e.anomalies30 || e.transfer?.overdue ? 'flag' : undefined} rowAttrs={e => ({ 'data-code': e.code })}
           empty={<EmptyState icon={Cog} title="لا توجد معدات مسجّلة." text="سجّل المولدات والحفارات والرافعات ليُتابع استهلاكها من صرف الخزانات." />} />
@@ -168,9 +193,10 @@ export function EquipmentView() {
       <PageHeader title={e.name} icon={Cog} crumbs={[{ label: 'سجل المعدات', to: '/equipment' }]}
         chips={<>{!e.isActive && <Badge tone="muted">موقوفة</Badge>}{openT && <Badge tone={openT.overdue ? 'crit' : 'info'} dot>{openT.overdue ? `إرجاع متأخر ${openT.daysLate} يوم` : 'منقولة'}</Badge>}</>}
         subtitle={<><span className="num">{e.code}</span> · {e.type} · {e.site ?? 'بلا موقع'}{e.project && ` · ${e.project}`}</>}
-        actions={d.can.edit && <>
-          <Button variant="quiet" icon={Pencil} onClick={() => setMode('edit')}>تعديل</Button>
-          {e.customerId && !openT && <Button variant="primary" icon={ArrowLeftRight} onClick={() => setMode(mode === 'transfer' ? '' : 'transfer')}>نقل لموقع آخر</Button>}
+        actions={<>
+          <DocExport title="ملف المعدة" no={e.code} path={`/api/equipment/${e.id}`} data={d} fields={EQ_FIELDS} sheets={EQ_SHEETS} />
+          {d.can.edit && <Button variant="quiet" icon={Pencil} onClick={() => setMode('edit')}>تعديل</Button>}
+          {d.can.edit && e.customerId && !openT && <Button variant="primary" icon={ArrowLeftRight} onClick={() => setMode(mode === 'transfer' ? '' : 'transfer')}>نقل لموقع آخر</Button>}
         </>} />
       <StatStrip label="الاستهلاك" min={150}>
         <StatTile label="لترات الفترة" value={n0(u.liters)} sub={`${u.times} صرف`} icon={Fuel} data-k="liters" />

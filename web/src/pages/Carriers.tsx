@@ -5,7 +5,7 @@ import { BadgeCheck, Building2, Gauge, Handshake, Plus, Route, Save, Truck, User
 import { api, can, fmt, post } from '../api'
 import { useMe } from '../App'
 import { useAction, useDrivers, useVehicles } from '../ui'
-import { Badge, Button, CellText, compact, DataTable, Drawer, Field, InsightBand, InsightCard, ListCard, PageHeader, RankBars, SearchInput, StatusTabs, Toolbar, type Column } from '../ds'
+import { Badge, Button, CellText, compact, DataTable, Drawer, Field, InsightBand, InsightCard, ListCard, PageHeader, RankBars, SearchInput, StatusTabs, Toolbar, type Column, ExportButton, xcols, filterText } from '../ds'
 import { matches } from './adminKit'
 import { SERVICES, useCarriers, type Carrier } from '../sales'
 
@@ -28,13 +28,16 @@ export default function Carriers() {
 
   const cols: Column<Carrier>[] = [
     { key: 'n', header: 'الناقل', sm: 'lead', render: c => <span className="sl-carrier"><span className={`sl-carrier-ic${c.approved ? ' ok' : ''}`}>{c.approved ? <BadgeCheck size={17} aria-hidden /> : <Building2 size={17} aria-hidden />}</span>
-      <CellText main={c.name} sub={[c.contactName, c.phone].filter(Boolean).join(' · ') || (c.crNo ? `س.ت ${c.crNo}` : undefined)} strong /></span> },
-    { key: 's', header: 'الخدمات', wrap: true, render: c => c.services.length ? <span className="sl-chips">{c.services.map(s => <span key={s} className="sl-tag">{s}</span>)}</span> : <span className="sub">—</span> },
-    { key: 't', header: 'الشاحنات', num: true, render: c => <CellText main={fmt(c.trucks)} sub={c.capacity ? `${compact(c.capacity)} لتر` : undefined} mainNum subNum /> },
-    { key: 'd', header: 'السائقون', num: true, render: c => fmt(c.drivers) },
-    { key: 'o', header: 'رحلات مفتوحة', num: true, render: c => c.openTrips ? <b className="num">{c.openTrips}</b> : <span className="sub num">0</span> },
-    { key: 'p', header: 'السداد', num: true, render: c => <span className="num">{c.paymentDays} يوم</span> },
-    { key: 'st', header: 'الحالة', sm: 'full', render: c => !c.isActive ? <Badge tone="muted" dot>موقوف</Badge> : c.approved ? <Badge tone="ok" dot>معتمد</Badge> : <Badge tone="warn" dot>غير معتمد</Badge> },
+      <CellText main={c.name} sub={[c.contactName, c.phone].filter(Boolean).join(' · ') || (c.crNo ? `س.ت ${c.crNo}` : undefined)} strong /></span>,
+      x: [{ path: 'name' }, { path: 'crNo', label: 'السجل التجاري' }, { path: 'contactName', label: 'المسؤول' }, { path: 'phone', label: 'الجوال' }] },
+    { key: 's', header: 'الخدمات', wrap: true, render: c => c.services.length ? <span className="sl-chips">{c.services.map(s => <span key={s} className="sl-tag">{s}</span>)}</span> : <span className="sub">—</span>, x: { path: 'services' } },
+    { key: 't', header: 'الشاحنات', num: true, render: c => <CellText main={fmt(c.trucks)} sub={c.capacity ? `${compact(c.capacity)} لتر` : undefined} mainNum subNum />,
+      x: [{ path: 'trucks', type: 'int', sum: true }, { path: 'capacity', label: 'السعة (لتر)', type: 'number', sum: true }] },
+    { key: 'd', header: 'السائقون', num: true, render: c => fmt(c.drivers), x: { path: 'drivers', type: 'int', sum: true } },
+    { key: 'o', header: 'رحلات مفتوحة', num: true, render: c => c.openTrips ? <b className="num">{c.openTrips}</b> : <span className="sub num">0</span>, x: { path: 'openTrips', type: 'int', sum: true } },
+    { key: 'p', header: 'السداد', num: true, render: c => <span className="num">{c.paymentDays} يوم</span>, x: { path: 'paymentDays', label: 'مهلة السداد (يوم)', type: 'int' } },
+    { key: 'st', header: 'الحالة', sm: 'full', render: c => !c.isActive ? <Badge tone="muted" dot>موقوف</Badge> : c.approved ? <Badge tone="ok" dot>معتمد</Badge> : <Badge tone="warn" dot>غير معتمد</Badge>,
+      x: [{ path: 'approved', label: 'معتمد', type: 'bool' }, { path: 'isActive', label: 'نشط', type: 'bool' }] },
   ]
 
   return (
@@ -57,7 +60,10 @@ export default function Carriers() {
         tabs={<StatusTabs label="حالة الناقل" value={filter} onChange={k => setFilter(k as Filter)} items={[
           { key: '', label: 'الكل', count: rows.length }, { key: 'approved', label: 'معتمد', count: approved.length },
           { key: 'pending', label: 'غير معتمد', count: by('pending').length, tone: 'warn' }, { key: 'inactive', label: 'موقوف', count: by('inactive').length }]} />}
-        toolbar={<Toolbar end={<span className="sub"><b className="num">{shown.length}</b> ناقل</span>}>
+        toolbar={<Toolbar end={<><ExportButton title="الناقلون" path="/api/carriers" columns={xcols(cols)} filters={filterText([['الحالة', { approved: 'معتمد', pending: 'غير معتمد', inactive: 'موقوف' }[filter as string]], ['بحث', q]])}
+            where={{ eq: filter === 'approved' ? { approved: ['true'], isActive: ['true'] } : filter === 'pending' ? { approved: ['false'], isActive: ['true'] } : filter === 'inactive' ? { isActive: ['false'] } : undefined,
+              q: q || undefined, qPaths: ['name', 'contactName', 'phone', 'crNo', 'services'] }} />
+          <span className="sub"><b className="num">{shown.length}</b> ناقل</span></>}>
           <SearchInput value={q} onChange={e => setQ(e.target.value)} placeholder="ابحث بالاسم أو الخدمة أو الجوال" aria-label="بحث في الناقلين" maxLength={60} />
         </Toolbar>}>
         <DataTable columns={cols} rows={list.data ? shown : undefined} rowKey={c => c.id} loading={list.isLoading} error={list.error} onRowClick={c => show(c)}

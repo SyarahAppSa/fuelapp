@@ -108,7 +108,7 @@ public class InvoiceRegisterController(FuelUpDb db, ActorAccessor actor) : Contr
         if (fs != null) set = set.Where(i => (i.IssuedAt ?? i.CreatedAt) >= fs);
         if (te != null) set = set.Where(i => (i.IssuedAt ?? i.CreatedAt) < te);
         if (!string.IsNullOrWhiteSpace(q)) { var t = q.Trim(); set = set.Where(i => i.No.Contains(t) || i.CustomerName.Contains(t)); }
-        var all = await InvoiceBook.RowsAsync(db, set);
+        var all = await InvoiceBook.RowsAsync(db, set, ExportMode.Cap(HttpContext, 5000));
         bool Match(InvoiceRow r) => status switch
         {
             "Draft" => r.State == "draft", "Issued" => r.State != "draft", "unpaid" => r.Outstanding > 0, "paid" => r.State == "paid", "overdue" => r.Overdue, _ => true,
@@ -119,7 +119,7 @@ public class InvoiceRegisterController(FuelUpDb db, ActorAccessor actor) : Contr
         var customers = all.Where(r => r.Outstanding > 0).GroupBy(r => new { r.Inv.CustomerId, r.Inv.CustomerName })
             .Select(g => new { id = g.Key.CustomerId, name = g.Key.CustomerName, outstanding = g.Sum(r => r.Outstanding), overdue = g.Where(r => r.Overdue).Sum(r => r.Outstanding) })
             .OrderByDescending(x => x.outstanding).Take(12).ToList();
-        return Ok(new { rows = rows.Take(1000).Select(InvoiceBook.View), totals = InvoiceBook.Totals(all), tabs, customers, asOf = ContractsController.Today() });
+        return Ok(new { rows = rows.Take(ExportMode.Cap(HttpContext, 1000)).Select(InvoiceBook.View), totals = InvoiceBook.Totals(all), tabs, customers, asOf = ContractsController.Today() });
     }
 
     private FileContentResult Excel(List<InvoiceRow> rows, DateOnly? from, DateOnly? to, string? status)

@@ -5,10 +5,17 @@ import { api, can, ksa, post } from '../api'
 import { useMe } from '../App'
 import { useAction, useCustomers, useDrivers, useVehicles, type Customer, type Vehicle } from '../ui'
 import { LeavesPanel, VehicleStatusForm } from './Readiness'
-import { Badge, Button, CellText, DataTable, ListCard, Modal, PageHeader, SearchInput, StatusTabs, Toolbar, type Column } from '../ds'
+import { Badge, Button, CellText, DataTable, ExportButton, ListCard, type XField, Modal, PageHeader, SearchInput, StatusTabs, Toolbar, type Column } from '../ds'
 
 interface VA { id: string; vehicleId: string; driverId: string; from: string; to?: string }
 interface CA { id: string; customerId: string; driverId: string; from: string; to?: string }
+
+// «تنزيل Excel»: the full assignment log (every period, the current one marked), joined server-side with plates and names
+const VA_X: XField[] = [{ path: 'plate', label: 'اللوحة' }, { path: 'internalNo', label: 'الرقم الداخلي' }, { path: 'driver', label: 'السائق', fallback: 'بدون سائق' },
+  { path: 'from', label: 'من', type: 'datetime' }, { path: 'to', label: 'إلى', type: 'datetime' }, { path: 'open', label: 'الإسناد الحالي', type: 'bool' },
+  { path: 'vehicleStatus', label: 'حالة المركبة', map: { Active: 'في الخدمة', Suspended: 'موقوفة', OutOfService: 'خارج الخدمة' } }]
+const CA_X: XField[] = [{ path: 'customer', label: 'العميل' }, { path: 'site', label: 'الموقع' }, { path: 'driver', label: 'السائق الافتراضي', fallback: 'بدون' },
+  { path: 'from', label: 'من', type: 'datetime' }, { path: 'to', label: 'إلى', type: 'datetime' }, { path: 'open', label: 'الإسناد الحالي', type: 'bool' }]
 
 const vStatus = (v: Vehicle) => v.status === 'Suspended' ? 'موقوفة' : v.status === 'OutOfService' ? 'خارج الخدمة' : 'في الخدمة'
 
@@ -77,7 +84,8 @@ export default function Assignments() {
               { key: 'nodrv', label: 'بلا سائق', count: vs.length - withDriver, tone: 'warn' },
               { key: 'out', label: 'موقوفة أو خارج الخدمة', count: out, tone: 'crit' },
             ]} /></>}
-          toolbar={<Toolbar end={<span className="ds-count num">{vRows?.length ?? 0} مركبة</span>}>
+          toolbar={<Toolbar end={<><span className="ds-count num">{vRows?.length ?? 0} مركبة</span>
+            <ExportButton title="سجل إسناد المركبات" path="/api/assignments/vehicles" columns={VA_X} label="تنزيل السجل Excel" filters="كل فترات الإسناد (الحالي معلَّم)" /></>}>
             <SearchInput placeholder="ابحث باللوحة أو الرقم الداخلي أو السائق…" value={vText} onChange={e => setVText(e.target.value)} aria-label="بحث في المركبات" />
           </Toolbar>}>
           <DataTable columns={vCols} rows={vRows} loading={vehicles.isLoading} rowKey={v => v.id} rowClass={v => v.status && v.status !== 'Active' ? 'flag' : undefined}
@@ -90,7 +98,8 @@ export default function Assignments() {
               { key: 'all', label: 'الكل', count: customers.data?.length ?? 0 },
               { key: 'nodrv', label: 'بلا سائق افتراضي', count: custNoDriver, tone: 'warn' },
             ]} /></>}
-          toolbar={<Toolbar end={<span className="ds-count num">{cRows?.length ?? 0} عميل</span>}>
+          toolbar={<Toolbar end={<><span className="ds-count num">{cRows?.length ?? 0} عميل</span>
+            <ExportButton title="سجل السائق الافتراضي" path="/api/assignments/customers" columns={CA_X} label="تنزيل السجل Excel" filters="كل فترات الإسناد (الحالي معلَّم)" /></>}>
             <SearchInput placeholder="ابحث باسم العميل أو الموقع أو السائق…" value={cText} onChange={e => setCText(e.target.value)} aria-label="بحث في العملاء" />
           </Toolbar>}>
           <DataTable columns={cCols} rows={cRows} loading={customers.isLoading} rowKey={c => c.id}

@@ -1,9 +1,6 @@
 // Shared bits of the carrier / contractor / consultant portal: number formats, the period filter (KSA days, kept in the URL), the Excel button.
-import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { FileSpreadsheet } from 'lucide-react'
-import { download } from '../api'
-import { Button, DateFilter, useToast } from '../ds'
+import { DateFilter, ExportButton } from '../ds'
 
 export const PORTAL_ROLES = ['Carrier', 'Contractor', 'Consultant'] as const
 export const isPortalRole = (role?: string) => role === 'Carrier' || role === 'Contractor' || role === 'Consultant'
@@ -28,12 +25,7 @@ export function usePeriod(defaultFrom: string = ksaMonthStart()) {
   return { from, to, set, qs, label, filter: <DateFilter from={from} to={to} onChange={set} /> }
 }
 
-/** «Excel» button: downloads the server's file for the same filter as the screen. */
-export function ExcelButton({ path, file }: { path: string; file: string }) {
-  const toast = useToast()
-  const [busy, setBusy] = useState(false)
-  return <Button icon={FileSpreadsheet} loading={busy} data-act="excel" onClick={async () => {
-    setBusy(true)
-    try { await download(path, file) } catch (e) { toast({ tone: 'crit', text: (e as Error).message }) } finally { setBusy(false) }
-  }}>Excel</Button>
+/** «تنزيل Excel» of the server's own workbook for the same filter as the screen (the shared button; data-act="excel"). */
+export function ExcelButton({ path, title }: { path: string; title: string }) {
+  return <ExportButton portal title={title} href={path} />
 }

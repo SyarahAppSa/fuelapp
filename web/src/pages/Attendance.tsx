@@ -1,12 +1,12 @@
 // «الحضور والانصراف»: my punch (one big button, phone first), my last 30 days, and for supervisors the team's period with corrections.
 import { useEffect, useState, type FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { CalendarDays, CircleCheck, Clock, Download, LogIn, LogOut, MapPin, Pencil, TimerOff, Timer, UserRoundCheck, UsersRound } from 'lucide-react'
-import { api, can, download, ksa, post } from '../api'
+import { CalendarDays, CircleCheck, Clock, LogIn, LogOut, MapPin, Pencil, TimerOff, Timer, UserRoundCheck, UsersRound } from 'lucide-react'
+import { api, can, ksa, post } from '../api'
 import { useMe } from '../App'
 import { ksaMonthStart, ksaToday } from '../glossary'
 import { useAction } from '../ui'
-import { DayChart, Donut, InsightBand, InsightCard, RankBars, daysText } from '../ds'
+import { DayChart, Donut, InsightBand, InsightCard, RankBars, daysText, ExportButton } from '../ds'
 import { Avatar, Badge, Button, CellText, DataTable, DateRange, Drawer, EmptyState, Field, ListCard, PageHeader, Pager, SearchInput, StatusCell, StatusTabs, Tabs, Toolbar, useDebounced, type Column, type Tone } from '../ds'
 import { matches, usePaged } from './adminKit'
 
@@ -140,7 +140,7 @@ export default function Attendance() {
             <h2 className="adm-h2"><UsersRound size={18} aria-hidden />حضور الموظفين</h2>
             <div className="row">
               <Tabs variant="seg" label="العرض" value={tview} onChange={setTview} items={[{ key: 'rec', label: 'السجلات' }, { key: 'emp', label: 'حسب الموظف' }]} />
-              {can(me, 'Export', 'Edit') && <Button variant="quiet" icon={Download} onClick={() => download(`/api/attendance?from=${range.from}&to=${range.to}&format=xlsx`, `الحضور-${range.from}-${range.to}.xlsx`)}>تصدير Excel</Button>}
+              <ExportButton title="الحضور" file={`الحضور ${range.from} ${range.to}`} href={`/api/attendance?from=${range.from}&to=${range.to}&format=xlsx`} />
             </div>
           </div>
           <InsightBand id="attendance" label="ملخص الحضور" loading={team.isLoading} error={team.error} scope={`${range.from} — ${range.to}${dq ? ' · بالبحث' : ''}`} kpis={[

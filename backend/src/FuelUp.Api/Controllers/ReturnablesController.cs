@@ -32,7 +32,7 @@ public class ReturnablesController(FuelUpDb db, ActorAccessor actor, AuditWriter
         var a = await Need(PermissionLevel.View);
         var q = db.ReturnableBatches.AsQueryable();
         if (siteId is { } s) q = q.Where(b => b.CustomerId == s);
-        var rows = await Returnables.ViewsAsync(db, await q.OrderByDescending(b => b.DeliveredAt).Take(2000).ToListAsync(), a.Can(Section.Costs));
+        var rows = await Returnables.ViewsAsync(db, await q.OrderByDescending(b => b.DeliveredAt).Take(ExportMode.Cap(HttpContext, 2000)).ToListAsync(), a.Can(Section.Costs));
         if (overdue) rows = rows.Where(r => r.DaysLate > 0).ToList();
         else if (open) rows = rows.Where(r => r.Outstanding > 0).ToList();
         return Ok(new { summary = Returnables.Summary(rows), rows });

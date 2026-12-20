@@ -9,7 +9,7 @@ import { api, can, post, type Me } from '../api'
 import { TripLink } from '../ui'
 import { qrDataUrl } from '../custody'
 import {
-  Alert, Badge, Button, Card, CellText, DataTable, DateCell, Drawer, EmptyState, FactList, Field, Modal, PageHeader, Skeleton, StatStrip, StatTile, StatusTabs, ListCard, useToast, type Column,
+  Alert, Badge, Button, Card, CellText, DataTable, DateCell, DocExport, Drawer, EmptyState, ExportButton, filterText, type XField, type XSheet, FactList, Field, Modal, PageHeader, Skeleton, StatStrip, StatTile, StatusTabs, ListCard, useToast, type Column,
 } from '../ds'
 import { KIND_LABEL, day, n0, rtQr, useSitePicks, type ReturnableBatch, type ReturnableKind, type ReturnableSummary, type SiteReturnables as SiteData } from '../sitegaps'
 
@@ -27,6 +27,22 @@ export const batchCols = (onOpen?: (b: ReturnableBatch) => void, site = true): C
   { key: 'out', header: 'في الموقع', num: true, render: b => <b>{b.outstanding}</b> },
   { key: 'due', header: 'موعد الإرجاع', render: b => <CellText mainNum main={day(b.dueBack)} sub={b.tripNo ? `الرحلة ${b.tripNo}` : undefined} subNum /> },
   { key: 'st', header: 'الحالة', render: b => <Badge tone={stateTone(b)} dot>{b.stateLabel}</Badge> },
+]
+
+export const RET_X: XField[] = [
+  { path: 'code', label: 'الدفعة' }, { path: 'kindLabel', label: 'النوع' }, { path: 'description', label: 'الوصف' }, { path: 'site', label: 'الموقع' },
+  { path: 'qty', label: 'سُلّم', type: 'int', sum: true }, { path: 'returned', label: 'أُرجع', type: 'int', sum: true }, { path: 'lost', label: 'مفقود', type: 'int', sum: true },
+  { path: 'damaged', label: 'تالف', type: 'int', sum: true }, { path: 'outstanding', label: 'في الموقع', type: 'int', sum: true }, { path: 'deliveredAt', label: 'تاريخ التسليم', type: 'date' },
+  { path: 'dueBack', label: 'موعد الإرجاع', type: 'date' }, { path: 'daysLate', label: 'أيام التأخير', type: 'int' }, { path: 'stateLabel', label: 'الحالة' },
+  { path: 'tripNo', label: 'الرحلة' }, { path: 'orderNo', label: 'الطلب' }, { path: 'unitValue', label: 'قيمة الوحدة', type: 'money' },
+  { path: 'lateFeePerDay', label: 'رسم التأخير/يوم', type: 'money' }, { path: 'suggestedCharge', label: 'الرسوم المقترحة', type: 'money', sum: true }, { path: 'note', label: 'ملاحظة' },
+]
+const BATCH_FIELDS: XField[] = RET_X.map(c => ({ ...c, path: `batch.${c.path}`, sum: undefined }))
+const BATCH_SHEETS: XSheet[] = [
+  { name: 'الحركات', rows: 'movements', columns: [{ path: 'typeLabel', label: 'الحركة' }, { path: 'qty', label: 'العدد', type: 'int', sum: true }, { path: 'at', label: 'التاريخ', type: 'datetime' },
+    { path: 'by', label: 'بواسطة' }, { path: 'tripNo', label: 'الرحلة' }, { path: 'note', label: 'ملاحظة' }] },
+  { name: 'رسوم الإرجاع', rows: 'charges', columns: [{ path: 'amount', label: 'المبلغ', type: 'money', sum: true },
+    { path: 'status', label: 'الحالة', map: { Pending: 'بانتظار الاعتماد', Approved: 'معتمدة', Rejected: 'مرفوضة' } }, { path: 'createdAt', label: 'التاريخ', type: 'datetime' }, { path: 'note', label: 'ملاحظة' }] },
 ]
 
 /** «القابلة للإرجاع» on the site page: balance per kind, the site's batches, new delivery. */
@@ -146,7 +162,8 @@ export function BatchDrawer({ id, onClose }: { id: string | null; onClose: () =>
           <div className="sg-qr">
             <img src={qrDataUrl(rtQr(b.code), 4)} alt={`QR ${b.code}`} />
             <div><b className="num">{b.code}</b><div>{b.kindLabel} × <span className="num">{b.qty}</span></div><div className="sub">{b.site}</div>
-              <Button size="sm" variant="quiet" icon={Printer} to={`/returnables/labels?ids=${b.id}`}>طباعة الملصقات</Button></div>
+              <Button size="sm" variant="quiet" icon={Printer} to={`/returnables/labels?ids=${b.id}`}>طباعة الملصقات</Button>
+              <DocExport compact title="دفعة قابلة للإرجاع" no={b.code} path={`/api/returnables/batches/${b.id}`} data={d} fields={BATCH_FIELDS} sheets={BATCH_SHEETS} date={b.deliveredAt} /></div>
           </div>
           <FactList items={[
             { k: 'الحالة', v: <Badge tone={stateTone(b)} dot>{b.stateLabel}</Badge> },
@@ -229,7 +246,9 @@ export default function Returnables({ me }: { me?: Me }) {
           { key: 'open', label: 'في المواقع' }, { key: 'overdue', label: 'متأخرة', count: s?.overdue, tone: 'crit' }, { key: 'all', label: 'الكل', count: s?.batches },
         ]} />}
         toolbar={<div className="ds-toolbar sg-toolbar"><select aria-label="الموقع" value={site} onChange={e => set('site', e.target.value)}><option value="">كل المواقع</option>{sites.data?.map(x => <option key={x.id} value={x.id}>{x.name} — {x.site}</option>)}</select>
-          <span className="ds-count num">{rows?.length ?? ''}</span></div>}>
+          <span className="ds-count num">{rows?.length ?? ''}</span>
+          <ExportButton title="القابلة للإرجاع" path={`/api/returnables?${qs}`} columns={RET_X} rows="rows"
+            filters={filterText([['العرض', tab === 'overdue' ? 'متأخرة' : tab === 'open' ? 'في المواقع' : 'الكل'], ['الموقع', site && sites.data?.find(x => x.id === site)?.name]])} /></div>}>
         <DataTable className="ds-table stack" columns={batchCols(b => setOpen(b.id))} rows={rows} loading={q.isLoading} error={q.error} rowKey={b => b.id}
           onRowClick={b => setOpen(b.id)} rowClass={b => b.state === 'overdue' ? 'flag' : undefined} rowAttrs={b => ({ 'data-code': b.code, 'data-state': b.state })}
           empty={<EmptyState icon={Boxes} title={tab === 'overdue' ? 'لا توجد دفعات متأخرة.' : 'لا توجد دفعات.'} />} />

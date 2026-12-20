@@ -322,7 +322,8 @@ public class FillReportsController(FuelUpDb db, ActorAccessor actor, AuditWriter
         var band = insights ? await Insights(query, from, to, tol) : null;   // every filter but the status
         if (status is { } st) query = query.Where(x => x.Status == st);
         var total = await query.CountAsync();
-        var rows = await query.OrderByDescending(x => x.StartedAt).Skip((Math.Max(page, 1) - 1) * 30).Take(30).ToListAsync();
+        var (pg, size) = ExportMode.Paging(HttpContext, page, 30, 30);
+        var rows = await query.OrderByDescending(x => x.StartedAt).Skip((pg - 1) * size).Take(size).ToListAsync();
         return Ok(new
         {
             total, page, insights = band,

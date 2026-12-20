@@ -6,8 +6,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Boxes, Building, Cog, Container, Droplets, Fuel, KeyRound, PackageCheck, PenLine, Receipt, TriangleExclamationPoint } from 'lucide-react'
 import { api, blobUrl } from '../api'
 import {
-  Badge, Button, Card, CellText, DataTable, DateCell, EmptyState, ListCard, Modal, PageHeader, Progress, Skeleton, StatStrip, StatTile, Toolbar, type Column,
-} from '../ds'
+  Badge, Button, Card, CellText, DataTable, DateCell, EmptyState, ListCard, Modal, PageHeader, Progress, Skeleton, StatStrip, StatTile, Toolbar, type Column, DocExport, ExportButton, type XField } from '../ds'
 import { ExcelButton, liters, money, usePeriod } from './common'
 import { usePortalSites } from './sites'
 
@@ -18,7 +17,10 @@ export function ContractorSites() {
   const low = (q.data ?? []).flatMap(s => s.tanks).filter(t => t.low).length
   return (
     <>
-      <PageHeader title="مواقعي" icon={Building} subtitle="أرصدة خزانات مواقعك الآن، والطلبات المفتوحة لها. افتح الموقع لمعادلة الرصيد والاستلامات والاستهلاك حسب المعدة." />
+      <PageHeader title="مواقعي" icon={Building} actions={<ExportButton portal title="مواقعي" path="/api/portal/sites" sheets={[
+        { name: 'المواقع', columns: [{ path: 'name', label: 'الموقع' }, { path: 'project', label: 'المشروع' }, { path: 'site', label: 'العنوان' }, { path: 'tanks.length', label: 'الخزانات', type: 'count', sum: true },
+          { path: 'openOrders', label: 'طلبات مفتوحة', type: 'int', sum: true }, { path: 'openQty', label: 'الكمية المفتوحة', type: 'number', sum: true }] },
+        { name: 'الخزانات', rows: '[].tanks[]', columns: PORTAL_TANK_X }]} />} subtitle="أرصدة خزانات مواقعك الآن، والطلبات المفتوحة لها. افتح الموقع لمعادلة الرصيد والاستلامات والاستهلاك حسب المعدة." />
       {low > 0 && <div className="pt-warn" role="status" data-low={low}><TriangleExclamationPoint size={17} aria-hidden /> {low === 1 ? 'خزان واحد تحت حد الأمان' : `${low} خزانات تحت حد الأمان`}، اطلب التوريد قبل نفاد الرصيد.</div>}
       {q.error && <div className="err" role="alert">{(q.error as Error).message}</div>}
       {q.isLoading && <Card><Skeleton lines={4} h={16} gap={12} /></Card>}
@@ -95,7 +97,17 @@ export function ContractorSite() {
   return (
     <>
       <PageHeader title={site?.name ?? d?.site.name ?? 'الموقع'} icon={Building} crumbs={[{ label: 'مواقعي', to: '/portal/sites' }]}
-        subtitle={[site?.project, site?.site ?? d?.site.site].filter(Boolean).join(' · ')} />
+        subtitle={[site?.project, site?.site ?? d?.site.site].filter(Boolean).join(' · ')}
+        actions={d && <DocExport portal title="معادلة رصيد الموقع" no={d.site.name} path={`/api/portal/sites/${id}/consumption?${p.qs}`} data={d} date={p.to} fields={[
+          { path: 'site.name', label: 'الموقع' }, { path: 'site.site', label: 'العنوان' }, { path: 'totals.received', label: 'المستلم', type: 'number' }, { path: 'totals.issued', label: 'المصروف', type: 'number' },
+          { path: 'totals.direct', label: 'تزويد مباشر', type: 'number' }, { path: 'totals.consumed', label: 'الاستهلاك', type: 'number' }, { path: 'totals.closing', label: 'رصيد الإقفال', type: 'number' }]}
+          sheets={[{ name: 'الخزانات', rows: 'tanks', columns: [{ path: 'name', label: 'الخزان' }, { path: 'product', label: 'المنتج' }, { path: 'opening', label: 'الافتتاحي', type: 'number', sum: true },
+            { path: 'received', label: 'المستلم', type: 'number', sum: true }, { path: 'issued', label: 'المصروف', type: 'number', sum: true }, { path: 'transfers', label: 'التحويلات', type: 'number', sum: true },
+            { path: 'counts', label: 'فروق الجرد', type: 'number', sum: true }, { path: 'closing', label: 'الإقفال', type: 'number', sum: true }, { path: 'balanceNow', label: 'الرصيد الآن', type: 'number', sum: true }] },
+            { name: 'الاستلامات', rows: 'tanks[].receipts[]', columns: [{ path: 'at', label: 'الوقت', type: 'datetime' }, { path: 'tripNo', label: 'الرحلة' }, { path: 'orderNo', label: 'الطلب' },
+              { path: 'qty', label: 'الكمية', type: 'number', sum: true }, { path: 'meterDelivered', label: 'عداد التسليم', type: 'number' }, { path: 'receiptNo', label: 'سند الاستلام' }] },
+            { name: 'المعدات', rows: 'equipment', columns: [{ path: 'equipment', label: 'المعدة' }, { path: 'liters', label: 'اللترات', type: 'number', sum: true }, { path: 'fromTank', label: 'من الخزان', type: 'number', sum: true },
+              { path: 'direct', label: 'مباشر', type: 'number', sum: true }, { path: 'times', label: 'المرات', type: 'int', sum: true }, { path: 'meterSpan', label: 'تقدم العداد', type: 'number' }, { path: 'litersPerUnit', label: 'لتر/وحدة', type: 'number' }] }]} />} />
       <Toolbar className="pt-filter">{p.filter}</Toolbar>
       {q.error && <div className="err" role="alert">{(q.error as Error).message}</div>}
       <StatStrip label="خلاصة الفترة" min={150}>
@@ -136,6 +148,12 @@ function Term({ k, v, tone, strong, data }: { k: string; v: string; tone?: 'ok';
 }
 
 // ── «التوريدات» ──────────────────────────────────────────────────────────────────────────────────────────────
+const DELIVERY_X: XField[] = [{ path: 'no', label: 'الرحلة' }, { path: 'site', label: 'الموقع' }, { path: 'orderNo', label: 'الطلب' }, { path: 'product', label: 'المنتج' }, { path: 'at', label: 'الوقت', type: 'datetime' },
+  { path: 'delivered', label: 'المسلّم', type: 'number', sum: true }, { path: 'received', label: 'المستلم', type: 'number', sum: true }, { path: 'meter', label: 'قراءة العداد', type: 'number' },
+  { path: 'receiptNo', label: 'سند الاستلام' }, { path: 'direct', label: 'تزويد مباشر', type: 'number', sum: true }, { path: 'equipment', label: 'المعدات' }, { path: 'recipient', label: 'المستلم' }]
+const PORTAL_TANK_X: XField[] = [{ path: 'name', label: 'الخزان' }, { path: 'product', label: 'المنتج' }, { path: 'capacity', label: 'السعة', type: 'number', sum: true }, { path: 'balance', label: 'الرصيد', type: 'number', sum: true },
+  { path: 'safetyLevel', label: 'حد الأمان', type: 'number' }, { path: 'low', label: 'تحت حد الأمان', type: 'bool' }]
+
 interface DeliveryStop {
   seq: number; site: string; delivered: number; target: 'tank' | 'equipment'; equipment?: string; equipmentMeter?: number; operator?: string
   recipient?: { name: string; phone?: string; method: 'Signature' | 'Code'; at: string; signature: boolean } | null
@@ -214,7 +232,12 @@ export function ContractorDeliveries() {
         <StatTile label="منها تزويد مباشر للمعدات" value={liters(s?.direct)} unit="لتر" data-total="direct" />
         <StatTile label="مؤكدة من المستلم" value={s ? s.confirmed : '—'} unit="رحلة" tone="ok" data-total="confirmed" />
       </StatStrip>
-      <ListCard data-list="deliveries" toolbar={<Toolbar end={<span className="ds-count num">{q.data?.rows.length ?? 0}</span>}>
+      <ListCard data-list="deliveries" toolbar={<Toolbar end={<><span className="ds-count num">{q.data?.rows.length ?? 0}</span>
+        <ExportButton portal title="التوريدات" path={`/api/portal/deliveries?${p.qs}${siteId ? `&siteId=${siteId}` : ''}`} sheets={[{ name: 'التوريدات', rows: 'rows', columns: DELIVERY_X },
+          { name: 'نقاط التسليم', rows: 'rows[].stops[]', columns: [{ path: 'seq', label: '#', type: 'int' }, { path: 'site', label: 'الموقع' }, { path: 'delivered', label: 'المسلّم', type: 'number', sum: true },
+            { path: 'target', label: 'إلى', map: { tank: 'خزان', equipment: 'معدة' } }, { path: 'equipment', label: 'المعدة' }, { path: 'equipmentMeter', label: 'عداد المعدة', type: 'number' },
+            { path: 'recipient.name', label: 'المستلم' }, { path: 'recipient.at', label: 'وقت الاستلام', type: 'datetime' }] }]}
+          filters={`الفترة ${p.from} ← ${p.to}${siteId ? ` · الموقع: ${sites.data?.find(x => x.id === siteId)?.name ?? ''}` : ''}`} /></>}>
         {(sites.data?.length ?? 0) > 1 && <select aria-label="الموقع" value={siteId} onChange={e => setSiteId(e.target.value)}><option value="">كل المواقع</option>{sites.data?.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}
         {p.filter}</Toolbar>}>
         <DataTable columns={cols} rows={q.data?.rows} rowKey={r => r.id} loading={q.isLoading} error={q.error} rowAttrs={r => ({ 'data-trip': r.no })}
@@ -259,14 +282,14 @@ export function SiteCosts() {
   return (
     <>
       <PageHeader title="تكلفة المواقع" icon={Receipt} subtitle="ما فُوتر على كل موقع من فواتير صادرة، والمدفوع والمتبقي، والتكلفة لكل لتر مسلّم."
-        actions={<ExcelButton path={`/api/portal/site-costs?${p.qs}&format=xlsx`} file={`site-costs-${p.from}-${p.to}.xlsx`} />} />
+/>
       <StatStrip label="إجماليات الفترة" min={160}>
         <StatTile label="اللترات المفوترة" value={liters(s?.liters)} unit="لتر" scopeLabel={p.label} data-total="liters" />
         <StatTile label="الإجمالي" value={money(s?.total)} unit="ر.س" tone="info" data-total="total" />
         <StatTile label="المدفوع" value={money(s?.paid)} unit="ر.س" tone="ok" data-total="paid" />
         <StatTile label="المتبقي" value={money(s?.due)} unit="ر.س" tone={s?.due ? 'warn' : ''} data-total="due" />
       </StatStrip>
-      <ListCard data-list="site-costs" toolbar={<Toolbar>{p.filter}</Toolbar>}>
+      <ListCard data-list="site-costs" toolbar={<Toolbar end={<ExcelButton path={`/api/portal/site-costs?${p.qs}&format=xlsx`} title={`تكلفة المواقع ${p.from} ${p.to}`} />}>{p.filter}</Toolbar>}>
         <DataTable columns={scols} rows={q.data?.sites} rowKey={r => r.siteId} loading={q.isLoading} error={q.error} rowAttrs={r => ({ 'data-site': r.site })}
           empty="لا مواقع." />
       </ListCard>
@@ -300,7 +323,12 @@ export function ContractorReturnables() {
   ]
   return (
     <>
-      <PageHeader title="القابلة للإرجاع" icon={Boxes} subtitle="الطبالي وحاويات IBC والبراميل الموجودة في مواقعك ومواعيد إرجاعها. أرجِعها في موعدها لتجنّب رسوم التأخير." />
+      <PageHeader title="القابلة للإرجاع" icon={Boxes} actions={<ExportButton portal title="القابلة للإرجاع" path="/api/portal/returnables" sheets={[{ name: 'الدفعات', rows: '[].batches[]', columns: [
+        { path: 'code', label: 'الدفعة' }, { path: 'kindLabel', label: 'النوع' }, { path: 'description', label: 'الوصف' }, { path: 'qty', label: 'سُلّم', type: 'int', sum: true }, { path: 'returned', label: 'أُرجع', type: 'int', sum: true },
+        { path: 'lost', label: 'مفقود', type: 'int', sum: true }, { path: 'damaged', label: 'تالف', type: 'int', sum: true }, { path: 'outstanding', label: 'لديكم', type: 'int', sum: true },
+        { path: 'deliveredAt', label: 'سُلّم في', type: 'date' }, { path: 'dueBack', label: 'موعد الإرجاع', type: 'date' }, { path: 'daysLate', label: 'أيام التأخير', type: 'int' }, { path: 'stateLabel', label: 'الحالة' }, { path: 'tripNo', label: 'الرحلة' }] },
+        { name: 'الأرصدة حسب الموقع', columns: [{ path: 'site.name', label: 'الموقع' }, { path: 'summary.outstanding', label: 'لديكم', type: 'int', sum: true }, { path: 'summary.overdue', label: 'دفعات متأخرة', type: 'int', sum: true },
+          { path: 'summary.overdueItems', label: 'وحدات متأخرة', type: 'int', sum: true }] }]} />} subtitle="الطبالي وحاويات IBC والبراميل الموجودة في مواقعك ومواعيد إرجاعها. أرجِعها في موعدها لتجنّب رسوم التأخير." />
       {q.error && <div className="err" role="alert">{(q.error as Error).message}</div>}
       {q.isLoading && <Card><Skeleton lines={4} h={16} gap={12} /></Card>}
       {q.data && <StatStrip label="الملخص" min={150}>

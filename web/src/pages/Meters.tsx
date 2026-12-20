@@ -4,12 +4,16 @@ import { CheckCircle2, Gauge, History, RefreshCcw, ShieldCheck, Truck } from 'lu
 import { api, can, fmt, ksa, post } from '../api'
 import { useMe } from '../App'
 import { formData, useAction, useMeters, useVehicles } from '../ui'
-import { Badge, Button, Card, CellText, Collapsible, DataTable, Drawer, Field, ListCard, PageHeader, SearchInput, Skeleton, StatusTabs, Toolbar, type Column } from '../ds'
+import { Badge, Button, Card, CellText, Collapsible, DataTable, DocExport, Drawer, ExportButton, Field, ListCard, filterText, type XSheet, PageHeader, SearchInput, Skeleton, StatusTabs, Toolbar, type Column } from '../ds'
 
 interface Ledger { last?: number; baselinePending: boolean; readings: { seq: number; reading: number; kind: string; at: string; tripId?: string }[]; resets: { at: string; type: string; reason: string }[] }
 type Reading = Ledger['readings'][number]
 type Reset = Ledger['resets'][number]
 
+const LEDGER_SHEETS: XSheet[] = [
+  { name: 'القراءات', rows: 'readings', columns: [{ path: 'seq', label: '#', type: 'int' }, { path: 'reading', label: 'القراءة', type: 'number' }, { path: 'kind', label: 'النوع' }, { path: 'at', label: 'الوقت', type: 'datetime' }] },
+  { name: 'الاستبدال والتصفير', rows: 'resets', columns: [{ path: 'at', label: 'الوقت', type: 'datetime' }, { path: 'type', label: 'النوع' }, { path: 'reason', label: 'السبب' }] },
+]
 const readCols: Column<Reading>[] = [
   { key: 'seq', header: '#', num: true, render: r => r.seq },
   { key: 'r', header: 'القراءة', num: true, sm: 'lead', render: r => <b>{fmt(r.reading)}</b> },
@@ -63,7 +67,9 @@ export default function Meters() {
           { key: 'fitted', label: 'مركّبة على مركبة', count: fitted },
           { key: 'free', label: 'غير مركّبة', count: all.length - fitted, tone: 'warn' },
         ]} />}
-        toolbar={<Toolbar end={<span className="ds-count num">{rows?.length ?? 0} عداد</span>}>
+        toolbar={<Toolbar end={<><span className="ds-count num">{rows?.length ?? 0} عداد</span>
+          <ExportButton title="العدادات" path="/api/master/meters" columns={[{ path: 'serial', label: 'الرقم التسلسلي' }, { path: 'kind', label: 'النوع' }]} only={tab !== 'all' || text.trim() ? rows?.map(m => m.id) ?? [] : undefined}
+            filters={filterText([['التصفية', tab === 'fitted' ? 'مركّبة على مركبة' : tab === 'free' ? 'غير مركّبة' : ''], ['بحث', text.trim()]])} /></>}>
           <SearchInput placeholder="ابحث بالرقم التسلسلي أو النوع أو اللوحة…" value={text} onChange={e => setText(e.target.value)} aria-label="بحث في العدادات" />
         </Toolbar>}>
         <DataTable columns={cols} rows={rows} loading={meters.isLoading} rowKey={m => m.id} onRowClick={m => setSel(m.id)} rowClass={m => sel === m.id ? 'picked' : undefined}
@@ -74,6 +80,8 @@ export default function Meters() {
         {act.banner}
         {ledger.isLoading && <Skeleton lines={6} />}
         {L && <div className="mt-body">
+          <div className="row" style={{ justifyContent: 'flex-end' }}><DocExport compact title="سجل العداد" no={cur?.serial} path={`/api/meters/${sel}/ledger`} data={L}
+            fields={[{ path: 'last', label: 'آخر قراءة معتمدة', type: 'number' }, { path: 'baselinePending', label: 'القراءة التأسيسية بانتظار الاعتماد', type: 'bool' }]} sheets={LEDGER_SHEETS} /></div>
           <div className="mt-sum">
             <div className="mt-last"><span className="sub">آخر قراءة معتمدة</span><b className="num">{fmt(L.last)}</b>{cur?.kind && <span className="sub">{cur.kind}</span>}</div>
             <div className={`mt-base ${L.baselinePending ? 'warn' : 'ok'}`}>

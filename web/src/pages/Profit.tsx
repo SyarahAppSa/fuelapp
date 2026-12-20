@@ -1,14 +1,12 @@
 // «الربحية»: revenue and costs of every trip (diesel, driver allowance, carrier, tolls, waiting, other) and per truck, for a period.
 // Each figure is recorded (a document: issued invoice, fuel receipt, approved allowance or bill) or estimated (order price, tariff, draft,
 // average) — estimated figures are marked, and the source is in the tooltip. Excel downloads the same rows with the same filters.
-import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ChartNoAxesCombined, CircleDollarSign, FileSpreadsheet, Percent, Receipt, Route, Truck, TriangleAlert, X } from 'lucide-react'
-import { api, can, download, fmt } from '../api'
-import { useMe } from '../App'
+import { ChartNoAxesCombined, CircleDollarSign, Percent, Receipt, Route, Truck, TriangleAlert, X } from 'lucide-react'
+import { api, fmt } from '../api'
 import { useCustomers, useVehicles } from '../ui'
-import { useToast, CellText, DataTable, DateFilter, InsightBand, InsightCard, ListCard, PageHeader, RankBars, Tabs, Toolbar, Button, compact, type Column } from '../ds'
+import { CellText, DataTable, DateFilter, InsightBand, InsightCard, ListCard, PageHeader, RankBars, Tabs, Toolbar, compact, type Column, ExportButton } from '../ds'
 import { Fig, monthStart, pct, sr, today, useCarriers, type Figure } from '../sales'
 
 interface TripRow {
@@ -27,8 +25,6 @@ function Margin({ m }: { m: number | null }) {
 const Money = ({ v, strong }: { v: number; strong?: boolean }) => <span className={`num${strong ? ' b' : ''}${v < 0 ? ' sl-neg' : ''}`} style={strong ? { fontWeight: 800 } : undefined}>{sr(v)}</span>
 
 export default function Profit() {
-  const { data: me } = useMe()
-  const toast = useToast()
   const [params, setParams] = useSearchParams()
   const tab = params.get('tab') === 'trucks' ? 'trucks' : 'trips'
   const from = params.get('from') ?? monthStart(), to = params.get('to') ?? today()
@@ -39,13 +35,7 @@ export default function Profit() {
   const truckQs = new URLSearchParams(Object.entries({ from, to, vehicleId }).filter(([, v]) => v)).toString()
   const trips = useQuery({ queryKey: ['profit', 'trips', tripQs], queryFn: () => api<TripData>(`/api/reports/trip-profit?${tripQs}`), enabled: tab === 'trips', placeholderData: p => p })
   const trucks = useQuery({ queryKey: ['profit', 'trucks', truckQs], queryFn: () => api<TruckData>(`/api/reports/truck-profit?${truckQs}`), enabled: tab === 'trucks', placeholderData: p => p })
-  const [busy, setBusy] = useState(false)
   const plate = vehicles.data?.find(v => v.id === vehicleId)?.plate
-  const exportXlsx = async () => {
-    setBusy(true)
-    try { await download(tab === 'trips' ? `/api/reports/trip-profit?${tripQs}&format=xlsx` : `/api/reports/truck-profit?${truckQs}&format=xlsx`, `${tab === 'trips' ? 'ربحية-الرحلات' : 'ربحية-الشاحنات'}-${from}-${to}.xlsx`) }
-    catch (e) { toast({ tone: 'crit', text: (e as Error).message }) } finally { setBusy(false) }
-  }
 
   const s = trips.data?.summary, ts = trucks.data?.summary
   const revenue = tab === 'trips' ? s?.revenue : ts?.revenue, costs = tab === 'trips' ? s?.costs : ts?.costs, profit = tab === 'trips' ? s?.profit : ts?.profit
@@ -85,7 +75,8 @@ export default function Profit() {
   return (
     <>
       <PageHeader title="الربحية" icon={ChartNoAxesCombined} subtitle="ربح كل رحلة وكل شاحنة للفترة: الإيراد ناقص الديزل ومستحق السائق وتكلفة الناقل والرسوم. الرقم التقديري معلَّم، ومصدره في التلميح."
-        actions={can(me, 'Export', 'Edit') && <Button icon={FileSpreadsheet} loading={busy} onClick={exportXlsx} data-export>تصدير Excel</Button>} />
+        actions={<ExportButton title={tab === 'trips' ? 'ربحية الرحلات' : 'ربحية الشاحنات'} file={`${tab === 'trips' ? 'ربحية الرحلات' : 'ربحية الشاحنات'} ${from} ${to}`}
+          href={tab === 'trips' ? `/api/reports/trip-profit?${tripQs}&format=xlsx` : `/api/reports/truck-profit?${truckQs}&format=xlsx`} />} />
       <div className="adm-pagetabs"><Tabs label="الربحية" value={tab} onChange={k => set({ tab: k === 'trucks' ? 'trucks' : '' })} items={[{ key: 'trips', label: 'حسب الرحلة' }, { key: 'trucks', label: 'حسب الشاحنة' }]} /></div>
       <InsightBand id="profit" loading={loading} error={tab === 'trips' ? trips.error : trucks.error} scope={scope} kpis={[
         { key: 'rev', label: 'الإيراد', icon: Receipt, value: revenue != null ? compact(revenue) : undefined, unit: 'ر.س', sub: tab === 'trips' ? <><b className="num">{s?.trips ?? 0}</b> رحلة</> : <><b className="num">{ts?.trucks ?? 0}</b> شاحنة · <b className="num">{ts?.trips ?? 0}</b> رحلة</> },

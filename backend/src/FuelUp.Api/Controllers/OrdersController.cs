@@ -35,7 +35,7 @@ public class OrdersController(FuelUpDb db, ActorAccessor actor, OrderService svc
         }
         var band = insights ? await Insights(query, from, to) : null;   // every filter but the status: the status split stays whole
         if (status is { } s) query = query.Where(o => o.Status == s);
-        size = Math.Clamp(size, 1, 100); page = Math.Max(page, 1);
+        (page, size) = ExportMode.Paging(HttpContext, page, size, 100);
         var total = await query.CountAsync();
         var rows = await query.OrderByDescending(o => o.CreatedAt).Skip((page - 1) * size).Take(size).ToListAsync();
         var ids = rows.Select(o => o.Id).ToList();

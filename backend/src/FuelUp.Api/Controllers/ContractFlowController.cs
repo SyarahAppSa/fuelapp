@@ -24,13 +24,13 @@ public class ContractFlowController(FuelUpDb db, ActorAccessor actor, ContractSe
         if (db.ChangeTracker.HasChanges()) await db.SaveChangesAsync();   // baseline version of a contract made before versions existed
         var vids = versions.Select(v => v.Id).ToList();
         var files = await db.Attachments.Where(f => f.OwnerType == ContractService.FileOwner && vids.Contains(f.OwnerId)).OrderBy(f => f.UploadedAt).ToListAsync();
-        var history = await db.ContractEvents.Where(e => e.ContractId == id).OrderByDescending(e => e.At).Take(300).ToListAsync();
+        var history = await db.ContractEvents.Where(e => e.ContractId == id).OrderByDescending(e => e.At).Take(ExportMode.Cap(HttpContext, 300)).ToListAsync();
         var names = await ProjectAccess.NamesAsync(db, versions.SelectMany(v => new[] { (Guid?)v.CreatedBy, v.LastEditedBy, v.SubmittedBy, v.ApprovedBy, v.SentBy, v.SignedRecordedBy })
             .Concat(files.Select(f => (Guid?)f.ByUserId)).Concat(history.Select(h => (Guid?)h.UserId)));
         string? N(Guid? u) => u is { } x ? names.GetValueOrDefault(x) : null;
         var tariffs = await db.Tariffs.CountAsync(t => t.ContractId == id && t.IsActive);
         var items = await db.ContractItems.CountAsync(i => i.ContractId == id);
-        var orders = await db.Orders.Where(o => o.ContractId == id).OrderByDescending(o => o.CreatedAt).Take(100)
+        var orders = await db.Orders.Where(o => o.ContractId == id).OrderByDescending(o => o.CreatedAt).Take(ExportMode.Cap(HttpContext, 100))
             .Select(o => new { o.Id, o.No, o.CustomerName, o.Site, o.QtyRequested, o.Status, o.CreatedAt }).ToListAsync();
         var open = ContractService.Open(versions);
         var live = ContractService.InForce(versions);
@@ -54,6 +54,8 @@ public class ContractFlowController(FuelUpDb db, ActorAccessor actor, ContractSe
                 c.BundleUnit, c.BundleQty, c.BundleFrom, c.BundleTo, c.BundlePrice, c.WeeklyTrips, c.Allocations, tariffs, items, isProject = items > 0,
             },
             inForceVersion = live?.No, openVersion = open?.No,
+            // the version in force (its terms are the contract's own fields above): «تنزيل» / «طباعة» of the current version
+            current = live is { } lv ? new { lv.No, statusLabel = ContractRules.Label(lv.Status), lv.Tariffs, lv.SignedOn, lv.SignedByName, lv.SignedByTitle, lv.ApprovedAt } : null,
             versions = sorted.OrderByDescending(v => v.No).Select(v => new
             {
                 v.No, status = v.Status, statusLabel = ContractRules.Label(v.Status), v.Terms, v.Tariffs, v.ChangeNote,

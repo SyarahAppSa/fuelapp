@@ -1,12 +1,11 @@
 import { useState, type FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
-import { StickyNote, ClipboardCheck, Droplet, Droplets, FileSpreadsheet, FileText, Filter, Hourglass, ListChecks, RotateCcw, Scale, TriangleExclamationPoint, Gauge } from 'lucide-react'
-import { api, can, download, fmt, signed } from '../api'
-import { useMe } from '../App'
+import { StickyNote, ClipboardCheck, Droplet, Droplets, FileText, Filter, Hourglass, ListChecks, RotateCcw, Scale, TriangleExclamationPoint, Gauge } from 'lucide-react'
+import { api, fmt, signed } from '../api'
 import { DEF, TERMS, ksaMonthStart, ksaToday } from '../glossary'
 import { Legend, useCustomers, useDrivers, useStations, useVehicles } from '../ui'
-import { Button, Card, CellText, DataTable, PageHeader, QtyFlow, Skeleton, StatStrip, StatTile, type Column } from '../ds'
+import { Button, Card, CellText, DataTable, PageHeader, QtyFlow, Skeleton, StatStrip, StatTile, type Column, ExportButton } from '../ds'
 
 /** "2026-12-17 16:11" → "17/12 · 16:11" (the full value stays in the tooltip) */
 const shortAt = (at: string) => { const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}:\d{2})/.exec(at ?? ''); return m ? `${m[3]}/${m[2]} · ${m[4]}` : at }
@@ -29,7 +28,6 @@ const STATUSES: [string, string][] = [['', 'كل الحالات (عدا المل
  * Compact columns (related values share a cell); quantities carry data-q (loaded|delivered|diff|receipt|meterVsReceipt). The Excel file keeps one column per value.
  */
 export default function FillReport() {
-  const { data: me } = useMe()
   const [params, setParams] = useSearchParams()
   const filters: Record<string, string> = { from: params.get('from') || ksaMonthStart(), to: params.get('to') || ksaToday() }
   for (const k of KEYS.slice(2)) { const v = params.get(k); if (v) filters[k] = v }
@@ -68,7 +66,7 @@ export default function FillReport() {
   return (
     <>
       <PageHeader title="تقرير عمليات التعبئة" icon={ClipboardCheck} subtitle="كل عملية تعبئة في الفترة بكمياتها وفروقها. الفترة حسب تاريخ التحميل بتوقيت السعودية."
-        actions={can(me, 'Export', 'Edit') && <Button className="rx" icon={FileSpreadsheet} onClick={() => download(`/api/reports/fill-operations?${qs}&format=xlsx`, 'تقرير-عمليات-التعبئة.xlsx')}>إكسل (بالفلاتر نفسها)</Button>} />
+        actions={<ExportButton title="تقرير عمليات التعبئة" href={`/api/reports/fill-operations?${qs}&format=xlsx`} />} />
 
       <form className="fo-filter" onSubmit={apply} key={qs} aria-label="فلاتر التقرير">
         <div className="fo-period">

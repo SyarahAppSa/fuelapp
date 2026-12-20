@@ -7,7 +7,8 @@ import { BadgeCheck, Ban, Banknote, Calculator, CircleCheck, Coins, Hourglass, P
 import { api, can, post } from '../api'
 import { useMe } from '../App'
 import { useAction } from '../ui'
-import { Badge, Button, CellText, compact, DataTable, DateRange, Field, InsightBand, InsightCard, ListCard, Modal, PageHeader, RankBars, SearchInput, StatusTabs, Tabs, Toolbar, type Column } from '../ds'
+import { Badge, Button, CellText, compact, DataTable, DateRange, Field, InsightBand, InsightCard, ListCard, Modal, PageHeader, RankBars, SearchInput, StatusTabs, Tabs, Toolbar, type Column,
+  DocExport, ExportButton, xcols, filterText, type XWhere } from '../ds'
 import { ReasonModal, matches } from './adminKit'
 import { PayModal, PaidBar, monthStart, sr, today } from '../sales'
 
@@ -16,6 +17,16 @@ interface DriverTotal { driverId: string; driverName: string; trips: number; pen
 interface Data { rows: Allowance[]; drivers: DriverTotal[]; totals: { pending: number; approved: number; paid: number; remaining: number } }
 interface GenResult { created: number; amount: number; rows: Allowance[]; missing: { id: string; no: string; customer?: string; station?: string }[] }
 const TONE = { Pending: 'warn', Approved: 'ok', Rejected: 'muted' } as const
+const SOURCE = { manual: 'يدوي', tariff: 'من التعرفة' }
+/** «كشف ردود السائق»: one driver's allowances (the list filtered by the driver), with totals and every trip. */
+const STATEMENT_FIELDS = [
+  { path: 'drivers.0.driverName', label: 'السائق' }, { path: 'drivers.0.trips', label: 'الرحلات', type: 'int' as const },
+  { path: 'drivers.0.pending', label: 'بانتظار الاعتماد (ر.س)', type: 'money' as const }, { path: 'drivers.0.approved', label: 'المستحق المعتمد (ر.س)', type: 'money' as const },
+  { path: 'drivers.0.paid', label: 'المسدد (ر.س)', type: 'money' as const }, { path: 'drivers.0.remaining', label: 'المتبقي (ر.س)', type: 'money' as const },
+]
+const STATEMENT_SHEETS = [{ name: 'الردود', rows: 'rows', columns: [{ path: 'tripNo', label: 'الرحلة' }, { path: 'createdAt', label: 'التاريخ', type: 'date' as const },
+  { path: 'source', label: 'المصدر', map: SOURCE }, { path: 'amount', label: 'المبلغ (ر.س)', type: 'money' as const, sum: true }, { path: 'paid', label: 'المسدد (ر.س)', type: 'money' as const, sum: true },
+  { path: 'remaining', label: 'المتبقي (ر.س)', type: 'money' as const, sum: true }, { path: 'statusLabel', label: 'الحالة' }, { path: 'note', label: 'ملاحظة' }] }]
 
 export default function Allowances() {
   const { data: me } = useMe()
@@ -37,11 +48,14 @@ export default function Allowances() {
   const driverName = d?.drivers.find(x => x.driverId === driver)?.driverName
 
   const cols: Column<Allowance>[] = [
-    { key: 't', header: 'الرحلة', sm: 'lead', render: a => <CellText main={<Link to={`/trips/${a.tripId}`} className="num" onClick={e => e.stopPropagation()}>{a.tripNo}</Link>} sub={a.source === 'manual' ? 'يدوي' : 'من التعرفة'} /> },
-    { key: 'd', header: 'السائق', render: a => <button type="button" className="linklike" onClick={() => setDriver(driver === a.driverId ? '' : a.driverId)} title="تصفية بهذا السائق">{a.driverName}</button> },
-    { key: 'a', header: 'المبلغ', num: true, render: a => <b className="num">{sr(a.amount)}</b> },
-    { key: 'p', header: 'المسدد / المبلغ', num: true, sm: 'hide', render: a => a.status === 'Approved' ? <PaidBar total={a.amount} paid={a.paid} /> : <span className="sub">—</span> },
-    { key: 's', header: 'الحالة', render: a => <span className="ds-stcell"><Badge tone={TONE[a.status]} dot data-status={a.status}>{a.status === 'Approved' && a.remaining === 0 ? 'مسدد' : a.statusLabel}</Badge>{a.note && <span className="ds-reason t-muted" title={a.note}>{a.note}</span>}</span> },
+    { key: 't', header: 'الرحلة', sm: 'lead', render: a => <CellText main={<Link to={`/trips/${a.tripId}`} className="num" onClick={e => e.stopPropagation()}>{a.tripNo}</Link>} sub={a.source === 'manual' ? 'يدوي' : 'من التعرفة'} />,
+      x: [{ path: 'tripNo' }, { path: 'source', label: 'المصدر', map: SOURCE }, { path: 'createdAt', label: 'تاريخ الاحتساب', type: 'date' }] },
+    { key: 'd', header: 'السائق', render: a => <button type="button" className="linklike" onClick={() => setDriver(driver === a.driverId ? '' : a.driverId)} title="تصفية بهذا السائق">{a.driverName}</button>, x: { path: 'driverName' } },
+    { key: 'a', header: 'المبلغ', num: true, render: a => <b className="num">{sr(a.amount)}</b>, x: { path: 'amount', label: 'المبلغ (ر.س)', type: 'money', sum: true } },
+    { key: 'p', header: 'المسدد / المبلغ', num: true, sm: 'hide', render: a => a.status === 'Approved' ? <PaidBar total={a.amount} paid={a.paid} /> : <span className="sub">—</span>,
+      x: [{ path: 'paid', label: 'المسدد (ر.س)', type: 'money', sum: true }, { path: 'remaining', label: 'المتبقي (ر.س)', type: 'money', sum: true }] },
+    { key: 's', header: 'الحالة', render: a => <span className="ds-stcell"><Badge tone={TONE[a.status]} dot data-status={a.status}>{a.status === 'Approved' && a.remaining === 0 ? 'مسدد' : a.statusLabel}</Badge>{a.note && <span className="ds-reason t-muted" title={a.note}>{a.note}</span>}</span>,
+      x: [{ path: 'statusLabel' }, { path: 'note', label: 'ملاحظة' }, { path: 'decidedAt', label: 'وقت القرار', type: 'datetime' }] },
     { key: 'x', header: <span className="sr">إجراءات</span>, smLabel: 'إجراءات', sm: 'full', render: a => <span className="sl-actions">
       {a.status === 'Pending' && approve && <><Button size="sm" variant="primary" icon={BadgeCheck} loading={act.busy} onClick={() => act.run(() => post(`/api/allowances/${a.id}/approve`, {}), `اعتُمد رد ${a.tripNo}.`)}>اعتماد</Button>
         <Button size="sm" variant="quiet" icon={Ban} onClick={() => setRejecting(a)}>رفض</Button></>}
@@ -49,13 +63,18 @@ export default function Allowances() {
     </span> },
   ]
   const dcols: Column<DriverTotal>[] = [
-    { key: 'n', header: 'السائق', sm: 'lead', render: x => <b>{x.driverName}</b> },
-    { key: 't', header: 'الرحلات', num: true, render: x => x.trips },
-    { key: 'pe', header: 'بانتظار الاعتماد', num: true, render: x => <span className="num">{sr(x.pending)}</span> },
-    { key: 'ap', header: 'المستحق (معتمد)', num: true, render: x => <span className="num">{sr(x.approved)}</span> },
-    { key: 'pa', header: 'المسدد', num: true, render: x => <span className="num">{sr(x.paid)}</span> },
-    { key: 'r', header: 'المتبقي', num: true, render: x => <b className={`num${x.remaining > 0 ? ' sl-neg' : ''}`}>{sr(x.remaining)}</b> },
+    { key: 'n', header: 'السائق', sm: 'lead', render: x => <b>{x.driverName}</b>, x: { path: 'driverName' } },
+    { key: 't', header: 'الرحلات', num: true, render: x => x.trips, x: { path: 'trips', type: 'int', sum: true } },
+    { key: 'pe', header: 'بانتظار الاعتماد', num: true, render: x => <span className="num">{sr(x.pending)}</span>, x: { path: 'pending', type: 'money', sum: true } },
+    { key: 'ap', header: 'المستحق (معتمد)', num: true, render: x => <span className="num">{sr(x.approved)}</span>, x: { path: 'approved', type: 'money', sum: true } },
+    { key: 'pa', header: 'المسدد', num: true, render: x => <span className="num">{sr(x.paid)}</span>, x: { path: 'paid', type: 'money', sum: true } },
+    { key: 'r', header: 'المتبقي', num: true, render: x => <b className={`num${x.remaining > 0 ? ' sl-neg' : ''}`}>{sr(x.remaining)}</b>, x: { path: 'remaining', type: 'money', sum: true } },
   ]
+  const TAB: Record<string, string> = { Pending: 'بانتظار الاعتماد', Approved: 'معتمد', unpaid: 'غير مسدد', Rejected: 'مرفوض' }
+  const where: XWhere = {
+    eq: { ...(st ? { status: [st === 'unpaid' ? 'Approved' : st] } : {}), ...(driver ? { driverId: [driver] } : {}) },
+    cmp: st === 'unpaid' ? [{ path: 'remaining', op: 'gt', value: '0' }] : undefined, q: q || undefined, qPaths: ['tripNo', 'driverName', 'note'],
+  }
   return (
     <>
       <PageHeader title="ردود السائقين" icon={Wallet} subtitle="مستحق كل سائق عن رحلاته: يُحتسب من تعرفة «رد السائق» لمسار الرحلة، يُعتمد، ثم يُسدد دفعة واحدة أو على دفعات."
@@ -74,13 +93,16 @@ export default function Allowances() {
       </>} />
       <div className="adm-pagetabs"><Tabs label="عرض الردود" value={view} onChange={k => setView(k as 'rows' | 'drivers')} items={[{ key: 'rows', label: 'الردود', count: rows.length }, { key: 'drivers', label: 'حسب السائق', count: d?.drivers.length }]} /></div>
       {view === 'drivers'
-        ? <ListCard><DataTable columns={dcols} rows={d?.drivers} rowKey={x => x.driverId} loading={list.isLoading} error={list.error} onRowClick={x => { setDriver(x.driverId); setView('rows') }}
+        ? <ListCard toolbar={<Toolbar end={<ExportButton title="ردود السائقين حسب السائق" path="/api/allowances" rows="drivers" columns={xcols(dcols)} />}>{null}</Toolbar>}><DataTable columns={dcols} rows={d?.drivers} rowKey={x => x.driverId} loading={list.isLoading} error={list.error} onRowClick={x => { setDriver(x.driverId); setView('rows') }}
             footer={d && d.drivers.length > 0 ? <tr><td>الإجمالي</td><td className="num">{d.drivers.reduce((s, x) => s + x.trips, 0)}</td><td className="num">{sr(d.totals.pending)}</td><td className="num">{sr(d.totals.approved)}</td><td className="num">{sr(d.totals.paid)}</td><td className="num">{sr(d.totals.remaining)}</td></tr> : undefined}
             empty="لا ردود بعد. اضغط «احتساب الردود لفترة»." /></ListCard>
         : <ListCard tabs={<StatusTabs label="حالة الرد" value={st} onChange={setSt} items={[{ key: '', label: 'الكل', count: rows.filter(a => match(a, '')).length },
             { key: 'Pending', label: 'بانتظار الاعتماد', count: cnt('Pending'), tone: 'warn' }, { key: 'Approved', label: 'معتمد', count: cnt('Approved') },
             { key: 'unpaid', label: 'غير مسدد', count: cnt('unpaid'), tone: 'crit' }, { key: 'Rejected', label: 'مرفوض', count: cnt('Rejected') }]} />}
-          toolbar={<Toolbar end={<span className="sub"><b className="num">{shown.length}</b> رد · <b className="num">{sr(shown.reduce((s, a) => s + a.amount, 0))}</b> ر.س</span>}>
+          toolbar={<Toolbar end={<>{driver && <DocExport compact title="كشف ردود السائق" no={driverName} path={`/api/allowances?driverId=${driver}`} data={{ ...d, drivers: d?.drivers.filter(x => x.driverId === driver), rows: rows.filter(a => a.driverId === driver) }}
+              fields={STATEMENT_FIELDS} sheets={STATEMENT_SHEETS} date={today()} />}
+            <ExportButton title="ردود السائقين" path="/api/allowances" rows="rows" columns={xcols(cols)} where={where} filters={filterText([['الحالة', TAB[st]], ['السائق', driverName], ['بحث', q]])} />
+            <span className="sub"><b className="num">{shown.length}</b> رد · <b className="num">{sr(shown.reduce((s, a) => s + a.amount, 0))}</b> ر.س</span></>}>
             <SearchInput value={q} onChange={e => setQ(e.target.value)} placeholder="رقم الرحلة أو السائق" aria-label="بحث في الردود" maxLength={60} />
             {driver && <span className="sl-drill">{driverName}<button type="button" aria-label="إلغاء تصفية السائق" onClick={() => setDriver('')}>×</button></span>}
           </Toolbar>}>

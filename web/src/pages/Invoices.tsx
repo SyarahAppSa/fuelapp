@@ -2,16 +2,17 @@
 // totals issued / collected / outstanding / overdue over the same filter (server: GET /api/invoices/register), Excel with the same rows.
 // «تفاصيل الفاتورة» (/invoices/:id): lines, due date, collections, collect (Costs: Edit; one key per dialog so a re-sent payment is recorded once),
 // issue a draft, and print (the page prints as the invoice document). Costs: View to read; Excel also Export: Edit.
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { AlarmClock, Banknote, CircleCheck, FileSpreadsheet, Printer, Receipt, Send, Wallet } from 'lucide-react'
-import { api, can, download, post } from '../api'
+import { AlarmClock, Banknote, CircleCheck, Printer, Receipt, Send, Wallet } from 'lucide-react'
+import { api, can, post } from '../api'
 import { useMe } from '../App'
 import { useAction } from '../ui'
-import { Badge, Button, Card, compact, DataTable, DateFilter, FactList, InsightBand, InsightCard, ListCard, PageHeader, RankBars, SearchInput, StatusTabs, Toolbar, useDebounced } from '../ds'
+import { Badge, Button, Card, compact, DataTable, DateFilter, FactList, InsightBand, InsightCard, ListCard, PageHeader, RankBars, SearchInput, StatusTabs, Toolbar, useDebounced,
+  DocExport, ExportButton, xcols, useSelection, filterText } from '../ds'
 import { PayModal, PaidBar, sr } from '../sales'
-import { InvoiceRows, STATE_TONE, type InvoiceListRow, type InvoiceTotals } from './ContractView'
+import { InvoiceRows, STATE_TONE, invoiceColumns, type InvoiceListRow, type InvoiceTotals } from './ContractView'
 
 interface Register {
   rows: InvoiceListRow[]; totals: InvoiceTotals & { unpaid: { count: number }; paid: { count: number } }
@@ -20,7 +21,6 @@ interface Register {
 }
 
 export default function Invoices() {
-  const { data: me } = useMe()
   const [params, setParams] = useSearchParams()
   const st = params.get('status') ?? ''
   const customerId = params.get('customerId') ?? ''
@@ -33,10 +33,13 @@ export default function Invoices() {
   const d = reg.data, t = d?.totals
   const toggle = (k: string) => set('status', st === k ? '' : k)
   const customerName = d?.customers.find(c => c.id === customerId)?.name ?? d?.rows.find(r => r.customerId === customerId)?.customerName
+  const sel = useSelection()
+  useEffect(() => { sel.clear() }, [qs()])   // eslint-disable-line react-hooks/exhaustive-deps
+  const TABS: Record<string, string> = { Draft: 'مسودة', Issued: 'صادرة', unpaid: 'غير محصلة', overdue: 'متأخرة', paid: 'محصلة' }
   return (
     <>
       <PageHeader title="الفواتير" icon={Receipt} subtitle="فواتير العملاء: الصادر والمحصل والمتبقي، وتاريخ الاستحقاق (الإصدار + مهلة السداد في العقد) والمتأخر."
-        actions={can(me, 'Export', 'Edit') && <Button icon={FileSpreadsheet} onClick={() => download(`/api/invoices/register?${qs({ format: 'xlsx' })}`, 'invoices.xlsx')}>تصدير Excel</Button>} />
+        />
       <InsightBand id="invoices" loading={reg.isLoading} error={reg.error} scope={range.from || range.to ? `${range.from || '…'} ← ${range.to || '…'}` : 'كل الفترات'} kpis={[
         { key: 'issued', label: 'الصادر', icon: Send, value: t ? compact(t.issued.amount) : null, unit: 'ر.س', sub: <><b className="num">{t?.issued.count ?? 0}</b> فاتورة</>, active: st === 'Issued', onClick: () => toggle('Issued') },
         { key: 'collected', label: 'المحصل', icon: CircleCheck, value: t ? compact(t.collected) : null, unit: 'ر.س', tone: 'ok', sub: <><b className="num">{t?.paid.count ?? 0}</b> محصلة بالكامل</>, active: st === 'paid', onClick: () => toggle('paid') },
@@ -49,12 +52,14 @@ export default function Invoices() {
         { key: '', label: 'الكل', count: d?.tabs.all }, { key: 'Draft', label: 'مسودة', count: d?.tabs.draft, tone: 'warn' }, { key: 'Issued', label: 'صادرة', count: d?.tabs.issued },
         { key: 'unpaid', label: 'غير محصلة', count: d?.tabs.unpaid }, { key: 'overdue', label: 'متأخرة', count: d?.tabs.overdue, tone: 'crit', attrs: { 'data-tab': 'overdue' } },
         { key: 'paid', label: 'محصلة', count: d?.tabs.paid }]} />}
-        toolbar={<Toolbar end={<span className="sub"><b className="num">{d?.rows.length ?? 0}</b> فاتورة</span>}>
+        toolbar={<Toolbar end={<><ExportButton title="الفواتير" path={`/api/invoices/register?${qs()}`} rows="rows" columns={xcols(invoiceColumns(), [{ path: 'createdAt', label: 'تاريخ الإنشاء', type: 'datetime' }, { path: 'lines', label: 'عدد البنود', type: 'int' }])}
+            selected={sel.ids} onClearSelection={sel.clear} filters={filterText([['الحالة', TABS[st]], ['العميل', customerId ? customerName : ''], ['من', range.from], ['إلى', range.to], ['بحث', dq.trim()]])} />
+          <span className="sub"><b className="num">{d?.rows.length ?? 0}</b> فاتورة</span></>}>
           <SearchInput value={q} onChange={e => setQ(e.target.value)} placeholder="رقم الفاتورة أو العميل" aria-label="بحث في الفواتير" maxLength={60} />
           <DateFilter from={range.from} to={range.to} onChange={r => { setRange(r); const p = new URLSearchParams(params); for (const k of ['from', 'to'] as const) { if (r[k]) p.set(k, r[k]); else p.delete(k) } setParams(p, { replace: true }) }} />
           {customerId && <Button size="sm" variant="quiet" onClick={() => set('customerId', '')}>العميل: {customerName ?? '…'} ✕</Button>}
         </Toolbar>}>
-        <InvoiceRows rows={d?.rows} empty={d?.tabs.all ? 'لا فواتير مطابقة.' : 'لا فواتير بعد. تُنشأ الفاتورة من الطلب بعد اعتماد رحلاته.'} />
+        <InvoiceRows rows={d?.rows} sel={sel} empty={d?.tabs.all ? 'لا فواتير مطابقة.' : 'لا فواتير بعد. تُنشأ الفاتورة من الطلب بعد اعتماد رحلاته.'} />
       </ListCard>
     </>
   )
@@ -67,6 +72,23 @@ interface InvoiceDetail {
   collections: { id: string; amount: number; date: string; method?: string; ref?: string; note?: string; createdAt: string; by?: string }[]
   company: { name: string; currency: string; vatRate: number }
 }
+
+const INVOICE_FIELDS = [
+  { path: 'invoice.no', label: 'رقم الفاتورة' }, { path: 'money.stateLabel', label: 'الحالة' }, { path: 'invoice.customerName', label: 'العميل' },
+  { path: 'invoice.orderNo', label: 'الطلب' }, { path: 'invoice.certificateNo', label: 'المستخلص' }, { path: 'money.contractNo', label: 'العقد' },
+  { path: 'money.issueDate', label: 'تاريخ الإصدار', type: 'date' as const }, { path: 'money.paymentDays', label: 'مهلة السداد (يوم)', type: 'int' as const },
+  { path: 'money.dueDate', label: 'تاريخ الاستحقاق', type: 'date' as const }, { path: 'money.daysOverdue', label: 'أيام التأخير', type: 'int' as const },
+  { path: 'invoice.subtotal', label: 'المجموع قبل الضريبة', type: 'money' as const }, { path: 'invoice.vat', label: 'الضريبة', type: 'money' as const },
+  { path: 'invoice.total', label: 'الإجمالي', type: 'money' as const }, { path: 'invoice.currency', label: 'العملة' },
+  { path: 'money.collected', label: 'المحصل', type: 'money' as const }, { path: 'money.outstanding', label: 'المتبقي', type: 'money' as const },
+  { path: 'invoice.createdBy', label: 'أنشأها' }, { path: 'invoice.issuedBy', label: 'أصدرها' },
+]
+const INVOICE_SHEETS = [
+  { name: 'البنود', rows: 'invoice.lines', columns: [{ path: 'lineNo', label: '#', type: 'int' as const }, { path: 'description', label: 'الوصف' }, { path: 'qty', label: 'الكمية', type: 'number' as const, sum: true },
+    { path: 'unitPrice', label: 'سعر الوحدة', type: 'number' as const }, { path: 'amount', label: 'المبلغ', type: 'money' as const, sum: true }] },
+  { name: 'التحصيل', rows: 'collections', columns: [{ path: 'date', label: 'التاريخ', type: 'date' as const }, { path: 'amount', label: 'المبلغ', type: 'money' as const, sum: true },
+    { path: 'method', label: 'الطريقة' }, { path: 'ref', label: 'المرجع' }, { path: 'by', label: 'سجّله' }, { path: 'note', label: 'ملاحظة' }] },
+]
 
 export function InvoiceView() {
   const { id = '' } = useParams()
@@ -86,6 +108,7 @@ export function InvoiceView() {
           {inv.status === 'Draft' && can(me, 'Costs', 'Edit') && <Button variant="primary" icon={Send} loading={act.busy} onClick={() => act.run(() => post(`/api/invoices/${inv.id}/issue`), 'صدرت الفاتورة؛ لا تتغير بعد الإصدار.')}>إصدار الفاتورة</Button>}
           {m.outstanding > 0 && can(me, 'Costs', 'Edit') && <Button variant="primary" icon={Banknote} onClick={() => setPaying(true)}>تسجيل تحصيل</Button>}
           <Button icon={Printer} onClick={() => window.print()}>طباعة</Button>
+          <DocExport title="فاتورة" no={inv.no} path={`/api/invoices/${inv.id}?detail=true`} data={q.data} date={inv.issuedAt ?? inv.createdAt} fields={INVOICE_FIELDS} sheets={INVOICE_SHEETS} />
         </span>} />
       {act.banner}
       <div className="inv-doc">

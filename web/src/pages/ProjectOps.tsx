@@ -12,7 +12,7 @@ import { useMe } from '../App'
 import { TripLink, useVehicles } from '../ui'
 import {
   AsidePanel, Badge, Button, Card, CellText, DataTable, DateFilter, EmptyState, FactList, Field, InsightCard, KpiRow, ListCard, Modal, PageHeader, RankBars, StatStrip, StatTile,
-  Tabs, Toolbar, shortDate, useToast, type Column,
+  Tabs, Toolbar, shortDate, useToast, ExportButton, type Column,
 } from '../ds'
 import { Fig, type Figure } from '../sales'
 import './projects.css'
@@ -28,15 +28,6 @@ const fromLocal = (v: string) => v ? new Date(`${v}:00+03:00`).toISOString() : n
 interface ContractRow { id: string; no: string; title: string; customerName: string; status: string; statusLabel: string }
 const useContracts = () => useQuery({ queryKey: ['contracts'], queryFn: () => api<ContractRow[]>('/api/contracts') })
 
-function useExcel() {
-  const toast = useToast()
-  const [busy, setBusy] = useState(false)
-  const run = async (path: string, file: string) => {
-    setBusy(true)
-    try { await download(path, file) } catch (e) { toast({ tone: 'crit', text: (e as Error).message }) } finally { setBusy(false) }
-  }
-  return { busy, run }
-}
 
 // ═════════════════════════════════════ «سجل التوقف» ═════════════════════════════════════
 const REASONS: Record<string, string> = {
@@ -56,7 +47,7 @@ interface DowntimeReport {
 
 export function Downtime() {
   const { data: me } = useMe()
-  const editor = can(me, 'Sales', 'Edit') || can(me, 'Ops', 'Edit'), exporter = can(me, 'Export', 'Edit')
+  const editor = can(me, 'Sales', 'Edit') || can(me, 'Ops', 'Edit')
   const [sp, setSp] = useSearchParams()
   const tab = sp.get('tab') ?? 'log', contractId = sp.get('contractId') ?? '', reason = sp.get('reason') ?? ''
   const from = sp.get('from') ?? ksaMonthStart(), to = sp.get('to') ?? ksaToday()
@@ -66,7 +57,6 @@ export function Downtime() {
   const list = useQuery({ queryKey: ['downtime', qs, reason], queryFn: () => api<DowntimeRow[]>(`/api/downtime?${qs}${reason ? `&reason=${reason}` : ''}`) })
   const report = useQuery({ queryKey: ['downtime-report', qs], queryFn: () => api<DowntimeReport>(`/api/downtime/report?${qs}`) })
   const [edit, setEdit] = useState<DowntimeRow | 'new' | null>(null)
-  const xl = useExcel()
   const s = report.data?.summary
   const cols: Column<DowntimeRow>[] = [
     { key: 'no', header: 'التوقف', sm: 'lead', render: r => <CellText main={<span className="num">{r.no}</span>} sub={r.contractNo} /> },
@@ -78,7 +68,8 @@ export function Downtime() {
     { key: 'files', header: 'مرفقات', num: true, render: r => r.files ? <span><Paperclip size={13} aria-hidden /> {r.files}</span> : '—' },
     { key: 'e', header: <span className="sr">تعديل</span>, smLabel: 'تعديل', render: r => editor ? <Button size="sm" variant="quiet" icon={Pencil} onClick={e => { e.stopPropagation(); setEdit(r) }}>تعديل</Button> : null },
   ]
-  const filters = <Toolbar end={<span className="ds-count num">{tab === 'log' ? list.data?.length ?? 0 : s?.count ?? 0}</span>}>
+  const filters = <Toolbar end={<><span className="ds-count num">{tab === 'log' ? list.data?.length ?? 0 : s?.count ?? 0}</span>
+    <ExportButton title="سجل التوقف" file={`سجل التوقف ${from} ${to}`} href={`/api/downtime/report?${qs}&format=xlsx`} /></>}>
     <select aria-label="العقد" value={contractId} onChange={e => set({ contractId: e.target.value })}><option value="">كل العقود</option>
       {contracts.data?.map(c => <option key={c.id} value={c.id}>{c.no} · {c.title}</option>)}</select>
     {tab === 'log' && <select aria-label="السبب" value={reason} onChange={e => set({ reason: e.target.value })}><option value="">كل الأسباب</option>
@@ -90,7 +81,6 @@ export function Downtime() {
       <PageHeader title="سجل التوقف" icon={PauseCircle} subtitle="توقفات فرق المشاريع ومعداتها: المدة والسبب والتكلفة التقديرية، وأكثر الأسباب تكرارًا لكل عقد."
         actions={<>
           {editor && <Button variant="primary" icon={Plus} data-act="add-downtime" onClick={() => setEdit('new')}>تسجيل توقف</Button>}
-          {exporter && <Button icon={FileSpreadsheet} loading={xl.busy} data-act="excel" onClick={() => xl.run(`/api/downtime/report?${qs}&format=xlsx`, `downtime-${from}-${to}.xlsx`)}>Excel</Button>}
         </>} />
       <KpiRow loading={report.isLoading} items={[
         { key: 'count', label: 'مرات التوقف', value: s?.count, icon: PauseCircle, sub: s?.open ? `${s.open} مفتوح الآن` : 'لا توقف مفتوح', tone: s?.open ? 'warn' : '' },
@@ -244,7 +234,11 @@ export function CostCenters() {
   return (
     <div className="pj">
       <PageHeader title="مراكز تكلفة المشاريع" icon={ChartNoAxesCombined} subtitle="لكل عقد مشروع: إيراد الرحلات والمستخلصات، تكاليف النقل والديزل ومستحقات السائقين، الوقود المصروف من خزانات الموقع، تكلفة التوقف، والمفوتر والمحصّل." />
-      <Card flush><DataTable className="ds-table stack" columns={cols} rows={q.data} rowKey={c => c.id} loading={q.isLoading} error={q.error} onRowClick={c => nav(`/projects/cost-centers/${c.id}`)}
+      <Card flush title="العقود" icon={ChartNoAxesCombined} actions={<ExportButton title="مراكز تكلفة المشاريع" path="/api/projects/cost-centers" columns={[
+        { path: 'no', label: 'العقد' }, { path: 'title', label: 'العنوان' }, { path: 'customerName', label: 'العميل' }, { path: 'statusLabel', label: 'الحالة' },
+        { path: 'summary.revenue', label: 'الإيراد', type: 'money', sum: true }, { path: 'summary.totalCost', label: 'التكلفة', type: 'money', sum: true }, { path: 'summary.profit', label: 'الصافي', type: 'money', sum: true },
+        { path: 'summary.margin', label: 'الهامش %', type: 'number' }, { path: 'summary.invoiced', label: 'المفوتر', type: 'money', sum: true }, { path: 'summary.collected', label: 'المحصّل', type: 'money', sum: true },
+        { path: 'summary.outstanding', label: 'المتبقي', type: 'money', sum: true }]} />}><DataTable className="ds-table stack" columns={cols} rows={q.data} rowKey={c => c.id} loading={q.isLoading} error={q.error} onRowClick={c => nav(`/projects/cost-centers/${c.id}`)}
         rowAttrs={c => ({ 'data-no': c.no })} empty={<EmptyState icon={ChartNoAxesCombined} title="لا توجد عقود مشاريع" text="يظهر العقد هنا بعد إضافة بنوده أو ربط طلباته." />} /></Card>
     </div>
   )
@@ -252,13 +246,10 @@ export function CostCenters() {
 
 export function CostCenterView() {
   const { id = '' } = useParams()
-  const { data: me } = useMe()
-  const exporter = can(me, 'Export', 'Edit')
   const [sp, setSp] = useSearchParams()
   const from = sp.get('from') ?? '', to = sp.get('to') ?? ''
   const qs = from || to ? `from=${from}&to=${to}` : ''
   const q = useQuery({ queryKey: ['cost-center', id, qs], queryFn: () => api<CostCenter>(`/api/projects/${id}/cost-center?${qs}`) })
-  const xl = useExcel()
   const crumbs = [{ label: 'مراكز تكلفة المشاريع', to: '/projects/cost-centers' }]
   if (!q.data) return <div className="pj"><PageHeader title="مركز تكلفة المشروع" icon={ChartNoAxesCombined} crumbs={crumbs} />{q.error && <div className="err" role="alert">{(q.error as Error).message}</div>}</div>
   const d = q.data, s = d.summary
@@ -277,7 +268,7 @@ export function CostCenterView() {
     <div className="pj">
       <PageHeader title={`مركز تكلفة ${d.contract.no}`} icon={ChartNoAxesCombined} crumbs={crumbs}
         subtitle={<>{d.contract.title} · {d.contract.customerName} · {d.contract.statusLabel} · <Link to={`/contracts/${d.contract.id}?tab=items`}>بنود العقد</Link> · <Link to={`/projects/downtime?contractId=${d.contract.id}&tab=report`}>سجل التوقف</Link></>}
-        actions={exporter && <Button icon={FileSpreadsheet} loading={xl.busy} data-act="excel" onClick={() => xl.run(`/api/projects/${id}/cost-center?${qs}&format=xlsx`, `cost-center-${d.contract.no}.xlsx`)}>Excel</Button>} />
+        actions={<ExportButton title={`مركز تكلفة ${d.contract.no}`} href={`/api/projects/${id}/cost-center?${qs}&format=xlsx`} />} />
       <ListCard toolbar={<Toolbar end={from || to ? <Button size="sm" variant="quiet" onClick={() => setSp({}, { replace: true })}>كل المدة</Button> : <span className="sub">كل مدة العقد</span>}>
         <DateFilter from={from || d.contract.from} to={to || ksaToday()} onChange={r => setSp(r, { replace: true })} /></Toolbar>}><div /></ListCard>
       <StatStrip label="خلاصة المشروع" min={165}>

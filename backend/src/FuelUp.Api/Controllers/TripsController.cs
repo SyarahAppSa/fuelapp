@@ -65,7 +65,7 @@ public class TripsController(FuelUpDb db, ActorAccessor actor, TripService svc, 
                 if (te != null) q = q.Where(t => t.Loading!.At < te);
             }
         }
-        size = Math.Clamp(size, 1, 100); page = Math.Max(page, 1);
+        (page, size) = ExportMode.Paging(HttpContext, page, size, 100);
         var now = DateTimeOffset.UtcNow;
         var limits = await readiness.LimitsAsync();
         // open trips are few: their phase depends on the clock, so it is computed here

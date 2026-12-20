@@ -1,5 +1,5 @@
 // «طلبات العملاء»: list with filters and the order form. The order is the hub: opening one shows its trucks, quantities and documents.
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { api, can, fmt, moduleOn, post } from '../api'
@@ -7,7 +7,8 @@ import { useMe } from '../App'
 import { Field, formData, useAction, useCustomers } from '../ui'
 import { dateOnly, fromLocalInput, orderStatuses, priorityLabels, sar, toLocalInput, typeLabels, type OrderRow, type OrderType } from '../orders'
 import { CircleCheck, ClipboardList, Droplets, FileSpreadsheet, Hourglass, Plus, Siren, TimerOff, X } from 'lucide-react'
-import { Button, Card, CellText, compact, DayChart, Donut, InsightBand, InsightCard, RankBars, daysText, type Slice, DataTable, DateFilter, FilterPopover, ListCard, PageHeader, Pager, Progress, SearchInput, StatusChip, StatusTabs, Toolbar, useDebounced, type Column } from '../ds'
+import { Button, Card, CellText, compact, DayChart, Donut, InsightBand, InsightCard, RankBars, daysText, type Slice, DataTable, DateFilter, FilterPopover, ListCard, PageHeader, Pager, Progress, SearchInput, StatusChip, StatusTabs, Toolbar, useDebounced, type Column,
+  ExportButton, xcols, selectColumn, useSelection, filterText, statusMap } from '../ds'
 
 export default function Orders() {
   const { data: me } = useMe()
@@ -36,20 +37,28 @@ export default function Orders() {
   const nExtra = Object.values(extra).filter(Boolean).length
   const setX = (k: keyof typeof extra, v: string) => { setExtra({ ...extra, [k]: v }); setPage(1) }
 
+  const sel = useSelection()
+  useEffect(() => { sel.clear() }, [qs.replace(/&?page=\d+/, '')])   // eslint-disable-line react-hooks/exhaustive-deps
   const cols: Column<OrderRow>[] = [
-    { key: 'no', header: 'رقم الطلب', sm: 'lead', render: o => <CellText main={o.no} sub={o.customerRef} mainNum subNum strong /> },
-    { key: 'cust', header: 'العميل / الموقع', render: o => <CellText main={o.customerName} sub={o.site} /> },
-    { key: 'type', header: 'النوع', render: o => <span className="ord-type"><span>{o.typeLabel}</span>{o.priority === 'Urgent' && <span className="chip tone-crit">{o.priorityLabel}</span>}</span> },
+    selectColumn(sel, list.data?.items, o => o.id, 'تحديد الطلب'),
+    { key: 'no', header: 'رقم الطلب', sm: 'lead', render: o => <CellText main={o.no} sub={o.customerRef} mainNum subNum strong />,
+      x: [{ path: 'no' }, { path: 'customerRef', label: 'أمر الشراء لدى العميل' }, { path: 'createdAt', label: 'تاريخ الطلب', type: 'datetime' }] },
+    { key: 'cust', header: 'العميل / الموقع', render: o => <CellText main={o.customerName} sub={o.site} />, x: [{ path: 'customerName', label: 'العميل' }, { path: 'site', label: 'الموقع' }] },
+    { key: 'type', header: 'النوع', render: o => <span className="ord-type"><span>{o.typeLabel}</span>{o.priority === 'Urgent' && <span className="chip tone-crit">{o.priorityLabel}</span>}</span>,
+      x: [{ path: 'typeLabel' }, { path: 'priorityLabel', label: 'الأولوية' }, { path: 'product', label: 'المنتج' }] },
     { key: 'qty', header: 'المسلّم / المطلوب (لتر)', smLabel: 'المسلّم / المطلوب', render: o => (
       <div className="ord-qty" title={`المتبقي ${fmt(o.totals.remaining)} لتر`}>
         <div className="num"><b>{fmt(o.totals.delivered)}</b> <span className="sub">/ {fmt(o.qtyRequested)}</span></div>
         <Progress total={Math.max(o.qtyRequested, o.totals.loaded, o.totals.delivered)} label={`المسلّم ${fmt(o.totals.delivered)} من ${fmt(o.qtyRequested)}، المتبقي ${fmt(o.totals.remaining)}`}
           parts={[{ value: o.totals.delivered, color: 'var(--ok)', label: 'المسلّم' }, { value: Math.max(0, o.totals.loaded - o.totals.delivered), color: 'var(--info)', label: 'محمّل في الطريق' }]} />
-      </div>) },
-    { key: 'trips', header: 'الرحلات', num: true, render: o => o.totals.trips },
-    { key: 'due', header: 'موعد التسليم', render: o => <span className="ord-due"><span className="num">{dateOnly(o.requestedTo)}</span>{o.totals.late && <span className="chip tone-crit">متأخر</span>}</span> },
-    ...(money ? [{ key: 'money', header: 'الأجرة / السعر', num: true, sm: 'hide' as const, render: (o: OrderRow) => <CellText main={sar(o.money?.transportRatePerLiter)} sub={o.money?.fuelPricePerLiter != null ? <>وقود {sar(o.money.fuelPricePerLiter)}</> : undefined} mainNum /> }] : []),
-    { key: 'st', header: 'الحالة', sm: 'full', render: o => <StatusChip kind="order" value={o.status} label={o.statusLabel} /> },
+      </div>), x: [{ path: 'qtyRequested', label: 'المطلوب (لتر)', type: 'number', sum: true }, { path: 'totals.loaded', label: 'المحمّل (لتر)', type: 'number', sum: true },
+        { path: 'totals.delivered', label: 'المسلّم (لتر)', type: 'number', sum: true }, { path: 'totals.remaining', label: 'المتبقي (لتر)', type: 'number', sum: true }] },
+    { key: 'trips', header: 'الرحلات', num: true, render: o => o.totals.trips, x: { path: 'totals.trips', type: 'int', sum: true } },
+    { key: 'due', header: 'موعد التسليم', render: o => <span className="ord-due"><span className="num">{dateOnly(o.requestedTo)}</span>{o.totals.late && <span className="chip tone-crit">متأخر</span>}</span>,
+      x: [{ path: 'requestedFrom', label: 'التسليم من', type: 'datetime' }, { path: 'requestedTo', label: 'التسليم حتى', type: 'datetime' }, { path: 'totals.late', label: 'متأخر', type: 'bool' }] },
+    ...(money ? [{ key: 'money', header: 'الأجرة / السعر', num: true, sm: 'hide' as const, render: (o: OrderRow) => <CellText main={sar(o.money?.transportRatePerLiter)} sub={o.money?.fuelPricePerLiter != null ? <>وقود {sar(o.money.fuelPricePerLiter)}</> : undefined} mainNum />,
+      x: [{ path: 'money.transportRatePerLiter', label: 'أجرة النقل (ر.س/لتر)', type: 'number' as const }, { path: 'money.fuelPricePerLiter', label: 'سعر الوقود (ر.س/لتر)', type: 'number' as const }] }] : []),
+    { key: 'st', header: 'الحالة', sm: 'full', render: o => <StatusChip kind="order" value={o.status} label={o.statusLabel} />, x: [{ path: 'statusLabel' }, { path: 'statusReason', label: 'سبب الحالة' }] },
   ]
   const total = list.data?.total ?? 0
   const ins = band.data?.insights
@@ -82,7 +91,10 @@ export default function Orders() {
         tabs={<StatusTabs label="حالة الطلب" value={status} onChange={k => { setStatus(k); setPage(1) }}
           items={[{ key: '', label: 'الكل' }, ...orderStatuses.map(([k, l]) => ({ key: k, label: l }))].map(t => ({ ...t,
             count: t.key === status && list.data ? fmt(total) : ins ? fmt(t.key ? ins.byStatus[t.key] : ins.total) : undefined }))} />}
-        toolbar={<Toolbar onSubmit={() => setPage(1)} end={<span className="sub"><b className="num">{fmt(total)}</b> طلب</span>}>
+        toolbar={<Toolbar onSubmit={() => setPage(1)} end={<><ExportButton title="طلبات العملاء" path={`/api/orders?${qs}`} columns={xcols(cols, [{ path: 'notes', label: 'ملاحظات' }])}
+            selected={sel.ids} onClearSelection={sel.clear} filters={filterText([['الحالة', statusMap('order')[status]], ['بحث', dq], ['من', range.from], ['إلى', range.to],
+              ['النوع', typeLabels[extra.type as OrderType]], ['الأولوية', priorityLabels[extra.priority as keyof typeof priorityLabels]], ['المتأخرة فقط', extra.late ? 'نعم' : '']])} />
+          <span className="sub"><b className="num">{fmt(total)}</b> طلب</span></>}>
           <SearchInput name="q" value={q} onChange={e => { setQ(e.target.value); setPage(1) }} maxLength={60} placeholder="ابحث برقم الطلب أو العميل أو أمر الشراء" aria-label="بحث: رقم الطلب، العميل، رقم أمر الشراء" />
           <DateFilter from={range.from} to={range.to} onChange={r => { setRange(r); setPage(1) }} />
           <FilterPopover count={nExtra} onClear={() => { setExtra({ type: '', priority: '', late: '' }); setPage(1) }}>

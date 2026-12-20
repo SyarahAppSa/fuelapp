@@ -29,7 +29,7 @@ public class OrderImportController(FuelUpDb db, ActorAccessor actor, AuditWriter
     public async Task<IActionResult> List()
     {
         var a = await actor.GetAsync(); a.Require(Section.Ops, PermissionLevel.View);
-        var rows = await db.OrderImports.OrderByDescending(b => b.CreatedAt).Take(100).ToListAsync();
+        var rows = await db.OrderImports.OrderByDescending(b => b.CreatedAt).Take(ExportMode.Cap(HttpContext, 100)).ToListAsync();
         var names = await Names(rows.Select(b => b.CreatedBy));
         return Ok(rows.Select(b => new
         {

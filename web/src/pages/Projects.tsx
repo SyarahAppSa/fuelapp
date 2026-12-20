@@ -6,16 +6,17 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { CircleCheck, ClipboardCheck, FilePlus2, FileSpreadsheet, FileText, GitCompareArrows, Gauge, HardHat, History, ListChecks, Paperclip, Plus, Receipt, RotateCcw, Send, Undo2, Upload, Wallet } from 'lucide-react'
+import { CircleCheck, ClipboardCheck, FilePlus2, FileText, GitCompareArrows, Gauge, HardHat, History, ListChecks, Paperclip, Plus, Receipt, RotateCcw, Send, Undo2, Upload, Wallet } from 'lucide-react'
 import { api, can, download, post, upload } from '../api'
 import { useMe } from '../App'
 import { useToast } from '../ds'
 import {
   AsidePanel, Badge, Button, Card, CellText, Collapsible, DataTable, DateCell, DetailLayout, EmptyState, FactList, Field, ListCard, Modal, PageHeader, SearchInput,
-  StatStrip, StatTile, StatusTabs, Toolbar, shortDate, useDebounced, type Column, type Tone,
+  StatStrip, StatTile, StatusTabs, Toolbar, shortDate, useDebounced, DocExport, ExportButton, filterText, type Column, type Tone,
 } from '../ds'
 import { TripLink } from '../ui'
 import './projects.css'
+import { CERT_FIELDS, CERT_SHEETS, CERT_STATUS, CERT_X, CO_FIELDS, CO_SHEETS, CO_STATUS, CO_X } from '../projectsX'
 
 // ── types (as the API returns them) ─────────────────────────────────────────────────────────────────────────────
 interface Totals { claimed: number; approved: number; pending: number; underReview: number; returned: number; notSent: number; beforeChanges: number; changeOrders: number; afterChanges: number; approvedChangeOrders: number }
@@ -126,7 +127,9 @@ export function CertificatesList() {
       <PageHeader title="المستخلصات" icon={ClipboardCheck} subtitle="مستخلصات إنجاز النقل لعقود المشاريع: ما نُفّذ، وما اعتمده المالك أو الاستشاري، وما بقي معلّقًا وسببه."
         actions={contractor && <Button variant="primary" icon={FilePlus2} onClick={() => setCreating(true)}>مستخلص جديد</Button>} />
       <ListCard tabs={<StatusTabs label="الحالة" items={tabs} value={status} onChange={setStatus} />}
-        toolbar={<Toolbar end={<span className="ds-count num">{rows.length}</span>}><SearchInput name="q" placeholder="رقم المستخلص أو المراجع" value={q} onChange={e => setQ(e.target.value)} /></Toolbar>}>
+        toolbar={<Toolbar end={<><span className="ds-count num">{rows.length}</span>
+          <ExportButton title="المستخلصات" path={`/api/certificates?q=${encodeURIComponent(dq)}`} columns={CERT_X} where={status ? { eq: { status: [status] } } : undefined}
+            filters={filterText([['الحالة', CERT_STATUS[status]], ['بحث', dq]])} /></>}><SearchInput name="q" placeholder="رقم المستخلص أو المراجع" value={q} onChange={e => setQ(e.target.value)} /></Toolbar>}>
         <DataTable className="ds-table stack" columns={cols} rows={all.data ? rows : undefined} rowKey={r => r.id} loading={all.isLoading} error={all.error}
           onRowClick={r => nav(`/projects/certificates/${r.id}`)} rowAttrs={r => ({ 'data-no': r.no })}
           empty={<EmptyState icon={ClipboardCheck} title="لا توجد مستخلصات" text="أنشئ مستخلصًا لعقد مشروع: يجمع النظام الرحلات المعتمدة وأوامر التغيير غير المدرجة في الفترة." />} />
@@ -183,7 +186,7 @@ function NewCertificate({ onClose, onCreated }: { onClose: () => void; onCreated
 
 export function CertificateView() {
   const { id = '' } = useParams()
-  const { contractor, reviewer, billing, exporter } = useRoles()
+  const { contractor, reviewer, billing } = useRoles()
   const q = useQuery({ queryKey: ['certificate', id], queryFn: () => api<CertDetail>(`/api/certificates/${id}`) })
   const contractId = q.data?.certificate.contractId
   const items = useQuery({ queryKey: ['contract-items', contractId], enabled: !!contractId && contractor, queryFn: () => api<ItemsResp>(`/api/contracts/${contractId}/items`) })
@@ -240,7 +243,7 @@ export function CertificateView() {
           {contractor && d.canEdit && <Button variant="quiet" icon={Plus} onClick={() => r.run(() => post(`/api/certificates/${id}/collect`), 'أُضيفت الأعمال الجديدة')}>جمع الأعمال الجديدة</Button>}
           {billing && d.invoiceable && <Button variant="primary" icon={Receipt} data-act="invoice" loading={r.busy}
             onClick={() => r.run(() => post(`/api/certificates/${id}/invoice`), 'أُنشئت مسودة فاتورة المستخلص')}>إنشاء الفاتورة</Button>}
-          {exporter && <Button icon={FileSpreadsheet} data-act="excel" onClick={() => r.run(() => download(`/api/certificates/${id}/export`, `certificate-${c.no}.xlsx`), 'نُزّل ملف Excel')}>Excel</Button>}
+          <DocExport title="المستخلص" no={c.no} path={`/api/certificates/${id}`} href={`/api/certificates/${id}/export`} data={d} fields={CERT_FIELDS} sheets={CERT_SHEETS} date={c.periodTo} />
         </>} />
       <TotalsStrip t={c.totals} lines={`${c.approvedLines} معتمد من ${c.lines} بندًا`} />
       <DetailLayout
@@ -476,7 +479,9 @@ export function ChangeOrdersList() {
       <ListCard tabs={<StatusTabs label="الحالة" items={[{ key: '', label: 'الكل', count: all.data?.length }, { key: 'Draft', label: 'مسودة', count: count('Draft') },
         { key: 'Submitted', label: 'بانتظار الاعتماد', count: count('Submitted'), tone: count('Submitted') ? 'warn' : undefined }, { key: 'Approved', label: 'معتمد', count: count('Approved') }, { key: 'Rejected', label: 'مرفوض', count: count('Rejected') }]}
         value={status} onChange={setStatus} />}
-        toolbar={<Toolbar end={<span className="ds-count num">{rows.length}</span>}><SearchInput name="q" placeholder="رقم أمر التغيير أو السبب" value={q} onChange={e => setQ(e.target.value)} /></Toolbar>}>
+        toolbar={<Toolbar end={<><span className="ds-count num">{rows.length}</span>
+          <ExportButton title="أوامر التغيير" path={`/api/change-orders?q=${encodeURIComponent(dq)}`} columns={CO_X} where={status ? { eq: { status: [status] } } : undefined}
+            filters={filterText([['الحالة', CO_STATUS[status]], ['بحث', dq]])} /></>}><SearchInput name="q" placeholder="رقم أمر التغيير أو السبب" value={q} onChange={e => setQ(e.target.value)} /></Toolbar>}>
         <DataTable className="ds-table stack" columns={cols} rows={all.data ? rows : undefined} rowKey={r => r.id} loading={all.isLoading} error={all.error}
           onRowClick={r => nav(`/projects/change-orders/${r.id}`)} rowAttrs={r => ({ 'data-no': r.no })} rowClass={r => r.status === 'Submitted' ? 'warnrow' : undefined}
           empty={<EmptyState icon={GitCompareArrows} title="لا توجد أوامر تغيير" />} />
@@ -574,6 +579,7 @@ export function ChangeOrderView() {
           {reviewer && c.status === 'Submitted' && <>
             <Button variant="primary" icon={CircleCheck} data-act="co-approve" loading={r.busy} onClick={() => r.run(() => post(`/api/change-orders/${id}/approve`, {}), 'اعتُمد أمر التغيير')}>اعتماد</Button>
             <Button icon={Undo2} onClick={() => setRejecting(true)}>رفض</Button></>}
+          <DocExport title="أمر التغيير" no={c.no} path={`/api/change-orders/${id}`} data={q.data} fields={CO_FIELDS} sheets={CO_SHEETS} date={c.createdAt} />
         </>} />
       <DetailLayout
         main={<>

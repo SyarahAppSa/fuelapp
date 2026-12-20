@@ -72,7 +72,7 @@ public class SitesController(FuelUpDb db, ActorAccessor actor, AuditWriter audit
     {
         var a = await Need(PermissionLevel.View);
         var c = await db.Customers.FirstOrDefaultAsync(x => x.Id == customerId) ?? throw new NotFoundException("الموقع");
-        return Ok(await overview.BuildAsync(a, c));
+        return Ok(await overview.BuildAsync(a, c, ledgerTake: ExportMode.Cap(HttpContext, 200)));
     }
 
     [HttpGet("{customerId:guid}/tanks")]
@@ -122,7 +122,7 @@ public class SitesController(FuelUpDb db, ActorAccessor actor, AuditWriter audit
     {
         await Need(PermissionLevel.View);
         var t = await db.SiteTanks.FirstOrDefaultAsync(x => x.Id == tankId && x.CustomerId == customerId) ?? throw new NotFoundException("الخزان");
-        var rows = await db.TankMovements.Where(m => m.TankId == tankId).OrderByDescending(m => m.Seq).Take(Math.Clamp(take, 1, 1000)).ToListAsync();
+        var rows = await db.TankMovements.Where(m => m.TankId == tankId).OrderByDescending(m => m.Seq).Take(ExportMode.On(HttpContext) ? ExportMode.MaxRows + 1 : Math.Clamp(take, 1, 1000)).ToListAsync();
         var uids = rows.Select(m => m.ByUserId).Distinct().ToList();
         var names = await db.Users.Where(u => uids.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.DisplayName);
         var tripIds = rows.Where(m => m.TripId != null).Select(m => m.TripId!.Value).ToList();

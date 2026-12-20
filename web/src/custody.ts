@@ -100,3 +100,25 @@ export function fateOf(f: FormData) {
     estimatedCost: s('estimatedCost') ? Number(s('estimatedCost')) : undefined, claimRef: s('claimRef'), scrapApproval: s('scrapApproval'),
   }
 }
+
+/* ── «تنزيل Excel» columns shared by the custody pages (paths into the API's answers) ───────── */
+type XF = import('./ds').XField
+export const PART_X: XF[] = [
+  { path: 'internalNo', label: 'رقم القطعة' }, { path: 'serial', label: 'رقم المصنع' }, { path: 'code', label: 'الصنف' }, { path: 'name', label: 'الاسم' }, { path: 'category', label: 'الفئة' },
+  { path: 'brand', label: 'العلامة' }, { path: 'model', label: 'الطراز' }, { path: 'statusLabel', label: 'الحالة' }, { path: 'statusReason', label: 'سبب الحالة' }, { path: 'location', label: 'الموقع الحالي' },
+  { path: 'warehouse', label: 'المستودع' }, { path: 'bin', label: 'الرف' }, { path: 'plate', label: 'الشاحنة' }, { path: 'position', label: 'الموضع' }, { path: 'installedAt', label: 'تاريخ التركيب', type: 'date' },
+  { path: 'holder', label: 'صاحب العهدة' }, { path: 'holderSince', label: 'في العهدة منذ', type: 'date' }, { path: 'supplier', label: 'المورد' }, { path: 'invoiceNo', label: 'رقم الفاتورة' },
+  { path: 'purchaseDate', label: 'تاريخ الشراء', type: 'date' }, { path: 'cost', label: 'التكلفة', type: 'money', sum: true }, { path: 'warrantyEnd', label: 'نهاية الضمان', type: 'date' },
+  { path: 'warranty', label: 'الضمان' }, { path: 'nextInspection', label: 'الفحص القادم', type: 'date' }, { path: 'condition', label: 'الحالة الفنية' }, { path: 'notes', label: 'ملاحظات' },
+]
+export const MOVE_X: XF[] = [
+  { path: 'at', label: 'الوقت', type: 'datetime' }, { path: 'label', label: 'الحركة' }, { path: 'partNo', label: 'القطعة' }, { path: 'item', label: 'الصنف' }, { path: 'qty', label: 'الكمية', type: 'number' },
+  { path: 'from', label: 'من' }, { path: 'to', label: 'إلى' }, { path: 'plate', label: 'الشاحنة' }, { path: 'position', label: 'الموضع' }, { path: 'workOrder', label: 'أمر الصيانة' },
+  { path: 'reason', label: 'السبب' }, { path: 'fate', label: 'المصير' }, { path: 'km', label: 'الكيلومترات', type: 'number' }, { path: 'cost', label: 'التكلفة', type: 'money', sum: true },
+  { path: 'vendor', label: 'الجهة' }, { path: 'docRef', label: 'المرجع' }, { path: 'by', label: 'بواسطة' }, { path: 'approvedBy', label: 'اعتمده' }, { path: 'note', label: 'ملاحظة' },
+]
+export const TRANSFER_X: XF[] = [
+  { path: 'no', label: 'رقم التسليم' }, { path: 'kindLabel', label: 'النوع' }, { path: 'partNo', label: 'القطعة' }, { path: 'item', label: 'الصنف' }, { path: 'qty', label: 'الكمية', type: 'number' },
+  { path: 'fromName', label: 'من' }, { path: 'toName', label: 'إلى' }, { path: 'statusLabel', label: 'الحالة' }, { path: 'requestedAt', label: 'طُلب', type: 'datetime' }, { path: 'requestedBy', label: 'طلبه' },
+  { path: 'decidedAt', label: 'قُرّر', type: 'datetime' }, { path: 'decidedBy', label: 'قرّره' }, { path: 'condition', label: 'الحالة عند التسليم' }, { path: 'reason', label: 'السبب' }, { path: 'decisionNote', label: 'ملاحظة القرار' },
+]
