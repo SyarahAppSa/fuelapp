@@ -113,6 +113,12 @@ public class ProfitService(FuelUpDb db)
                 carrier = total == 0 && parts.All(p => !p.Recorded) ? Figure.None
                     : new(total, parts.All(p => p.Recorded) ? "recorded" : "estimated", $"{parts.Count} مراحل: " + string.Join("، ", parts.Select(p => $"{p.Seq}) {p.Source}")));
             }
+            else if (t.CarrierId == null && billLines.Any(x => x.TripId == t.Id))
+            {
+                // an own-fleet trip partly subcontracted, billed by name (فاتورة مورد على الرحلة)
+                var bl = billLines.Where(x => x.TripId == t.Id).ToList();
+                carrier = new(bl.Sum(x => x.Amount), bl.All(x => x.Status == BillStatus.Approved) ? "recorded" : "estimated", "فاتورة " + string.Join("، ", bl.Select(x => x.No)));
+            }
             else if (t.CarrierId != null)
             {
                 var bl = billLines.Where(x => x.TripId == t.Id).ToList();

@@ -218,6 +218,7 @@ public class JournalService(FuelUpDb db, AcctBooks books, AuditWriter audit)
     {
         await books.RequireAsync(ct);
         var period = await books.PeriodForAsync(date, ct);
+        if (period.Status == PeriodStatus.Closed) PeriodRules.EnsureCanPost(period.Status, true, false, period.Name);
         var e = new JournalEntry { No = await DocNumbers.NextAsync(db, "JV", ct), Date = date, PeriodId = period.Id, Kind = kind, Memo = memo.Trim(), CreatedBy = a.UserId };
         var n = 0;
         foreach (var l in lines) e.Lines.Add(Stamp(ToLine(l, ++n), e));
@@ -435,9 +436,11 @@ public class PostingEngine(FuelUpDb db, AuditWriter audit) : IPostingService
         var tax = b.VatRate > 0 ? "P15" : "PZ0";
         var tids = b.Lines.Where(l => l.TripId != null).Select(l => l.TripId!.Value).ToList();
         var contracts = await db.Trips.AsNoTracking().Where(t => tids.Contains(t.Id)).Join(db.Orders, t => t.OrderId, o => o.Id, (t, o) => new { t.Id, o.ContractId }).ToDictionaryAsync(x => x.Id, x => x.ContractId, ct);
-        var cost = await M(carrier ? "cost_carrier" : "cost_other", p);
+        // a trip line is transport cost (a carrier, or a subcontractor billed by name); other supplier lines are other operating costs
+        var cost = await M("cost_carrier", p);
+        var otherCost = carrier || b.Lines.All(l => l.TripId != null) ? cost : await M("cost_other", p);
         foreach (var l in b.Lines.OrderBy(l => l.LineNo))
-            lines.Add(new(cost, l.Amount, 0, l.Description, CarrierId: b.CarrierId, PartyName: carrier ? null : b.PartyName, TripId: l.TripId, VehicleId: l.VehicleId,
+            lines.Add(new(carrier || l.TripId != null ? cost : otherCost, l.Amount, 0, l.Description, CarrierId: b.CarrierId, PartyName: carrier ? null : b.PartyName, TripId: l.TripId, VehicleId: l.VehicleId,
                 ContractId: l.TripId is { } t ? contracts.GetValueOrDefault(t) : null, TaxCode: tax, DocType: "bill", DocId: b.Id, DocNo: b.No));
         if (b.Vat != 0) lines.Add(new(await M("vat_input", p), b.Vat, 0, $"ضريبة المدخلات {b.VatRate * 100:0.##}٪ · فاتورة المورد {b.SupplierInvoiceNo}", CarrierId: b.CarrierId, PartyName: carrier ? null : b.PartyName, TaxCode: tax, DocType: "bill", DocId: b.Id, DocNo: b.No));
         lines.Add(new(await M(carrier ? "ap_carriers" : "ap_suppliers", p), 0, b.Total, $"فاتورة {b.PartyName} رقم {b.SupplierInvoiceNo}", CarrierId: b.CarrierId, PartyName: carrier ? null : b.PartyName, DocType: "bill", DocId: b.Id, DocNo: b.No));

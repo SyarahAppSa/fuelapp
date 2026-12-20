@@ -122,7 +122,7 @@ public static class Acct
         ("invoice", { } i) => $"/invoices/{i}", ("bill", { } i) => $"/carrier-bills?open={i}", ("allowance", _) => "/allowances",
         ("note", { } i) => $"/accounting/notes/{i}", ("voucher", { } i) => $"/accounting/vouchers/{i}", ("allocation", _) => null,
         ("charge", _) or ("cost", _) => tripId is { } t ? $"/trips/{t}" : "/costs", ("journal", { } i) => $"/accounting/journal/{i}",
-        ("cheque", { } i) => $"/accounting/cheques?open={i}", ("custody", { } i) => $"/accounting/custody?open={i}", ("asset", { } i) => $"/accounting/assets?open={i}",
+        ("cheque", { } i) => $"/accounting/cheques?open={i}", ("custody", { } i) => $"/accounting/cash-custody?open={i}", ("asset", { } i) => $"/accounting/assets?open={i}",
         _ => null,
     };
 
