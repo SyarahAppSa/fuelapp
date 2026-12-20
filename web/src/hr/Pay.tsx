@@ -112,8 +112,8 @@ export function PayrollRun({ me }: { me?: Me }) {
       actions={<>
         {can.calculate && <Button variant={r.calculatedAt ? 'quiet' : 'primary'} icon={Calculator} loading={act.busy} data-act="calculate" onClick={() => step('calculate', 'أُعيد حساب المسير.')}>إعادة الحساب</Button>}
         {can.review && <Button variant="primary" icon={CheckCheck} loading={act.busy} data-act="review" onClick={() => step('review', 'رُوجع المسير.')}>مراجعة</Button>}
-        {can.approve && <Button variant="primary" icon={BadgeCheck} loading={act.busy} data-act="approve" onClick={() => step('approve', 'اعتُمد المسير.')}>اعتماد</Button>}
-        {can.lock && <Button variant="primary" icon={Lock} loading={act.busy} data-act="lock" onClick={() => step('lock', 'أُقفل المسير وسُجّل استحقاق الرواتب.')}>إقفال</Button>}
+        {can.approve && <Button variant="primary" icon={BadgeCheck} loading={act.busy} data-act="approve" onClick={() => step('approve', 'اعتُمد المسير وسُجّل استحقاق الرواتب.')}>اعتماد</Button>}
+        {can.lock && <Button variant="primary" icon={Lock} loading={act.busy} data-act="lock" onClick={() => step('lock', 'أُقفل المسير.')}>إقفال</Button>}
         {can.pay && <Button variant="primary" icon={Banknote} onClick={() => setPaying(true)} data-act="pay">تسجيل الصرف</Button>}
         {can.reopen && <Button variant="quiet" icon={RotateCcw} onClick={() => setReopening(true)} data-act="reopen">إعادة فتح</Button>}
         {can.bankFile && <Button variant="quiet" icon={Landmark} onClick={() => act.run(() => download(`/api/payroll/runs/${r.id}/bank-file`), 'نُزّل ملف تحويل الرواتب.')} data-act="bank-file">ملف البنك</Button>}
@@ -172,17 +172,19 @@ function PayModal({ title, busy, onClose, onSubmit }: { title: string; busy: boo
   </Modal>
 }
 
-const EVENT_LABEL: Record<string, string> = { 'payroll.accrued': 'استحقاق الرواتب', 'payroll.paid': 'صرف الرواتب', 'loan.disbursed': 'صرف سلفة', 'eos.approved': 'استحقاق نهاية الخدمة', 'eos.paid': 'صرف نهاية الخدمة' }
+const EVENT_LABEL: Record<string, string> = { 'payroll.approved': 'استحقاق الرواتب', 'payroll.paid': 'صرف الرواتب', 'loan.disbursed': 'صرف سلفة', 'eos.approved': 'استحقاق نهاية الخدمة', 'eos.paid': 'صرف نهاية الخدمة' }
+
+const eventLabel = (x: R) => { const k = `${x.sourceType ?? String(x.key).split(':')[0]}.${x.event}`; return EVENT_LABEL[k] ?? k }
 
 function EventsTable({ rows, loading }: { rows?: R[]; loading?: boolean }) {
   const [open, setOpen] = useState<R | null>(null)
   return <>
     <DataTable rows={rows} loading={loading} rowKey={x => x.key} onRowClick={x => x.lines ? setOpen(x) : undefined} empty="لا أحداث بعد." columns={[
-      { key: 'e', header: 'الحدث', sm: 'lead', render: x => <CellText main={EVENT_LABEL[x.event] ?? x.event} sub={x.memo} /> },
+      { key: 'e', header: 'الحدث', sm: 'lead', render: x => <CellText main={eventLabel(x)} sub={x.memo} /> },
       { key: 'd', header: 'التاريخ', render: x => <span className="num">{x.date}</span> }, { key: 't', header: 'المبلغ', num: true, render: x => <Money v={x.total} /> },
       { key: 's', header: 'الحالة', render: x => <StateBadge tone={x.status === 'posted' ? 'ok' : 'info'}>{x.status === 'posted' ? `مُرحّل ${x.externalRef ?? ''}` : 'بانتظار المحاسبة'}</StateBadge> },
       { key: 'k', header: 'مفتاح عدم التكرار', sm: 'hide', render: x => <span className="num sub" dir="ltr">{x.key}</span> }]} />
-    {open && <Modal open onClose={() => setOpen(null)} width={680} title={EVENT_LABEL[open.event] ?? open.event} actions={<Button variant="quiet" onClick={() => setOpen(null)}>إغلاق</Button>}>
+    {open && <Modal open onClose={() => setOpen(null)} width={680} title={eventLabel(open)} actions={<Button variant="quiet" onClick={() => setOpen(null)}>إغلاق</Button>}>
       <p className="sub">{open.memo}</p>
       <table className="hr-items-t"><thead><tr><th>دور الحساب</th><th>البعد</th><th className="num">مدين</th><th className="num">دائن</th></tr></thead>
         <tbody>{open.lines.map((l: R, i: number) => <tr key={i}><td dir="ltr">{l.role}</td><td>{[l.department, l.branch, l.project, l.vehicle, l.employee].filter(Boolean).join(' · ') || '—'}</td><td className="num">{l.debit ? sar(l.debit) : ''}</td><td className="num">{l.credit ? sar(l.credit) : ''}</td></tr>)}</tbody></table>

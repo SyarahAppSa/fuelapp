@@ -60,6 +60,7 @@ public static class HrScenario
             db.WorkShifts.Add(drvShift);
             await db.SaveChangesAsync();
 
+            var yearStart = new DateOnly(today.Year, 1, 1);
             var emps = new List<(HrEmployee E, decimal Basic, decimal Housing, decimal Transport)>();
             HrEmployee Emp(string no, string name, bool saudi, string nat, string g, DateOnly hire, Department d, JobPosition p, string branch, decimal basic, decimal housing, decimal transport, string? iban, string? idNo)
             {
@@ -68,7 +69,9 @@ public static class HrScenario
                     EmpNo = no, Name = name, IsSaudi = saudi, Nationality = nat, Gender = g, BirthDate = hire.AddYears(-30), HireDate = hire, DepartmentId = d.Id, PositionId = p.Id, JobTitle = p.Title,
                     Branch = branch, ContractType = saudi ? HrContractType.Indefinite : HrContractType.Fixed, ContractEnd = saudi ? null : new DateOnly(today.Year + 1, hire.Month, Math.Min(hire.Day, 28)),
                     BankName = iban is null ? null : "مصرف الراجحي", Iban = iban, IdNumber = idNo, IdExpiry = saudi ? null : today.AddDays(200), ShiftId = shift.Id, CreatedBy = admin.Id,
-                    Phone = "05" + no[^4..].PadLeft(8, '0'), LeaveOpeningDate = hire,
+                    Phone = "05" + no[^4..].PadLeft(8, '0'),
+                    // a file opened on 1 January with the balance carried over from the previous system (hired before), so long service does not pile up years of leave
+                    LeaveOpeningDate = hire < yearStart ? yearStart : hire, LeaveOpening = hire < yearStart ? 4 + hire.DayNumber % 12 : 0,
                 };
                 db.HrEmployees.Add(e); emps.Add((e, basic, housing, transport));
                 return e;
