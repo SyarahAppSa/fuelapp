@@ -6,6 +6,7 @@ import {
   Building, Camera, ChartColumn, CircleX, ClipboardList, Clock, Database, Eye, EyeOff, FileChartColumn, FileCheck, Gauge, IdCard, KeyRound, ListTodo, LoaderCircle,
   Lock, LogIn, Package, FileText, ReceiptText, FileSignature, Handshake, Wallet, Receipt, CircleDollarSign, ChartNoAxesCombined, PackageCheck, Scale, ShieldCheck, Siren, Truck, User, UserRoundCheck, Users as UsersIcon, Workflow, type LucideIcon,
   ClipboardCheck, GitCompareArrows, HardHat, PauseCircle, Landmark, Boxes, Cog, FileSpreadsheet, LayoutGrid, Timer,
+  Award, CalendarDays, FolderTree, GraduationCap, HandCoins, IdCard as IdBadge, UserRound, UsersRound, CalendarClock,
 } from 'lucide-react'
 import { api, can, enrollMfa, login, moduleOn, verifyMfa, type LoginStep, type Me } from './api'
 import { Sidebar, Topbar, type NavItem } from './shell'
@@ -57,6 +58,10 @@ import DriverFile from './pages/DriverFile'
 import { Gate } from './sitegaps'
 import { CertificatesList, CertificateView, ChangeOrderForm, ChangeOrderView, ChangeOrdersList } from './pages/Projects'
 import { CostCenterView, CostCenters, Downtime } from './pages/ProjectOps'
+import { EmployeeFile, Employees, HrDocuments, Org, Training } from './hr/People'
+import { HrAttendance, Leaves } from './hr/Time'
+import { Eos, PayrollAdjustments, PayrollRun, PayrollRuns, PayrollSettings } from './hr/Pay'
+import { MyHr } from './hr/MyHr'
 
 export function useMe() {
   return useQuery({ queryKey: ['me'], queryFn: () => api<Me>('/api/me'), staleTime: 60_000, retry: false })
@@ -174,7 +179,7 @@ function Layout() {
   // carrier / contractor accounts get the portal only: no office shell, menu or office calls (the server refuses them anyway)
   if (me && isPortalRole(me.role)) return <Portal me={me} />
   // «وحدات النظام»: a module the company turned off leaves the menu (its pages show «غير مفعّلة», its API answers 403)
-  const logi = moduleOn(me, 'logistics'), proj = moduleOn(me, 'projects')
+  const logi = moduleOn(me, 'logistics'), proj = moduleOn(me, 'projects'), hr = moduleOn(me, 'hr')
   const links: NavItem[] = [
     // «لوحة عملي»: every office account starts here (its items are filtered by permission on the server); drivers keep their own pages
     { to: '/', label: 'لوحة عملي', icon: ListTodo, group: 'يومي', show: me?.role !== 'Driver', badge: 'inbox' },
@@ -210,6 +215,17 @@ function Layout() {
     { to: '/carrier-bills', label: 'فواتير الناقلين', icon: Receipt, group: 'المالية', show: can(me, 'Costs') && logi },
     { to: '/costs', label: 'تكاليف التشغيل', icon: CircleDollarSign, group: 'المالية', show: can(me, 'Costs') && logi },
     { to: '/profit', label: 'الربحية', icon: ChartNoAxesCombined, group: 'المالية', show: can(me, 'Costs') && logi },
+    // «الموارد البشرية والرواتب» (docs/HR.md)
+    { to: '/hr/employees', label: 'الموظفون', icon: UsersRound, group: 'الموارد البشرية', show: hr && can(me, 'Hr') },
+    { to: '/hr/org', label: 'الهيكل التنظيمي', icon: FolderTree, group: 'الموارد البشرية', show: hr && can(me, 'Hr') },
+    { to: '/hr/documents', label: 'وثائق الموظفين', icon: IdBadge, group: 'الموارد البشرية', show: hr && can(me, 'Hr') },
+    { to: '/hr/leaves', label: 'الإجازات', icon: CalendarDays, group: 'الموارد البشرية', show: hr && can(me, 'Hr') },
+    { to: '/hr/attendance', label: 'الحضور والدوام', icon: CalendarClock, group: 'الموارد البشرية', show: hr && can(me, 'Hr') },
+    { to: '/hr/payroll', label: 'الرواتب', icon: Wallet, group: 'الموارد البشرية', show: hr && can(me, 'Payroll') },
+    { to: '/hr/payroll/adjustments', label: 'المكافآت والخصومات والسلف', icon: HandCoins, group: 'الموارد البشرية', show: hr && can(me, 'Payroll') },
+    { to: '/hr/eos', label: 'نهاية الخدمة', icon: Award, group: 'الموارد البشرية', show: hr && can(me, 'Payroll') },
+    { to: '/hr/training', label: 'التدريب والتقييم', icon: GraduationCap, group: 'الموارد البشرية', show: hr && can(me, 'Hr') },
+    { to: '/my-hr', label: 'خدماتي', icon: UserRound, group: 'الموارد البشرية', show: hr && me?.role !== 'Driver' },
     { to: '/attendance', label: 'الحضور والانصراف', icon: Clock, group: 'الموارد', show: true },
     { to: '/dashboard', label: 'لوحة التحكم', icon: ChartColumn, group: 'التقارير', show: can(me, 'Ops') },
     { to: '/reports/waiting', label: 'الانتظار عند البوابات', icon: Timer, group: 'التقارير', show: can(me, 'Ops') && logi },
@@ -294,6 +310,19 @@ function Layout() {
             <Route path="/carrier-bills" element={<Gate me={me} module="logistics"><CarrierBills /></Gate>} />
             <Route path="/costs" element={<Gate me={me} module="logistics"><Costs /></Gate>} />
             <Route path="/profit" element={<Gate me={me} module="logistics"><Profit /></Gate>} />
+            <Route path="/hr/employees" element={<Gate me={me} module="hr"><Employees me={me} /></Gate>} />
+            <Route path="/hr/employees/:id" element={<Gate me={me} module="hr"><EmployeeFile me={me} /></Gate>} />
+            <Route path="/hr/org" element={<Gate me={me} module="hr"><Org me={me} /></Gate>} />
+            <Route path="/hr/documents" element={<Gate me={me} module="hr"><HrDocuments /></Gate>} />
+            <Route path="/hr/leaves" element={<Gate me={me} module="hr"><Leaves me={me} /></Gate>} />
+            <Route path="/hr/attendance" element={<Gate me={me} module="hr"><HrAttendance me={me} /></Gate>} />
+            <Route path="/hr/payroll" element={<Gate me={me} module="hr"><PayrollRuns me={me} /></Gate>} />
+            <Route path="/hr/payroll/adjustments" element={<Gate me={me} module="hr"><PayrollAdjustments me={me} /></Gate>} />
+            <Route path="/hr/payroll/settings" element={<Gate me={me} module="hr"><PayrollSettings me={me} /></Gate>} />
+            <Route path="/hr/payroll/:id" element={<Gate me={me} module="hr"><PayrollRun me={me} /></Gate>} />
+            <Route path="/hr/eos" element={<Gate me={me} module="hr"><Eos me={me} /></Gate>} />
+            <Route path="/hr/training" element={<Gate me={me} module="hr"><Training me={me} /></Gate>} />
+            <Route path="/my-hr" element={<Gate me={me} module="hr"><MyHr /></Gate>} />
           </Routes>
         </main>
       </div>

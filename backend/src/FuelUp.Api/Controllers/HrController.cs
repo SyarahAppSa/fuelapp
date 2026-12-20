@@ -162,7 +162,8 @@ public class HrController(FuelUpDb db, ActorAccessor actor, AuditWriter audit, H
             attendance = att.Select(x => new { x.Id, x.Day, x.InAt, x.OutAt, x.Status, x.WorkedMinutes, x.LateMinutes, x.OvertimeMinutes, x.OvertimeApproved, x.Source }),
             salary = current is null ? null : SalaryView(current), salaryHistory = salaries?.Select(SalaryView),
             payslips, loans = loans?.Select(l => new { l.Id, l.No, l.Kind, l.Amount, l.Instalments, l.Status, remaining = loanLeft.GetValueOrDefault(l.Id), l.Reason, l.CreatedAt }),
-            training = await db.TrainingRecords.Where(t => t.EmployeeId == id).OrderByDescending(t => t.From).ToListAsync(),
+            training = (await db.TrainingRecords.Where(t => t.EmployeeId == id).OrderByDescending(t => t.From).ToListAsync())
+                .Select(t => new { t.Id, t.Title, t.Provider, t.From, t.To, t.Hours, cost = pay ? t.Cost : null, t.Result, t.CertificateNo, t.Expiry, t.Note }),
             evaluations = (await db.Evaluations.Where(x => x.EmployeeId == id).OrderByDescending(x => x.Date).ToListAsync())
                 .Select(x => new { x.Id, x.Period, x.Date, x.Overall, x.Scores, x.Comment, reviewer = users.GetValueOrDefault(x.ReviewerId) }),
             settlements = await db.EosSettlements.Where(s => s.EmployeeId == id).OrderByDescending(s => s.CreatedAt).Select(s => new { s.Id, s.No, s.Reason, s.LastDay, s.Status, net = pay ? s.Net : (decimal?)null }).ToListAsync(),

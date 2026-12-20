@@ -15,7 +15,8 @@ type Level = 'None' | 'View' | 'Edit'
 interface UserRow { id: string; username: string; displayName: string; role: string; driverId?: string; carrierId?: string; siteIds?: string[]; contractIds?: string[]; isActive: boolean; mfaEnabled: boolean; lastLoginAt?: string; permissions: { section: string; level: Level }[] }
 
 const sections: [string, string][] = [['Ops', 'التشغيل والرحلات'], ['Moves', 'تقارير الحركة'], ['Approve', 'الاعتماد'], ['Assign', 'الإسناد'], ['Meters', 'العدادات'], ['Tracking', 'التتبع'],
-  ['Custody', 'العهد وقطع الغيار'], ['VehicleFile', 'ملف المركبة'], ['Costs', 'التكاليف'], ['Master', 'البيانات الأساسية'], ['Users', 'المستخدمون'], ['Driver', 'تطبيق السائق'], ['Export', 'التصدير'], ['Attendance', 'الحضور والانصراف (للمشرفين)'], ['FillReports', 'تقارير التعبئة (مراجعة واعتماد)'], ['Documents', 'وثائق المركبات والسائقين'], ['Sites', 'المواقع والخزانات'], ['Sales', 'المبيعات والعقود']]
+  ['Custody', 'العهد وقطع الغيار'], ['VehicleFile', 'ملف المركبة'], ['Costs', 'التكاليف'], ['Master', 'البيانات الأساسية'], ['Users', 'المستخدمون'], ['Driver', 'تطبيق السائق'], ['Export', 'التصدير'], ['Attendance', 'الحضور والانصراف (للمشرفين)'], ['FillReports', 'تقارير التعبئة (مراجعة واعتماد)'], ['Documents', 'وثائق المركبات والسائقين'], ['Sites', 'المواقع والخزانات'], ['Sales', 'المبيعات والعقود'],
+  ['Hr', 'الموارد البشرية (الملفات والإجازات والحضور)'], ['Payroll', 'الرواتب (اطلاع على المبالغ / إعداد)'], ['PayrollApprove', 'اعتماد الرواتب (اطلاع = مراجعة)'], ['PayrollPay', 'صرف الرواتب وملف البنك']]
 const secName = (s: string) => sections.find(x => x[0] === s)?.[1] ?? s
 /** A short list for the users table: all sections, or the first three and how many more (the full list is in the title and the matrix). */
 const brief = (ps: { section: string }[]) => ps.length >= sections.length ? 'كل الأقسام'
@@ -26,6 +27,7 @@ const groups: [string, [string, string][]][] = [
   ['الأسطول', [['VehicleFile', 'ملف المركبة'], ['Documents', 'الوثائق'], ['Meters', 'العدادات'], ['Driver', 'تطبيق السائق']]],
   ['المبيعات والمال', [['Sales', 'المبيعات والعقود'], ['Custody', 'العهد'], ['Costs', 'التكاليف'], ['Export', 'التصدير']]],
   ['الإدارة', [['Master', 'البيانات الأساسية'], ['Users', 'المستخدمون'], ['Attendance', 'الحضور']]],
+  ['الموارد البشرية', [['Hr', 'الموارد البشرية'], ['Payroll', 'الرواتب'], ['PayrollApprove', 'اعتماد الرواتب'], ['PayrollPay', 'صرف الرواتب']]],
 ]
 const roles: [string, string][] = [['Admin', 'مدير المنظومة'], ['OpsSupervisor', 'مشرف تشغيل'], ['Storekeeper', 'أمين مستودع'], ['Driver', 'سائق'], ['Viewer', 'اطلاع فقط'], ['Custom', 'مخصص'], ['Carrier', 'ناقل (بوابة)'], ['Contractor', 'مقاول (بوابة)'], ['Consultant', 'استشاري (بوابة)']]
 const USER_X: XField[] = [{ path: 'displayName', label: 'الاسم' }, { path: 'username', label: 'اسم المستخدم' }, { path: 'role', label: 'الدور', map: Object.fromEntries(roles) },

@@ -7,7 +7,7 @@ import { Button, EmptyState } from './ds'
 import './ds/pages-sitegaps.css'
 
 export const MODULE_LABEL: Record<string, string> = {
-  logistics: 'النقليات والمبيعات', projects: 'المشاريع', portal: 'البوابة', returnables: 'القابلة للإرجاع', orderImport: 'استيراد الطلبات', equipment: 'سجل المعدات',
+  logistics: 'النقليات والمبيعات', projects: 'المشاريع', portal: 'البوابة', returnables: 'القابلة للإرجاع', orderImport: 'استيراد الطلبات', equipment: 'سجل المعدات', hr: 'الموارد البشرية والرواتب',
 }
 
 /** A page of a module the company turned off: says so, and where to turn it on. */
