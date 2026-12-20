@@ -273,7 +273,8 @@ public class BankReconciliationController(FuelUpDb db, ActorAccessor actor, Audi
         var lids = lines.Select(l => l.Id).ToList();
         var matches = await db.BankMatches.Where(m => lids.Contains(m.StatementLineId)).ToListAsync();
         var allMatched = db.BankMatches.Select(m => m.JournalLineId);
-        var book = await Book(bank).Where(l => l.Date <= t && (l.Date >= f || !allMatched.Contains(l.Id))).OrderBy(l => l.Date).ToListAsync();
+        // the opening balance is the statement's opening balance, never an item in transit
+        var book = await Book(bank).Where(l => l.Kind != JournalKind.Opening && l.Date <= t && (l.Date >= f || !allMatched.Contains(l.Id))).OrderBy(l => l.Date).ToListAsync();
         var matchedIds = (await db.BankMatches.Select(m => m.JournalLineId).ToListAsync()).ToHashSet();
         var bookById = book.ToDictionary(l => l.Id);
         var extraIds = matches.Select(m => m.JournalLineId).Where(id => !bookById.ContainsKey(id)).ToList();
