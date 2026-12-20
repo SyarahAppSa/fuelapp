@@ -177,6 +177,14 @@ const tFile = await (async () => { const f = new FormData(); f.append('file', ne
   return (await fetch(B + '/api/trade/files', { method: 'POST', headers: { authorization: 'Bearer ' + admin }, body: f })).json(); })();
 ok([tPort, tAgent, tSvc, tAg?.id, tTx?.id, tPr?.id, tInv?.id, tSh?.id, tYard?.id, tZone?.id, tSc?.id, tYi?.id, tLead?.id, tOpp?.id, tAct?.id, tTk?.id, tCamp?.id, tContact?.id, tFile?.id].every(Boolean),
   `company A trade records: agreement ${tAg?.no}, clearance ${tTx?.no}, payment request ${tPr?.no}, invoice ${tInv?.no}, shipment ${tSh?.no}, yard item ${tYi?.no}, lead, opportunity, complaint ${tTk?.no}`);
+// «المشتريات والمستودعات» of company A: a supplier, an item category, an item, a warehouse, a requisition and a pending adjustment
+const purSup = (await P('/api/purchasing/suppliers', { code: `MX${tag}`.toUpperCase(), name: `مورد المصفوفة ${tag}`, paymentDays: 30 })).j;
+const purCat = (await P('/api/inventory/categories', { code: `MX-${tag}`, name: `فئة المصفوفة ${tag}` })).j;
+const purItem = (await P('/api/inventory/items', { code: `MX-${tag}`, name: `صنف المصفوفة ${tag}`, type: 'SparePart', tracking: 'Quantity', unit: 'حبة', categoryId: purCat.id })).j;
+const purWh = (await P('/api/inventory/warehouses', { name: `مستودع مشتريات المصفوفة ${tag}`, kind: 'General' })).j;
+const purPr = (await P('/api/purchasing/requests', { department: 'الصيانة', warehouseId: purWh.id, lines: [{ catalogId: purItem.id, qty: 1 }] })).j;
+const purAdj = (await P('/api/inventory/adjustments', { warehouseId: purWh.id, reason: 'رصيد افتتاحي', lines: [{ catalogId: purItem.id, qty: 1, unitCost: 1 }] })).j;
+ok(purSup?.id && purItem?.id && purWh?.id && purPr?.id && purAdj?.id, `company A: supplier, item, warehouse, requisition ${purPr?.no} and adjustment ${purAdj?.no} ready`);
 
 // ── 3. the matrix ─────────────────────────────────────────────────────────────────────────────────────────────────
 // rule(p, m): may this account do it? p = its section levels from /api/me, m = /api/me. V/E = at least View / Edit.
@@ -252,6 +260,105 @@ function hrRows() {
     ['view', 'GET', '/api/payroll/loans', pv], ['view', 'GET', `/api/payroll/loans/${X}`, pv], ['edit', 'POST', '/api/payroll/loans', pe, loan],
     ['edit', 'POST', `/api/payroll/loans/${X}/approve`, ap, {}], ['edit', 'POST', `/api/payroll/loans/${X}/reject`, ap, { note: 'مسبار' }],
     ['view', 'GET', '/api/payroll/events', pv],
+  ];
+}
+// rules of the purchasing / warehouse / workshop endpoints (Purchasing/Access.cs)
+function purRows() {
+  const anyV = (...ss) => (p) => ss.some(x => V(p, x));
+  const itemR = anyV('Warehouses', 'Purchasing', 'PurchaseRequest', 'Receiving', 'StockApprove', 'Maintenance', 'Custody', 'PurchaseApprove');
+  const stockR = anyV('Warehouses', 'StockApprove', 'Receiving', 'Purchasing', 'Custody');
+  const cost = (p) => V(p, 'Costs') || V(p, 'Purchasing') || V(p, 'StockApprove') || V(p, 'PurchaseApprove') || E(p, 'Warehouses');
+  const editItems = (p) => E(p, 'Warehouses') || E(p, 'Purchasing');
+  const whE = (p) => E(p, 'Warehouses'), stkA = (p) => E(p, 'StockApprove'), purE = (p) => E(p, 'Purchasing'), apprE = (p) => E(p, 'PurchaseApprove'), recE = (p) => E(p, 'Receiving');
+  const reqR = anyV('PurchaseRequest', 'Purchasing', 'PurchaseApprove'), poR = anyV('Purchasing', 'PurchaseApprove', 'Receiving', 'Costs');
+  const grnR = anyV('Purchasing', 'PurchaseApprove', 'Receiving', 'Warehouses', 'Costs'), lcR = anyV('Purchasing', 'PurchaseApprove', 'Costs');
+  const mR = anyV('Maintenance', 'Costs'), mE = (p) => E(p, 'Maintenance');
+  const docR = anyV('Warehouses', 'StockApprove'), issR = anyV('Warehouses', 'StockApprove', 'Maintenance', 'Costs');
+  const L = { lines: [] };
+  return [
+    // inventory: items, categories, warehouses, stock
+    ['view', 'GET', '/api/inventory/meta', itemR], ['view', 'GET', '/api/inventory/categories', itemR], ['view', 'GET', '/api/inventory/items', itemR],
+    ['view', 'GET', '/api/inventory/items/lookup?code=NOPE', itemR], ['view', 'GET', `/api/inventory/items/${X}`, itemR], ['view', 'GET', `/api/inventory/items/${X}/card`, stockR],
+    ['view', 'GET', '/api/inventory/warehouses', itemR], ['view', 'GET', '/api/inventory/stock', stockR],
+    ['edit', 'POST', '/api/inventory/categories', editItems, { code: `MP-${tag}`, name: 'مسبار', parentId: X }], ['edit', 'PUT', `/api/inventory/categories/${X}`, editItems, { code: 'MP', name: 'مسبار' }],
+    ['edit', 'POST', '/api/inventory/items', editItems, { code: `MP-${tag}`, name: 'مسبار', type: 'SparePart', tracking: 'Quantity', unit: 'حبة', categoryId: X }, 'unknown category → nothing created'],
+    ['edit', 'PUT', `/api/inventory/items/${X}`, editItems, { code: 'MP', name: 'مسبار', type: 'SparePart', tracking: 'Quantity', unit: 'حبة' }],
+    ['edit', 'POST', '/api/inventory/warehouses', whE, { name: 'مسبار', kind: 'General', siteId: X }, 'unknown site → nothing created'], ['edit', 'PUT', `/api/inventory/warehouses/${X}`, whE, { name: 'مسبار', kind: 'General' }],
+    // warehouse documents
+    ['view', 'GET', '/api/inventory/issues', issR], ['view', 'GET', `/api/inventory/issues/${X}`, issR],
+    ['edit', 'POST', '/api/inventory/issues', whE, { warehouseId: X, target: 'CostCenter', targetName: 'مسبار', reason: 'مسبار', lines: [] }, 'no lines → 400'],
+    ['view', 'GET', '/api/inventory/transfers', docR], ['view', 'GET', `/api/inventory/transfers/${X}`, docR],
+    ['edit', 'POST', '/api/inventory/transfers', whE, { fromWarehouseId: X, toWarehouseId: X, lines: [] }],
+    ['edit', 'POST', `/api/inventory/transfers/${X}/ship`, whE, {}], ['edit', 'POST', `/api/inventory/transfers/${X}/receive`, whE, {}], ['edit', 'POST', `/api/inventory/transfers/${X}/cancel`, whE, {}],
+    ['view', 'GET', '/api/inventory/adjustments', docR], ['view', 'GET', `/api/inventory/adjustments/${X}`, docR],
+    ['edit', 'POST', '/api/inventory/adjustments', whE, { warehouseId: X, reason: 'فقد', lines: [] }],
+    ['edit', 'POST', `/api/inventory/adjustments/${X}/approve`, stkA, {}], ['edit', 'POST', `/api/inventory/adjustments/${X}/reject`, stkA, { note: 'مسبار' }],
+    ['view', 'GET', '/api/inventory/stocktakes', docR], ['view', 'GET', `/api/inventory/stocktakes/${X}`, docR],
+    ['edit', 'POST', '/api/inventory/stocktakes', whE, { warehouseId: X, blind: false }], ['edit', 'POST', `/api/inventory/stocktakes/${X}/freeze`, whE, {}],
+    ['edit', 'PUT', `/api/inventory/stocktakes/${X}/counts`, whE, L], ['edit', 'POST', `/api/inventory/stocktakes/${X}/submit`, whE, {}],
+    ['edit', 'POST', `/api/inventory/stocktakes/${X}/approve`, stkA, {}], ['edit', 'POST', `/api/inventory/stocktakes/${X}/cancel`, (p) => whE(p) || stkA(p), {}],
+    ['view', 'GET', '/api/inventory/reports/valuation', (p) => stockR(p) && cost(p)], ['view', 'GET', '/api/inventory/reports/slow-moving', stockR], ['view', 'GET', '/api/inventory/reports/reorder', itemR],
+    ['view', 'GET', '/api/inventory/events', anyV('Costs', 'Purchasing', 'StockApprove')],
+    // purchasing
+    ['view', 'GET', '/api/purchasing/meta', anyV('PurchaseRequest', 'Purchasing', 'PurchaseApprove', 'Receiving', 'Warehouses', 'Costs')],
+    ['edit', 'PUT', '/api/purchasing/settings', apprE, { approvalLevels: '10000,100000', pricePct: 0.02, priceAbs: 0.5, qtyPct: 0 }, 'the defaults again: nothing changes'],
+    ['view', 'GET', '/api/purchasing/suppliers', anyV('Purchasing', 'PurchaseApprove', 'Receiving', 'Costs', 'Warehouses', 'PurchaseRequest', 'StockApprove', 'Maintenance', 'Custody')],
+    ['edit', 'POST', '/api/purchasing/suppliers', purE, { code: `MP${tag}`, name: 'مسبار', vatNo: '1', paymentDays: 0 }, 'malformed VAT number → 400'],
+    ['edit', 'PUT', `/api/purchasing/suppliers/${X}`, purE, { code: 'MP', name: 'مسبار', paymentDays: 0 }],
+    ['view', 'GET', '/api/purchasing/requests', reqR], ['view', 'GET', `/api/purchasing/requests/${X}`, reqR],
+    ['edit', 'POST', '/api/purchasing/requests', (p) => E(p, 'PurchaseRequest'), { department: 'الصيانة', warehouseId: X, lines: [] }],
+    ['edit', 'PUT', `/api/purchasing/requests/${X}`, (p) => E(p, 'PurchaseRequest'), { department: 'الصيانة', lines: [] }],
+    ['edit', 'POST', `/api/purchasing/requests/${X}/submit`, (p) => E(p, 'PurchaseRequest'), {}],
+    ['edit', 'POST', `/api/purchasing/requests/${X}/approve`, apprE, {}], ['edit', 'POST', `/api/purchasing/requests/${X}/reject`, apprE, { note: 'مسبار' }],
+    ['edit', 'POST', `/api/purchasing/requests/${X}/cancel`, (p) => E(p, 'PurchaseRequest') || purE(p), {}],
+    ['view', 'GET', '/api/purchasing/rfqs', anyV('Purchasing', 'PurchaseApprove', 'Receiving')], ['view', 'GET', `/api/purchasing/rfqs/${X}`, anyV('Purchasing', 'PurchaseApprove', 'Receiving')],
+    ['view', 'GET', `/api/purchasing/rfqs/${X}/pdf`, anyV('Purchasing', 'PurchaseApprove', 'Receiving')],
+    ['edit', 'POST', '/api/purchasing/rfqs', purE, { title: 'مسبار', supplierIds: [X] }],
+    ['edit', 'POST', `/api/purchasing/rfqs/${X}/send`, purE, {}], ['edit', 'POST', `/api/purchasing/rfqs/${X}/quotes`, purE, { supplierId: X, deliveryDays: 1, lines: [] }],
+    ['edit', 'POST', `/api/purchasing/rfqs/${X}/award`, purE, { quoteId: X }], ['edit', 'POST', `/api/purchasing/rfqs/${X}/cancel`, purE, {}],
+    ['view', 'GET', '/api/purchasing/orders', poR], ['view', 'GET', `/api/purchasing/orders/${X}`, poR], ['view', 'GET', `/api/purchasing/orders/${X}/pdf`, (p) => poR(p) && cost(p)],
+    ['view', 'GET', `/api/purchasing/orders/${X}/match-basis`, anyV('Purchasing', 'PurchaseApprove', 'Costs')],
+    ['edit', 'POST', '/api/purchasing/orders', purE, { supplierId: X, lines: [] }], ['edit', 'PUT', `/api/purchasing/orders/${X}`, purE, { supplierId: X, lines: [] }],
+    ['edit', 'POST', `/api/purchasing/orders/${X}/submit`, purE, {}], ['edit', 'POST', `/api/purchasing/orders/${X}/approve`, apprE, {}], ['edit', 'POST', `/api/purchasing/orders/${X}/reject`, apprE, { note: 'مسبار' }],
+    ['edit', 'POST', `/api/purchasing/orders/${X}/close`, purE, { reason: 'مسبار' }], ['edit', 'POST', `/api/purchasing/orders/${X}/cancel`, purE, { reason: 'مسبار' }],
+    ['view', 'GET', '/api/purchasing/receipts', grnR], ['view', 'GET', `/api/purchasing/receipts/${X}`, grnR],
+    ['edit', 'POST', '/api/purchasing/receipts', recE, { purchaseOrderId: X, lines: [] }], ['edit', 'POST', `/api/purchasing/receipts/${X}/post`, recE, {}], ['edit', 'POST', `/api/purchasing/receipts/${X}/cancel`, recE, {}],
+    ['view', 'GET', '/api/purchasing/returns', grnR], ['edit', 'POST', '/api/purchasing/returns', recE, { goodsReceiptId: X, reason: 'مسبار', lines: [] }],
+    ['view', 'GET', '/api/purchasing/landed-costs', lcR], ['edit', 'POST', '/api/purchasing/landed-costs', purE, { goodsReceiptIds: [], method: 'Value', charges: [] }, 'nothing selected → 400'],
+    ['edit', 'POST', `/api/purchasing/landed-costs/${X}/post`, purE, {}],
+    ['edit', 'POST', '/api/purchasing/match/check', (p) => purE(p) || E(p, 'Costs'), { purchaseOrderId: X, supplierInvoiceNo: 'MP', invoiceDate: today, lines: [] }],
+    ['edit', 'POST', '/api/purchasing/matches', (p) => purE(p) || E(p, 'Costs'), { purchaseOrderId: X, supplierInvoiceNo: 'MP', invoiceDate: today, lines: [] }],
+    ['view', 'GET', '/api/purchasing/matches', lcR], ['view', 'GET', '/api/purchasing/reports/supplier-performance', lcR],
+    // workshop
+    ['view', 'GET', '/api/maintenance/meta', mR], ['view', 'GET', '/api/maintenance/plans', mR], ['view', 'GET', '/api/maintenance/work-orders', mR],
+    ['view', 'GET', `/api/maintenance/work-orders/${X}`, mR], ['view', 'GET', `/api/maintenance/vehicles/${X}/history`, mR],
+    ['view', 'GET', '/api/maintenance/reports/costs', (p) => mR(p) && (V(p, 'Costs') || mE(p))],
+    ['edit', 'POST', '/api/maintenance/readings', mE, { vehicleId: X, km: 1 }],
+    ['edit', 'POST', '/api/maintenance/plans', mE, { name: 'مسبار', vehicleId: X, everyKm: 1000 }], ['edit', 'PUT', `/api/maintenance/plans/${X}`, mE, { name: 'مسبار', vehicleId: X, everyKm: 1000 }],
+    ['edit', 'POST', `/api/maintenance/plans/${X}/done`, mE, {}],
+    ['edit', 'POST', '/api/maintenance/work-orders', mE, { vehicleId: X, type: 'صيانة', complaint: 'مسبار' }], ['edit', 'PUT', `/api/maintenance/work-orders/${X}`, mE, {}],
+    ['edit', 'POST', `/api/maintenance/work-orders/${X}/labour`, mE, { technician: 'مسبار', hours: 1, rate: 1 }],
+    ['edit', 'POST', `/api/maintenance/work-orders/${X}/external`, mE, { vendor: 'مسبار', description: 'مسبار', cost: 1 }], ['edit', 'POST', `/api/maintenance/work-orders/${X}/close`, mE, {}],
+    // service center (external customers' vehicles) — module «workshop»
+    ['view', 'GET', '/api/workshop/meta', mR], ['view', 'GET', '/api/workshop/masters', mR], ['view', 'GET', '/api/workshop/technicians', mR], ['view', 'GET', '/api/workshop/service-types', mR],
+    ['view', 'GET', '/api/workshop/customers', mR], ['view', 'GET', `/api/workshop/customers/${X}`, mR], ['view', 'GET', '/api/workshop/vehicles', mR], ['view', 'GET', '/api/workshop/jobs', mR],
+    ['view', 'GET', `/api/workshop/jobs/${X}`, mR], ['view', 'GET', `/api/workshop/jobs/${X}/photos/${X}`, mR], ['view', 'GET', '/api/workshop/reports', mR],
+    ['edit', 'POST', '/api/workshop/masters', mE, { kind: 'Color', code: 'MP', name: 'مسبار', parentId: X }, 'a colour has no parent → 400'],
+    ['edit', 'PUT', `/api/workshop/masters/${X}`, mE, { kind: 'Color', code: 'MP', name: 'مسبار' }],
+    ['edit', 'POST', '/api/workshop/technicians', mE, { name: 'مسبار', hourlyCost: 1, locationId: X }, 'unknown location → 400'], ['edit', 'PUT', `/api/workshop/technicians/${X}`, mE, { name: 'مسبار', hourlyCost: 1 }],
+    ['edit', 'POST', '/api/workshop/service-types', mE, { code: 'MP', name: 'مسبار', labourRate: 0, stdHours: 1 }, 'no labour rate → 400'],
+    ['edit', 'PUT', `/api/workshop/service-types/${X}`, mE, { code: 'MP', name: 'مسبار', labourRate: 1, stdHours: 1 }],
+    ['edit', 'POST', '/api/workshop/customers', mE, { name: 'مسبار', vatNo: '123' }, 'bad VAT number → 400'], ['edit', 'PUT', `/api/workshop/customers/${X}`, mE, { name: 'مسبار' }],
+    ['edit', 'POST', '/api/workshop/vehicles', mE, { customerId: X, plate: 'MP 1' }], ['edit', 'PUT', `/api/workshop/vehicles/${X}`, mE, { customerId: X, plate: 'MP 1' }],
+    ['edit', 'POST', '/api/workshop/jobs', mE, { customerId: X, vehicleId: X, complaint: 'مسبار' }, 'unknown customer → 404'],
+    ['edit', 'POST', `/api/workshop/jobs/${X}/photos`, mE, 'FORM'], ['edit', 'PUT', `/api/workshop/jobs/${X}/diagnosis`, mE, {}],
+    ['edit', 'PUT', `/api/workshop/jobs/${X}/estimate`, mE, { lines: [] }], ['edit', 'POST', `/api/workshop/jobs/${X}/send`, mE, {}],
+    ['edit', 'POST', `/api/workshop/jobs/${X}/approval`, mE, { approved: true, by: 'مسبار' }], ['edit', 'POST', `/api/workshop/jobs/${X}/start`, mE, {}],
+    ['edit', 'POST', `/api/workshop/jobs/${X}/time`, mE, { technicianId: X, hours: 1 }],
+    ['edit', 'POST', `/api/workshop/jobs/${X}/parts`, (p) => mE(p) && whE(p), { warehouseId: X, lines: [] }],
+    ['edit', 'POST', `/api/workshop/jobs/${X}/external`, mE, { vendor: 'مسبار', description: 'مسبار', cost: 1 }], ['edit', 'POST', `/api/workshop/jobs/${X}/qc`, mE, { passed: true }],
+    ['view', 'GET', `/api/workshop/jobs/${X}/einvoice`, mR], ['edit', 'POST', `/api/workshop/jobs/${X}/einvoice`, (p) => E(p, 'EInvoicing'), {}],
+    ['edit', 'POST', `/api/workshop/jobs/${X}/deliver`, mE, {}], ['edit', 'POST', `/api/workshop/jobs/${X}/cancel`, mE, { reason: 'مسبار' }],
   ];
 }
 // [kind, method, path, rule, body?, note?]  kind: view | edit | export | self (own account) | auth (sign-in, anonymous)
@@ -655,6 +762,7 @@ const M = [
   ['view', 'GET', `/api/accounting/credit/${site.id}/check?amount=1`, (p) => V(p, 'Accounting') || V(p, 'Sales') || V(p, 'Costs')],
   ['view', 'GET', '/api/accounting/payroll-events', (p) => V(p, 'Accounting')], ['edit', 'POST', '/api/accounting/payroll-events/post-pending', (p) => E(p, 'AcctPost'), {}],
   ['view', 'GET', '/api/accounting/trade-events', (p) => V(p, 'Accounting')], ['edit', 'POST', '/api/accounting/trade-events/post-pending', (p) => E(p, 'AcctPost'), {}],
+  ['view', 'GET', '/api/accounting/inventory-events', (p) => V(p, 'Accounting')], ['edit', 'POST', '/api/accounting/inventory-events/post-pending', (p) => E(p, 'AcctPost'), {}],
   ['view', 'GET', '/api/accounting/banks', (p) => V(p, 'Accounting')],
   ['edit', 'POST', '/api/accounting/banks', (p) => E(p, 'AcctClose'), { name: 'مسبار المصفوفة', kind: 'Bank', accountId: X }, 'unknown account → 400'],
   ['edit', 'PUT', `/api/accounting/banks/${X}`, (p) => E(p, 'AcctClose'), { name: 'مسبار المصفوفة', kind: 'Bank', accountId: X }],
@@ -699,6 +807,8 @@ const M = [
   ['edit', 'POST', '/api/accounting/cash-custody', (p) => E(p, 'AcctPay'), { holderKind: 'Other', holderName: 'مسبار', bankAccountId: X, amount: 1, purpose: 'مسبار المصفوفة' }],
   ['edit', 'POST', `/api/accounting/cash-custody/${X}/settlements`, (p) => E(p, 'Accounting'), { lines: [], returned: 0 }],
   ['edit', 'POST', `/api/accounting/cash-custody/settlements/${X}/approve`, (p) => E(p, 'AcctApprove'), {}],
+  // «المشتريات والمستودعات» + «ورشة الصيانة» (docs/PURCHASING.md): sections PurchaseRequest / PurchaseApprove / Purchasing / Receiving / Warehouses / StockApprove / Maintenance
+  ...purRows(),
   // users and security log
   ['view', 'GET', '/api/users', (p) => V(p, 'Users')], ['view', 'GET', '/api/security/events', (p) => V(p, 'Users')],
   ['edit', 'POST', '/api/users', (p) => E(p, 'Users'), { username: 'matrix.probe', displayName: 'xx', password: 'short', role: 'Viewer' }],
@@ -1034,6 +1144,17 @@ const iso = [
   ['GET', `/api/crm/leads/${tLead.id}`], ['GET', `/api/crm/opportunities/${tOpp.id}`], ['GET', `/api/crm/tickets/${tTk.id}`], ['GET', `/api/crm/customers/${site.id}`],
   ['POST', `/api/crm/tickets/${tTk.id}/status`, { status: 'Closed', resolution: 'غزو' }], ['PUT', `/api/crm/contacts/${tContact.id}`, { name: 'غزو', isPrimary: false }],
   ['POST', `/api/crm/activities/${tAct.id}/done`, {}], ['GET', `/api/trade/statement?customerId=${site.id}`], ['PUT', `/api/crm/campaigns/${tCamp.id}`, { name: 'غزو بين الشركات', start: today, status: 'Done' }],
+  // «المشتريات والمستودعات» of company A by id
+  ['GET', `/api/inventory/items/${purItem.id}`], ['GET', `/api/inventory/items/${purItem.id}/card`], ['PUT', `/api/inventory/items/${purItem.id}`, { code: 'GZ', name: 'غزو', type: 'SparePart', tracking: 'Quantity', unit: 'حبة' }],
+  ['PUT', `/api/inventory/categories/${purCat.id}`, { code: 'GZ', name: 'غزو' }], ['PUT', `/api/inventory/warehouses/${purWh.id}`, { name: 'غزو', kind: 'General' }],
+  ['GET', `/api/inventory/items/${purItem.id}/card?warehouseId=${purWh.id}`], ['GET', `/api/inventory/adjustments/${purAdj.id}`], ['POST', `/api/inventory/adjustments/${purAdj.id}/approve`, {}],
+  ['POST', '/api/inventory/adjustments', { warehouseId: purWh.id, reason: 'غزو', lines: [{ catalogId: purItem.id, qty: 5, unitCost: 1 }] }],
+  ['POST', '/api/inventory/issues', { warehouseId: purWh.id, target: 'CostCenter', targetName: 'غزو', reason: 'غزو', lines: [{ catalogId: purItem.id, qty: 1 }] }],
+  ['POST', '/api/inventory/stocktakes', { warehouseId: purWh.id }],
+  ['GET', `/api/purchasing/requests/${purPr.id}`], ['PUT', `/api/purchasing/requests/${purPr.id}`, { department: 'غزو', lines: [{ description: 'غزو', qty: 1 }] }],
+  ['POST', `/api/purchasing/requests/${purPr.id}/approve`, {}], ['PUT', `/api/purchasing/suppliers/${purSup.id}`, { code: 'GZ', name: 'غزو', paymentDays: 0 }],
+  ['POST', '/api/purchasing/orders', { supplierId: purSup.id, lines: [{ catalogId: purItem.id, qty: 1, unitPrice: 1 }] }],
+  ['POST', '/api/purchasing/rfqs', { title: 'غزو', supplierIds: [purSup.id], lines: [{ catalogId: purItem.id, qty: 1 }] }],
 ];
 const isoRows = [];
 for (const [m, p, b] of iso) {
@@ -1047,7 +1168,7 @@ for (const [m, p, b] of iso) {
 // lists and exports of company B must not contain a single id or name of company A
 const aIds = new Set([...trips.map(t => t.id), ...orders.map(o => o.id), ...frs.map(r => r.id), ...parts.map(x => x.id), ...wos.map(w => w.id), ...docs.map(d => d.id),
   ...vehicles.map(v => v.id), ...customers.map(c => c.id), ...users.map(u => u.id), ...transfers.map(t => t.id), ...att.map(a => a.id), ...warehouses.map(w => w.id), ...catalog.map(c => c.id), ...sites.flatMap(x => x.tanks.map(t => t.id)),
-  carrierA.id, contract.id, tariff.id, quote.id, bill.id, cost.id, item.id, co.id, cert.id, invoice.id, downtime.id, rtA.id, eqA.id, impA.id, tAg.id, tTx.id, tPr.id, tInv.id, tSh.id, tYard.id, tZone.id, tSc.id, tYi.id, tLead.id, tOpp.id, tAct.id, tTk.id, tCamp.id, tContact.id, tFile.id, tPort, tAgent, tSvc]);
+  carrierA.id, contract.id, tariff.id, quote.id, bill.id, cost.id, item.id, co.id, cert.id, invoice.id, downtime.id, rtA.id, eqA.id, impA.id, tAg.id, tTx.id, tPr.id, tInv.id, tSh.id, tYard.id, tZone.id, tSc.id, tYi.id, tLead.id, tOpp.id, tAct.id, tTk.id, tCamp.id, tContact.id, tFile.id, tPort, tAgent, tSvc, purSup.id, purCat.id, purItem.id, purWh.id, purPr.id, purAdj.id]);
 const lists = ['/api/trips?size=100', '/api/orders?size=100', '/api/dispatch', '/api/fill-reports', '/api/fill-reports/loading', '/api/custody/parts', '/api/custody/workorders', '/api/custody/transfers',
   '/api/custody/warehouses', '/api/custody/catalog', '/api/custody/vehicles', '/api/custody/holders', '/api/documents', '/api/documents/expiring', '/api/attendance', '/api/master/vehicles',
   '/api/master/customers', '/api/master/drivers', '/api/master/meters', '/api/users', '/api/assignments/vehicles', '/api/sites', '/api/charges', '/api/invoices', '/api/reports/fill-operations', '/api/notifications', '/api/security/events', '/api/dashboard/summary',
@@ -1062,7 +1183,9 @@ const lists = ['/api/trips?size=100', '/api/orders?size=100', '/api/dispatch', '
   '/api/reports/waiting', `/api/reports/waiting?customerId=${A.customer}`,
   '/api/crm/customers', '/api/crm/leads', '/api/crm/opportunities', '/api/crm/tickets', '/api/crm/activities', '/api/crm/campaigns', '/api/customs/agreements', '/api/customs/txns', '/api/customs/payment-requests',
   '/api/shipping/shipments', '/api/yards/yards', '/api/yards/contracts', '/api/yards/items', `/api/yards/billing/preview?to=${today}`, '/api/trade/invoices', '/api/trade/customers', '/api/trade/lookups',
-  '/api/trade/balances?module=customs', '/api/trade/events?module=customs', '/api/customs/reports?name=profit', '/api/shipping/reports?name=status', '/api/yards/reports?name=inventory', '/api/crm/reports?name=pipeline'];
+  '/api/trade/balances?module=customs', '/api/trade/events?module=customs', '/api/customs/reports?name=profit', '/api/shipping/reports?name=status', '/api/yards/reports?name=inventory', '/api/crm/reports?name=pipeline',
+  '/api/inventory/items', '/api/inventory/warehouses', '/api/inventory/categories', '/api/inventory/stock', '/api/inventory/adjustments', '/api/inventory/reports/reorder',
+  '/api/purchasing/suppliers', '/api/purchasing/requests', '/api/purchasing/meta', `/api/inventory/stock?warehouseId=${purWh.id}`];
 for (const p of lists) {
   const r = await call(gulf, 'GET', p);
   const leak = [...JSON.stringify(r.j).matchAll(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g)].map(x => x[0]).filter(id => aIds.has(id));

@@ -193,6 +193,27 @@ if (!SANDBOX) {
     const t3d = t3j[0] ? (await A('GET', `/api/accounting/journal/${t3j[0].id}`)).j : null;
     ok(t3j.length === 1 && (t3d?.lines ?? []).every(l => ['1110', '1170'].includes(l.code) && !l.taxCode), 'its entry: AR / «مصروفات مستردة» only — no revenue, no VAT', t3d?.lines?.map(l => [l.code, l.debit, l.credit, l.taxCode]));
     summary.tradeDisbursementsOnly = { no: t3?.no, status: t3e?.document?.status, icv: t3e?.document?.icv, warnings: t3e?.document?.warnings, errors: t3e?.document?.errors };
+
+    console.log('\n— service-center invoice (WSI) through the same connector');
+    const WM = async (kind, code, name, parentId) => (await A('POST', '/api/workshop/masters', { kind, code: `${code}${tag}`.slice(0, 20), name, parentId })).j?.id;
+    const wBrand = await WM('Brand', 'ZB', `ماركة ${tag}`), wModel = await WM('Model', 'ZM', `موديل ${tag}`, wBrand);
+    const wTech = (await A('POST', '/api/workshop/technicians', { name: `فني ${tag}`, hourlyCost: 40 })).j;
+    const job = (await A('POST', '/api/workshop/jobs', { customer: { name: `عميل نقدي ${tag}`, phone: `05${Date.now().toString().slice(-8)}` }, vehicle: { plate: `ز ${tag}`.slice(0, 15), brandId: wBrand, modelId: wModel },
+      km: 1000, complaint: 'فحص دوري', technicianId: wTech?.id, clientId: crypto.randomUUID() })).j;
+    const wstep = async (p, b) => (await A(p.startsWith('PUT ') ? 'PUT' : 'POST', `/api/workshop/jobs/${job?.id}/${p.replace('PUT ', '')}`, b ?? {})).s;
+    const flow = [await wstep('PUT estimate', { lines: [{ kind: 'External', description: 'فحص كمبيوتر', qty: 1, unitPrice: 200 }] }), await wstep('send'), await wstep('approval', { approved: true, by: 'العميل', method: 'حضوري' }),
+      await wstep('start'), await wstep('time', { technicianId: wTech?.id, hours: 1 }), await wstep('qc', { passed: true })];
+    const wd = (await A('POST', `/api/workshop/jobs/${job?.id}/deliver`, { deliveredTo: 'العميل' })).j;
+    ok(flow.every(x => x === 200) && wd?.invoiceNo?.startsWith('WSI-') && wd.total === 230, `service-center job ${job?.no} delivered and invoiced ${wd?.invoiceNo}: 200 + VAT 30`, { flow, wd });
+    r = await A('GET', `/api/workshop/jobs/${job?.id}/einvoice`);
+    ok(r.j?.document?.status === 'Reported' && r.j.document.simplified, `${wd?.invoiceNo} (walk-in customer, no VAT number) reported to the platform as a simplified invoice (${r.j?.document?.statusLabel})`, r.j);
+    summary.workshopInvoice = { no: wd?.invoiceNo, status: r.j?.document?.status, icv: r.j?.document?.icv, warnings: r.j?.document?.warnings, errors: r.j?.document?.errors };
+    ok((await A('POST', `/api/workshop/jobs/${job?.id}/deliver`, {})).j?.invoiceNo === wd?.invoiceNo && (await A('POST', `/api/workshop/jobs/${job?.id}/einvoice`)).j?.uuid === r.j?.document?.uuid,
+      're-sending the delivery or the e-invoice changes nothing (same invoice, same UUID)');
+    const wjr = (await A('GET', `/api/accounting/journal?sourceType=inventory-wsjob&sourceId=${job?.id}`)).j?.rows?.filter(e => e.sourceId === job?.id) ?? [];
+    ok(wjr.length === 1, `its accounting entry posted once (${wjr[0]?.no})`, wjr);
+    r = await A('GET', '/api/einvoicing/documents');
+    ok(r.j.rows.filter(x => x.sourceKind === 'workshop-invoice' && x.sourceId === job?.id).length === 1, 'the monitoring page lists it once, as a service-center invoice');
   }
   r = await A('POST', '/api/einvoicing/test-documents', { kind: 'Invoice', simplified: true, amount: 230 });
   ok(r.s === 200 && r.j.status === 'Reported', `simplified invoice: ${r.j.statusLabel}`, r.j);

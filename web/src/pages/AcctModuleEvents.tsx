@@ -19,6 +19,11 @@ const INV_EVENT: Record<string, string> = {
   stock_issue: 'صرف مخزني', transfer_ship: 'شحن تحويل', transfer_receive: 'استلام تحويل', stock_adjustment: 'تسوية مخزون', workshop_invoice: 'فاتورة مركز الخدمة',
 }
 
+const INV_LINK: Record<string, (id: string) => string> = {
+  grn: id => `/purchasing/receipts/${id}`, wsjob: id => `/workshop/jobs/${id}`, issue: id => `/inventory/issues/${id}`, transfer: id => `/inventory/transfers/${id}`,
+  adjustment: id => `/inventory/adjustments/${id}`, 'invoice-match': () => '/purchasing/matches', 'landed-cost': () => '/purchasing/landed-costs', 'purchase-return': () => '/purchasing/returns',
+}
+
 const CFG: Record<'trade' | 'inventory', Cfg> = {
   trade: {
     api: '/api/accounting/trade-events', title: 'أحداث التجارة في الدفاتر', icon: Ship, empty: 'لا أحداث تجارة بعد.',
@@ -30,7 +35,7 @@ const CFG: Record<'trade' | 'inventory', Cfg> = {
     api: '/api/accounting/inventory-events', title: 'أحداث المخزون والمشتريات في الدفاتر', icon: Boxes, empty: 'لا أحداث مخزون أو مشتريات بعد.',
     subtitle: 'الاستلام والمرتجعات وتكاليف الشحن ومطابقة فواتير الموردين والصرف والتحويل والتسويات وفواتير مركز الخدمة: قيد واحد لكل حدث بمفتاحه.',
     kind: x => INV_EVENT[x.event] ?? x.event,
-    source: () => null,
+    source: x => INV_LINK[x.sourceType]?.(x.sourceId) ?? null,
   },
 }
 

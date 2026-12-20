@@ -466,7 +466,22 @@ public class VehicleEvent : Entity { public Guid VehicleId { get; set; } public 
 public class VehicleDocument : Entity { public Guid VehicleId { get; set; } public string Kind { get; set; } = ""; public string? Number { get; set; } public DateOnly? IssueDate { get; set; } public DateOnly Expiry { get; set; } public DateTimeOffset At { get; set; } }
 public class GpsPoint : ITenantOwned { public Guid CompanyId { get; set; } public long Id { get; set; } public Guid VehicleId { get; set; } public DateTimeOffset At { get; set; } public double Lat { get; set; } public double Lng { get; set; } public double? Speed { get; set; } public string? Address { get; set; } }
 // ---------- custody & truck spare parts (العُهد وقطع الغيار) ----------
-public class Warehouse : Entity { public string Name { get; set; } = ""; public string? Location { get; set; } public string? Keeper { get; set; } public bool IsActive { get; set; } = true; }
+public class Warehouse : Entity
+{
+    public string Name { get; set; } = ""; public string? Location { get; set; } public string? Keeper { get; set; } public bool IsActive { get; set; } = true;
+    // «المستودعات» (docs/PURCHASING.md): code, kind, branch / project site, fuel tank link, bins, keeper account, stocktake freeze
+    public string? Code { get; set; }
+    public WarehouseKind Kind { get; set; } = WarehouseKind.General;
+    public string? Branch { get; set; }
+    public Guid? SiteId { get; set; }
+    public Guid? ContractId { get; set; }
+    public Guid? TankId { get; set; }
+    public Guid? KeeperUserId { get; set; }
+    public List<string> Bins { get; set; } = new();
+    /// <summary>The stocktake that froze this warehouse: no movement in or out until it is approved or cancelled.</summary>
+    public Guid? FrozenBy { get; set; }
+    public string? FrozenNo { get; set; }
+}
 
 /// <summary>A person who can hold custody but is not a driver: technician, mechanic, storekeeper, office employee.</summary>
 public class Employee : Entity { public string Name { get; set; } = ""; public string? Role { get; set; } public string? EmpNo { get; set; } public string? Phone { get; set; } public bool IsActive { get; set; } = true; }
@@ -489,6 +504,20 @@ public class PartCatalog : Entity
     public decimal? UnitCost { get; set; }          // last purchase cost per unit (quantity items) or reference cost
     public string? Specs { get; set; }
     public bool IsActive { get; set; } = true;
+    // «الأصناف» (docs/PURCHASING.md): MinQty is the reorder level, ReorderQty the reorder quantity, Unit the base unit.
+    public ItemType Type { get; set; } = ItemType.SparePart;
+    public Guid? CategoryId { get; set; }
+    public string? Barcode { get; set; }
+    public List<UnitConversion> Units { get; set; } = new();
+    public List<KitComponent> Components { get; set; } = new();
+    public List<Guid> PreferredSupplierIds { get; set; } = new();
+    /// <summary>Perpetual weighted-average cost per base unit (company-wide).</summary>
+    public decimal AvgCost { get; set; }
+    public decimal? WeightKg { get; set; }
+    public int? LeadTimeDays { get; set; }
+    /// <summary>Fuel items: the tank product they are (e.g. «ديزل»).</summary>
+    public string? FuelProduct { get; set; }
+    public bool IsKit => Components.Count > 0;
 }
 
 /// <summary>
@@ -600,6 +629,13 @@ public class PartMovement : Entity
     public DateTimeOffset At { get; set; }
     public Guid ByUserId { get; set; }
     public Guid? ApprovedBy { get; set; }
+    /// <summary>The purchasing / warehouse document that made it (GRN, ISS, TRF, ADJ, STK, PRT, LC) and where the cost went.</summary>
+    public string? SourceType { get; set; }
+    public Guid? SourceId { get; set; }
+    public string? SourceNo { get; set; }
+    public Guid? ContractId { get; set; }
+    public string? CostCenter { get; set; }
+    public Guid? EquipmentId { get; set; }
 }
 
 /// <summary>Hand-over of custody between people, trucks and warehouses: recorded by the giver, completed only when the receiver accepts.</summary>
@@ -662,6 +698,18 @@ public class WorkOrder : Entity
     public DateTimeOffset? ClosedAt { get; set; }
     public Guid? ClosedBy { get; set; }
     public string? CloseNote { get; set; }
+    // «ورشة الصيانة» job card (docs/PURCHASING.md)
+    public string Stage { get; set; } = "Open";
+    public string? Priority { get; set; }
+    public string? Complaint { get; set; }
+    public string? Diagnosis { get; set; }
+    public string? Technician { get; set; }
+    public Guid? PlanId { get; set; }
+    public decimal? Hours { get; set; }
+    public List<WoLabour> Labour { get; set; } = new();
+    public List<WoExternal> External { get; set; } = new();
+    /// <summary>The truck was taken out of service when the order opened (back in service when it closes).</summary>
+    public bool OutOfService { get; set; }
 }
 
 /// <summary>Per-company, per-month counter for order numbers (atomic, see TripService.NextNoAsync).</summary>

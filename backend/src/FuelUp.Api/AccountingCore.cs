@@ -44,7 +44,9 @@ public static class AcctDefaults
         new("2110", "ذمم الناقلين", AccountType.Liability, "21", Control: "ap"),
         new("2120", "ذمم الموردين", AccountType.Liability, "21", Control: "ap"),
         new("2130", "مستحقات السائقين", AccountType.Liability, "21", Control: "driver"),
+        new("2125", "بضاعة مستلمة لم تصل فاتورتها (GRNI)", AccountType.Liability, "21"),
         new("2140", "مصروفات مستحقة", AccountType.Liability, "21"),
+        new("2145", "تكاليف شحن واستيراد مستحقة (مقاصة التكاليف الإضافية)", AccountType.Liability, "21"),
         new("2150", "دفعات مقدمة من العملاء", AccountType.Liability, "21", Control: "advances"),
         new("2160", "ضريبة القيمة المضافة — المخرجات", AccountType.Liability, "21", Control: "vat"),
         new("2165", "ضريبة القيمة المضافة — التسوية والسداد", AccountType.Liability, "21"),
@@ -73,6 +75,8 @@ public static class AcctDefaults
         new("4150", "إيرادات التخليص الجمركي", AccountType.Revenue, "41"),
         new("4160", "إيرادات الشحن الدولي", AccountType.Revenue, "41"),
         new("4170", "إيرادات التخزين والمناولة (الساحات)", AccountType.Revenue, "41"),
+        new("4180", "إيرادات مركز الخدمة (عمالة وأعمال خارجية)", AccountType.Revenue, "41"),
+        new("4185", "مبيعات قطع الغيار (مركز الخدمة)", AccountType.Revenue, "41"),
         new("4190", "مردودات ومسموحات المبيعات", AccountType.Revenue, "41", Normal: NormalBalance.Debit),
         new("49", "إيرادات أخرى", AccountType.Revenue, "4", false),
         new("4900", "إيرادات متنوعة", AccountType.Revenue, "49"),
@@ -88,6 +92,9 @@ public static class AcctDefaults
         new("5160", "تكلفة الوقود المورّد", AccountType.Expense, "5"),
         new("5170", "تكلفة التخليص الجمركي (الوكلاء)", AccountType.Expense, "5"),
         new("5175", "تكلفة الشحن الدولي (الخطوط والوكلاء)", AccountType.Expense, "5"),
+        new("5155", "فروقات أسعار المشتريات", AccountType.Expense, "5"),
+        new("5157", "فروقات الجرد وتسويات المخزون", AccountType.Expense, "5"),
+        new("5180", "تكلفة قطع مركز الخدمة", AccountType.Expense, "5"),
         new("5190", "تكاليف تشغيل أخرى", AccountType.Expense, "5"),
         new("6", "المصروفات العمومية والإدارية", AccountType.Expense, null, false),
         new("6100", "الرواتب والأجور", AccountType.Expense, "6"),
@@ -133,6 +140,12 @@ public static class AcctDefaults
         ("trade_revenue_storage", "4170", "إيراد التخزين والمناولة (الساحات)"), ("trade_disbursements", "1170", "مصروفات مستردة من العملاء (نيابة عنهم، بلا ضريبة)"),
         ("trade_cost_clearance", "5170", "تكلفة التخليص (الوكلاء)"), ("trade_cost_freight", "5175", "تكلفة الشحن الدولي (الخطوط والوكلاء)"),
         ("trade_payable", "2120", "ذمم وكلاء التخليص والخطوط الملاحية"), ("trade_bank", "1102", "بنك المدفوعات نيابة عن العملاء وتحصيل التجارة"),
+        // «المشتريات والمستودعات» + «مركز الخدمة» (AccountingInventory.cs)
+        ("inv_inventory", "1145", "مخزون الأصناف (المستودعات والبضاعة في الطريق)"), ("inv_grni", "2125", "بضاعة مستلمة لم تصل فاتورتها (GRNI)"),
+        ("inv_payable", "2120", "ذمم الموردين (فواتير المشتريات المطابقة)"), ("inv_expense", "5150", "مصروف المخزون المنصرف (الصيانة وقطع الغيار)"),
+        ("inv_adjustment", "5157", "فروقات الجرد وتسويات المخزون (زيادة / عجز)"), ("inv_price_variance", "5155", "فروقات أسعار المشتريات"),
+        ("inv_landed_clearing", "2145", "مقاصة تكاليف الشحن والاستيراد"), ("ws_service_revenue", "4180", "إيراد مركز الخدمة (عمالة وأعمال خارجية)"),
+        ("ws_parts_revenue", "4185", "مبيعات قطع مركز الخدمة"), ("ws_cost_of_service", "5180", "تكلفة قطع مركز الخدمة"),
     ];
 
     public static readonly (string Code, string Name, decimal Rate, TaxCategory Cat, string Dir)[] Taxes =

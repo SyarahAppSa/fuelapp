@@ -75,6 +75,10 @@ FuelUp.Api.Hr.HrModule.AddHr(builder.Services);   // الموارد البشري
 builder.Services.AddScoped<FuelUp.Api.Hr.HrEventOutbox>();
 builder.Services.AddScoped<HrGlPosting>();
 builder.Services.AddScoped<FuelUp.Api.Hr.IPayrollPosting>(sp => sp.GetRequiredService<HrGlPosting>());   // payroll → general ledger, same key (AccountingPayroll.cs)
+builder.Services.AddScoped<InventoryGlPosting>();
+builder.Services.AddScoped<IInventoryAccounting>(sp => sp.GetRequiredService<InventoryGlPosting>());   // inventory / purchasing / service-center events → general ledger, same key (AccountingInventory.cs)
+builder.Services.AddScoped<InventoryService>();
+builder.Services.AddScoped<IRfqSender, NoRfqSender>();   // RFQ e-mail hook: none until a mail provider is connected
 builder.Services.AddSingleton(new OwnerDb(new DbContextOptionsBuilder<FuelUpDb>().UseNpgsql(Cs("Migrations") ?? runtimeCs).UseSnakeCaseNamingConvention().AddInterceptors(interceptor).Options));
 builder.Services.AddSingleton<DocumentAlertWorker>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<DocumentAlertWorker>());
@@ -213,6 +217,11 @@ else if (MfaService.Exempt.Count > 0) app.Logger.LogWarning("Trial environment: 
     {
         try { await TradeScenario.RunAsync(owner, tenant, cfg, app.Environment, app.Logger); }
         catch (Exception e) { app.Logger.LogError(e, "Trade scenario failed"); tenant.Clear(); }
+    }
+    if (cfg.GetValue<bool>("Seed:PurchasingScenario"))
+    {
+        try { await PurchasingScenario.RunAsync(owner, tenant, cfg, app.Environment, app.Logger); }
+        catch (Exception e) { app.Logger.LogError(e, "Purchasing scenario failed"); tenant.Clear(); }
     }
     await WorkBoardDemo.RunAsync(owner, tenant, cfg, app.Logger);
     if (Cs("Migrations") is null)

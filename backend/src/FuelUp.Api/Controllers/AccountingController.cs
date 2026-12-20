@@ -124,7 +124,10 @@ public static class Acct
         ("charge", _) or ("cost", _) => tripId is { } t ? $"/trips/{t}" : "/costs", ("journal", { } i) => $"/accounting/journal/{i}",
         ("cheque", { } i) => $"/accounting/cheques?open={i}", ("custody", { } i) => $"/accounting/cash-custody?open={i}", ("asset", { } i) => $"/accounting/assets?open={i}",
         ("payroll", { } i) => $"/hr/payroll/{i}", ("loan", _) => "/hr/payroll/adjustments", ("eos", _) => "/hr/eos",
-        ("tradeinvoice" or "trade-invoice", { } i) => $"/trade/invoices/{i}", ("trade-payreq", _) => "/customs/payment-requests", ("trade-charge", _) or ("trade-receipt", _) or ("tradereceipt", _) => null,
+        ("tradeinvoice" or "trade-invoice", { } i) => $"/trade/invoices/{i}", ("trade-payreq", _) => "/customs/payment-requests", ("wsinvoice" or "inventory-wsjob", { } i) => $"/workshop/jobs/{i}",
+        ("inventory-grn", { } i) => $"/purchasing/receipts/{i}", ("inventory-invoice-match", _) => "/purchasing/matches", ("inventory-landed-cost", _) => "/purchasing/landed-costs",
+        ("inventory-purchase-return", _) => "/purchasing/returns", ("inventory-issue", { } i) => $"/inventory/issues/{i}", ("inventory-transfer", { } i) => $"/inventory/transfers/{i}",
+        ("inventory-adjustment", { } i) => $"/inventory/adjustments/{i}", ("trade-charge", _) or ("trade-receipt", _) or ("tradereceipt", _) => null,
         _ => null,
     };
 
@@ -135,6 +138,9 @@ public static class Acct
         "payroll" => "مسير رواتب", "loan" => "سلفة / قرض موظف", "eos" => "مخالصة نهاية خدمة",
         "trade-invoice" or "tradeinvoice" => "فاتورة تجارة (تخليص / شحن / تخزين)", "trade-receipt" or "tradereceipt" => "تحصيل فاتورة تجارة", "trade-payreq" => "طلب صرف نيابة عن العميل",
         "trade-charge" => "تكلفة وكيل / خط ملاحي",
+        "wsinvoice" or "inventory-wsjob" => "مركز الخدمة (فاتورة / قطع)", "inventory-grn" => "سند استلام مشتريات", "inventory-invoice-match" => "فاتورة مورد مطابقة",
+        "inventory-landed-cost" => "تكاليف شحن واستيراد", "inventory-purchase-return" => "مرتجع مشتريات", "inventory-issue" => "إذن صرف مخزون",
+        "inventory-transfer" => "تحويل مخزون", "inventory-adjustment" => "تسوية / جرد مخزون",
         "custody" => "عهدة نقدية", "asset" => "أصل ثابت", "depreciation" => "إهلاك", "closing" => "إقفال السنة", "allocation-overhead" => "توزيع مصروفات", "revaluation" => "إعادة تقييم عملة",
         null => "يدوي", _ => type,
     };

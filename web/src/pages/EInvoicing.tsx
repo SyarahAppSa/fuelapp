@@ -65,7 +65,7 @@ const docXml = (id: string, no: string, cleared = false) => download(`/api/einvo
 /** the source page of an e-document: customer invoices, the books' notes, trade invoices (CI / SI / YI) and their credit notes */
 const SOURCE_LINK: Record<string, (id: string) => string> = {
   invoice: id => `/invoices/${id}`, 'credit-note': id => `/accounting/notes/${id}`, 'debit-note': id => `/accounting/notes/${id}`,
-  'trade-invoice': id => `/trade/invoices/${id}`, 'trade-credit-note': id => `/trade/invoices/${id}`,
+  'trade-invoice': id => `/trade/invoices/${id}`, 'trade-credit-note': id => `/trade/invoices/${id}`, 'workshop-invoice': id => `/workshop/jobs/${id}`,
 }
 const TABS: Record<string, string> = { pending: 'بانتظار الإرسال', cleared: 'معتمدة', reported: 'مُبلّغ عنها', rejected: 'مرفوضة', warnings: 'بتحذيرات', overdue: 'متأخرة الإبلاغ', needs: 'تحتاج بيانات' }
 const KINDS: Record<string, string> = { Invoice: 'فواتير', CreditNote: 'إشعارات دائنة', DebitNote: 'إشعارات مدينة' }
@@ -161,7 +161,7 @@ export function DocDrawer({ id, onClose, edit }: { id: string | null; onClose: (
   const q = useQuery({ queryKey: ['einvoicing', 'document', id], queryFn: () => api<DocDetail>(`/api/einvoicing/documents/${id}`), enabled: !!id })
   useEffect(() => { act.clear() }, [id])   // eslint-disable-line react-hooks/exhaustive-deps
   const x = q.data, r = x?.document
-  const retryable = r && (r.status === 'Pending' || (r.status === 'Rejected' && ['invoice', 'credit-note', 'debit-note', 'trade-invoice', 'trade-credit-note'].includes(r.sourceKind)))
+  const retryable = r && (r.status === 'Pending' || (r.status === 'Rejected' && ['invoice', 'credit-note', 'debit-note', 'trade-invoice', 'trade-credit-note', 'workshop-invoice'].includes(r.sourceKind)))
   return (
     <Drawer open={!!id} onClose={onClose} width={640} title={r ? `${r.typeLabel} ${r.sourceNo}` : 'المستند الإلكتروني'} footer={r && <span className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
       <Button icon={FileText} onClick={() => act.run(() => docPdf(r.id, r.sourceNo), 'نُزّلت النسخة المقروءة.')}>النسخة المقروءة PDF</Button>

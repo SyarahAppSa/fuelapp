@@ -479,6 +479,7 @@ public partial class FuelUpDb(DbContextOptions<FuelUpDb> options, TenantContext?
         b.Entity<CurrencyRate>(e => { e.ToTable("currency_rates"); e.HasIndex(x => new { x.CompanyId, x.Code, x.From }).IsUnique(); });
 
         TradeModel.Configure(b);   // «التجارة والخدمات اللوجستية» tables (TradeModel.cs)
+        ConfigurePurchasing(b);   // «المشتريات والمستودعات» (PurchasingModel.cs)
         foreach (var p in b.Model.GetEntityTypes().SelectMany(t => t.GetProperties()).Where(p => p.ClrType == typeof(decimal) || p.ClrType == typeof(decimal?)))
             p.SetColumnType("numeric(14,2)");
         b.Entity<JournalEntry>().Property(x => x.Rate).HasColumnType("numeric(18,6)");
@@ -489,6 +490,7 @@ public partial class FuelUpDb(DbContextOptions<FuelUpDb> options, TenantContext?
         b.Entity<CustomerNote>().Property(x => x.VatRate).HasColumnType("numeric(6,4)");
         b.Entity<ContractFinance>().Property(x => x.RetentionPct).HasColumnType("numeric(6,4)");
         b.Entity<ContractFinance>().Property(x => x.AdvanceRecoveryPct).HasColumnType("numeric(6,4)");
+        ConfigurePurchasingPrecision(b);
         b.Entity<Company>().Property(x => x.VatRate).HasColumnType("numeric(6,4)");
         b.Entity<Invoice>().Property(x => x.VatRate).HasColumnType("numeric(6,4)");
         b.Entity<InvoiceLine>().Property(x => x.UnitPrice).HasColumnType("numeric(14,4)");

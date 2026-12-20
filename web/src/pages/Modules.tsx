@@ -1,13 +1,13 @@
 // «وحدات النظام»: the company's optional modules. A module turned off disappears from the menu and its API answers 403 with a clear message.
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Boxes, ClipboardCheck, Cog, FileSpreadsheet, Handshake, LayoutGrid, type LucideIcon, Truck, UsersRound } from 'lucide-react'
+import { Boxes, CarFront, ClipboardCheck, Cog, FileSpreadsheet, Handshake, LayoutGrid, type LucideIcon, ShoppingCart, Truck, UsersRound, Warehouse, Wrench } from 'lucide-react'
 import { api } from '../api'
 import { Alert, Field, PageHeader, Skeleton, useToast } from '../ds'
 import '../ds/pages-sitegaps.css'
 
 interface Mod { key: string; label: string; description: string; enabled: boolean }
-const ICON: Record<string, LucideIcon> = { logistics: Truck, projects: ClipboardCheck, portal: Handshake, returnables: Boxes, orderImport: FileSpreadsheet, equipment: Cog, hr: UsersRound }
+const ICON: Record<string, LucideIcon> = { logistics: Truck, projects: ClipboardCheck, portal: Handshake, returnables: Boxes, orderImport: FileSpreadsheet, equipment: Cog, hr: UsersRound, purchasing: ShoppingCart, warehouses: Warehouse, maintenance: Wrench, workshop: CarFront }
 
 export default function Modules() {
   const qc = useQueryClient()

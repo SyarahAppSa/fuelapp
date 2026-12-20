@@ -62,6 +62,21 @@ public enum Section
     Shipping,
     /// <summary>«ساحات التخزين».</summary>
     Yards,
+    // «المشتريات والمستودعات» + «الصيانة» (docs/PURCHASING.md): separate levels for each step of the cycle
+    /// <summary>«طلبات الشراء»: raise and follow purchase requisitions.</summary>
+    PurchaseRequest,
+    /// <summary>«اعتماد المشتريات»: approve requisitions and purchase orders (never one's own).</summary>
+    PurchaseApprove,
+    /// <summary>«المشتريات»: suppliers, RFQs, quotations, purchase orders, landed costs, 3-way match.</summary>
+    Purchasing,
+    /// <summary>«استلام البضاعة»: goods receipts and purchase returns.</summary>
+    Receiving,
+    /// <summary>«المستودعات» (أمين المستودع): items, warehouses, issues, transfers, stocktake counts.</summary>
+    Warehouses,
+    /// <summary>«اعتماد التسويات»: approve stock adjustments and stocktakes.</summary>
+    StockApprove,
+    /// <summary>«الصيانة»: preventive plans and the workshop's job cards.</summary>
+    Maintenance,
 }
 
 public enum PermissionLevel { None = 0, View = 1, Edit = 2 }

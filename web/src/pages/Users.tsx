@@ -18,7 +18,8 @@ const sections: [string, string][] = [['Ops', 'التشغيل والرحلات']
   ['Custody', 'العهد وقطع الغيار'], ['VehicleFile', 'ملف المركبة'], ['Costs', 'التكاليف'], ['Master', 'البيانات الأساسية'], ['Users', 'المستخدمون'], ['Driver', 'تطبيق السائق'], ['Export', 'التصدير'], ['Attendance', 'الحضور والانصراف (للمشرفين)'], ['FillReports', 'تقارير التعبئة (مراجعة واعتماد)'], ['Documents', 'وثائق المركبات والسائقين'], ['Sites', 'المواقع والخزانات'], ['Sales', 'المبيعات والعقود'], ['EInvoicing', 'الفوترة الإلكترونية (فاتورة)'],
   ['Hr', 'الموارد البشرية (الملفات والإجازات والحضور)'], ['Payroll', 'الرواتب (اطلاع على المبالغ / إعداد)'], ['PayrollApprove', 'اعتماد الرواتب (اطلاع = مراجعة)'], ['PayrollPay', 'صرف الرواتب وملف البنك'],
   ['Accounting', 'المحاسبة (دفاتر وقيود وتقارير)'], ['AcctReview', 'مراجعة القيود'], ['AcctApprove', 'اعتماد القيود والمستندات المالية'], ['AcctPost', 'الترحيل والعكس'], ['AcctPay', 'القبض والصرف'], ['AcctClose', 'إقفال الفترات والإعدادات المالية'],
-  ['Crm', 'علاقات العملاء'], ['Customs', 'التخليص الجمركي'], ['Shipping', 'الشحن الدولي'], ['Yards', 'ساحات التخزين']]
+  ['Crm', 'علاقات العملاء'], ['Customs', 'التخليص الجمركي'], ['Shipping', 'الشحن الدولي'], ['Yards', 'ساحات التخزين'],
+  ['PurchaseRequest', 'طلبات الشراء'], ['PurchaseApprove', 'اعتماد المشتريات'], ['Purchasing', 'المشتريات (المشتري)'], ['Receiving', 'استلام المشتريات'], ['Warehouses', 'المستودعات (أمين المستودع)'], ['StockApprove', 'اعتماد تسويات المخزون'], ['Maintenance', 'الصيانة']]
 const secName = (s: string) => sections.find(x => x[0] === s)?.[1] ?? s
 /** A short list for the users table: all sections, or the first three and how many more (the full list is in the title and the matrix). */
 const brief = (ps: { section: string }[]) => ps.length >= sections.length ? 'كل الأقسام'
@@ -29,6 +30,7 @@ const groups: [string, [string, string][]][] = [
   ['الأسطول', [['VehicleFile', 'ملف المركبة'], ['Documents', 'الوثائق'], ['Meters', 'العدادات'], ['Driver', 'تطبيق السائق']]],
   ['المبيعات والمال', [['Sales', 'المبيعات والعقود'], ['Custody', 'العهد'], ['Costs', 'التكاليف'], ['EInvoicing', 'الفوترة الإلكترونية'], ['Export', 'التصدير']]],
   ['المحاسبة', [['Accounting', 'المحاسبة'], ['AcctReview', 'المراجعة'], ['AcctApprove', 'الاعتماد المالي'], ['AcctPost', 'الترحيل'], ['AcctPay', 'القبض والصرف'], ['AcctClose', 'الإقفال']]],
+  ['المشتريات والمستودعات', [['PurchaseRequest', 'طلب شراء'], ['PurchaseApprove', 'اعتماد الشراء'], ['Purchasing', 'المشتري'], ['Receiving', 'الاستلام'], ['Warehouses', 'المستودعات'], ['StockApprove', 'اعتماد التسويات'], ['Maintenance', 'الصيانة']]],
   ['الإدارة', [['Master', 'البيانات الأساسية'], ['Users', 'المستخدمون'], ['Attendance', 'الحضور']]],
   ['الموارد البشرية', [['Hr', 'الموارد البشرية'], ['Payroll', 'الرواتب'], ['PayrollApprove', 'اعتماد الرواتب'], ['PayrollPay', 'صرف الرواتب']]],
   ['التجارة واللوجستيات', [['Crm', 'علاقات العملاء'], ['Customs', 'التخليص'], ['Shipping', 'الشحن الدولي'], ['Yards', 'الساحات']]],

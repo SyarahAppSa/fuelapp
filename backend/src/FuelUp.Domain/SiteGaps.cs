@@ -16,6 +16,8 @@ public static class Modules
     public const string Logistics = "logistics", Projects = "projects", Portal = "portal", Returnables = "returnables", OrderImport = "orderImport", Equipment = "equipment", Hr = "hr", Accounting = "accounting";
     // «التجارة والخدمات اللوجستية» (docs/TRADE.md)
     public const string Crm = "crm", Customs = "customs", Shipping = "shipping", Yards = "yards";
+    // «المشتريات والمستودعات» + «الصيانة» + «مركز الخدمة» (docs/PURCHASING.md)
+    public const string Purchasing = "purchasing", Warehouses = "warehouses", Maintenance = "maintenance", Workshop = "workshop";
 
     public record Info(string Key, string Label, string Description);
 
@@ -33,6 +35,10 @@ public static class Modules
         new(Customs, "التخليص الجمركي", "معاملات التخليص بمراحلها، استلام المستندات، طلبات الصرف والمصروفات نيابة عن العميل، فواتير التخليص وكشوف العملاء."),
         new(Shipping, "الشحن الدولي", "الشحنات البحرية والجوية والبرية، الحجوزات والمراحل، التكاليف وأسعار البيع والربحية."),
         new(Yards, "ساحات التخزين", "الساحات والمناطق والسعة، عقود التخزين والأيام المجانية، الدخول والخروج، المخزون وفوترة التخزين."),
+        new(Purchasing, "المشتريات", "طلبات الشراء، عروض الموردين ومقارنتها، أوامر الشراء واعتمادها، الاستلام والمطابقة الثلاثية والمرتجعات."),
+        new(Warehouses, "المستودعات", "الأصناف والوحدات، المستودعات والمواقع، الصرف والتحويل والتسويات والجرد، وتقييم المخزون."),
+        new(Maintenance, "الصيانة", "خطط الصيانة الوقائية وتنبيهاتها، أوامر العمل وبطاقات الورشة، وتكلفة الصيانة لكل مركبة."),
+        new(Workshop, "مركز الخدمة", "صيانة مركبات العملاء الخارجيين: الاستلام بالصور، التقدير وموافقة العميل، الفنيون والقطع، فحص الجودة، التسليم والفاتورة."),
     ];
 
     public static Info? Find(string key) => All.FirstOrDefault(m => m.Key == key);
