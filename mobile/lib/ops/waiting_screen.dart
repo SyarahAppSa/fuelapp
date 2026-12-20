@@ -42,6 +42,8 @@ class _WaitingScreenState extends State<WaitingScreen> {
     super.initState();
     _tick = Timer.periodic(const Duration(seconds: 30), (_) { if (mounted) setState(() {}); });
     OpsOutbox.instance.addListener(_changed);
+    // the latest times from the server (the trip screen's copy may be a moment old)
+    widget.reload?.call().then((d) { if (d != null && mounted) setState(() => _ops = d); });
   }
 
   @override

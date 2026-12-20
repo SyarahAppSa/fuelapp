@@ -120,6 +120,23 @@ void main() {
     });
   });
 
+  testWidgets('trip screen → gates screen shows the arrival just recorded', (tester) async {
+    final s = FakeServer(status: 'WaitingLoad')..gates = [{'key': 'loading', 'label': 'الانتظار عند التحميل', 'arrived': null, 'free': 0}];
+    s.handlers['POST /api/trips/$tripId/station-arrival'] = (r) {
+      s.gates = [{'key': 'loading', 'label': 'الانتظار عند التحميل', 'arrived': r.body['at'], 'arrivedSource': 'App', 'free': 0}];
+      return (200, {'ok': true});
+    };
+    await withServer(s, () async {
+      await boot(tester, s, TripScreen(tripId: tripId, me: driver));
+      await tester.tap(find.text('وصلت لموقع التحميل'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('أوقات البوابة والانتظار'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('الانتظار جارٍ: 0 دقيقة'), findsOneWidget);
+      expect(find.text('وصلت لموقع التحميل'), findsNothing);
+    });
+  });
+
   testWidgets('trip screen: no operations panel for an account that is not the trip\'s driver', (tester) async {
     final s = FakeServer(status: 'WaitingLoad', can: false)..gates = [{'key': 'loading', 'label': 'الانتظار عند التحميل'}];
     await withServer(s, () async {

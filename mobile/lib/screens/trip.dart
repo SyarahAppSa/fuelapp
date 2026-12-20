@@ -71,7 +71,17 @@ class _TripScreenState extends State<TripScreen> {
 
   Future<void> _reload() async {
     unawaited(_reloadOps());
-    final r = await Api.instance.get('/api/trips/${widget.tripId}') as Map<String, dynamic>;
+    final Map<String, dynamic> r;
+    try {
+      r = await Api.instance.get('/api/trips/${widget.tripId}') as Map<String, dynamic>;
+    } on ApiException catch (e) {
+      // e.g. after handing the load over to the next stage's driver the trip is no longer this driver's
+      if (mounted) setState(() => _error = e.status == 403 ? 'هذه الرحلة لم تعد مسندة إليك (سُلّمت للمرحلة التالية أو نُقلت لسائق آخر).' : e.message);
+      return;
+    } catch (_) {
+      if (mounted) setState(() => _error = 'تعذر الاتصال بالخادم. تحقق من الشبكة.');
+      return;
+    }
     Map<String, dynamic>? report;
     try {
       final mine = (await Api.instance.get('/api/fill-reports/mine') as List).cast<Map>();
@@ -104,6 +114,13 @@ class _TripScreenState extends State<TripScreen> {
         await Api.instance.upload(_photos[k]!, ownerType: 'trip', ownerId: widget.tripId, kind: k);
       }
       _photos.clear();
+      if (step == 'deliver') {
+        // the next stop starts from a clean form (tank, no further stops)
+        _direct = _moreStops = false;
+        for (final k in ['dBefore', 'dAfter', 'received', 'receiptNo', 'left', 'returned', 'eq', 'eqMeter', 'eqOperator']) {
+          c(k).clear();
+        }
+      }
       setState(() => _t = TripView(res));
       unawaited(_reloadOps());
     } catch (e) {
@@ -129,7 +146,7 @@ class _TripScreenState extends State<TripScreen> {
     return Scaffold(
       appBar: AppBar(title: Text(t?.no ?? 'الطلب')),
       body: t == null
-          ? const Center(child: CircularProgressIndicator())
+          ? Center(child: _error != null ? Padding(padding: const EdgeInsets.all(24), child: _errorBox(_error!)) : const CircularProgressIndicator())
           : RefreshIndicator(
               onRefresh: _reload,
               child: ListView(padding: const EdgeInsets.all(16), children: [
@@ -240,7 +257,19 @@ class _TripScreenState extends State<TripScreen> {
     await _reload();
   }
 
-  Future<void> _openStage({Map<String, dynamic>? pendingAck}) => _open(StageScreen(ops: _ops, me: widget.me, pendingAck: pendingAck));
+  /// Opens an operations screen on the trip as the server has it now (not the copy on screen, which can be a moment old after an action).
+  Future<void> _openOps(Widget Function(TripOps ops) screen, {bool Function(TripOps ops)? when}) async {
+    final fresh = await _reloadOps() ?? _ops;
+    if (fresh == null || !mounted) return;
+    if (when != null && !when(fresh)) return setState(() => _notice = 'تغيّرت حالة الرحلة؛ راجع الإجراءات المتاحة الآن.');
+    await _open(screen(fresh));
+  }
+
+  Future<void> _openStage({Map<String, dynamic>? pendingAck}) async {
+    final fresh = await _reloadOps() ?? _ops;
+    if (!mounted) return;
+    await _open(StageScreen(ops: fresh, me: widget.me, pendingAck: pendingAck));
+  }
 
   Future<void> _quick(Future<OpsResult> Function() action, String sent) async {
     setState(() { _busy = true; _error = null; _notice = null; });
@@ -296,15 +325,15 @@ class _TripScreenState extends State<TripScreen> {
           ),
         ),
       if (ops.gates.isNotEmpty)
-        _opsTile(Icons.timer_outlined, 'أوقات البوابة والانتظار', _waitingSummary(ops), () => _open(WaitingScreen(ops: ops, reload: _reloadOps))),
+        _opsTile(Icons.timer_outlined, 'أوقات البوابة والانتظار', _waitingSummary(ops), () => _openOps((o) => WaitingScreen(ops: o, reload: _reloadOps))),
       if (ops.canRecipient && !queuedKind('recipient'))
-        _opsTile(Icons.draw_outlined, 'تأكيد المستلم', 'المحطة ${ops.currentStop!['seq']}: توقيع المستلم أو رمز لمرة واحدة', () => _open(RecipientScreen(ops: ops))),
+        _opsTile(Icons.draw_outlined, 'تأكيد المستلم', 'المحطة ${ops.currentStop!['seq']}: توقيع المستلم أو رمز لمرة واحدة', () => _openOps((o) => RecipientScreen(ops: o), when: (o) => o.canRecipient)),
       if (ops.currentStop?['recipient'] is Map)
         _opsTile(Icons.verified_outlined, 'تم تأكيد المستلم', '${(ops.currentStop!['recipient'] as Map)['name']} · ${(ops.currentStop!['recipient'] as Map)['method'] == 'Code' ? 'رمز لمرة واحدة' : 'توقيع'}', null),
       if (ops.canDirectFuel)
         _opsTile(Icons.precision_manufacturing_outlined, 'تزويد مباشر لمعدة',
             ops.currentStop!['target'] == 'equipment' ? 'المحطة ${ops.currentStop!['seq']}: «${ops.currentStop!['equipment']}»' : 'مسح QR المعدة وعدادها بدل خزان الموقع',
-            () => _open(DirectFuelScreen(ops: ops))),
+            () => _openOps((o) => DirectFuelScreen(ops: o), when: (o) => o.canDirectFuel)),
       if (ops.staged)
         _opsTile(Icons.swap_horiz, 'التسليم بين المراحل',
             ops.handOverTo != null ? 'سلّم الحمولة للمرحلة ${ops.handOverTo!['seq']} (${ops.handOverTo!['carrierName']}) عند «${ops.handOverTo!['from']}»' : 'المرحلة ${ops.currentStage?['seq']} من ${ops.stages.length} · ${ops.currentStage?['carrierName'] ?? ''}',
