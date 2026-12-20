@@ -407,7 +407,7 @@ export function QuoteView() {
           {x.status === 'Draft' && can(me, 'Sales', 'Edit') && <Button icon={Pencil} to={`/quotes/${x.id}/edit`}>تعديل</Button>}
           {canConvert && <Button variant="primary" icon={ClipboardList} onClick={() => setAsking('convert')}>تحويل إلى طلب</Button>}
           {x.orderId && (x.sites?.length ?? 0) <= 1 && <Button icon={ClipboardList} to={`/orders/${x.orderId}`}>فتح الطلب {x.orderNo}</Button>}
-          <DocExport title="عرض سعر" no={x.no} path={`/api/quotes/${x.id}`} data={q.data} date={x.createdAt} fields={QUOTE_FIELDS} sheets={QUOTE_SHEETS} />
+          <DocExport title="عرض سعر" no={x.no} path={`/api/quotes/${x.id}`} data={q.data} date={x.createdAt} fields={QUOTE_FIELDS} sheets={QUOTE_SHEETS} pdf={`/api/quotes/${x.id}/pdf`} />
         </>} />
       {act.banner}
       {x.status === 'Draft' && !canDecide && <div className="sl-note" style={{ marginBottom: 12 }}>بانتظار اعتماد صاحب صلاحية «الاعتماد» و«المبيعات: تعديل».</div>}

@@ -8,7 +8,9 @@ using Microsoft.EntityFrameworkCore;
 namespace FuelUp.Api;
 
 public record CompanySettingsInput([Required, StringLength(64)] string TimeZone, [Required, StringLength(3)] string Currency, [Required, StringLength(20)] string Locale,
-    [Required, StringLength(8)] string VolumeUnit, [Range(typeof(decimal), "0", "1")] decimal VatRate);
+    [Required, StringLength(8)] string VolumeUnit, [Range(typeof(decimal), "0", "1")] decimal VatRate,
+    // «PDF رسمي» seller block: null = unchanged, "" = cleared. Logo: a PNG/JPEG data URL (≤ 300 KB); RemoveLogo clears it.
+    [StringLength(15)] string? VatNumber = null, [StringLength(300)] string? Address = null, [StringLength(420_000)] string? Logo = null, bool RemoveLogo = false);
 public record TankInput([Required, StringLength(100, MinimumLength = 1)] string Name, [Required, StringLength(40)] string Product,
     [Range(typeof(decimal), "1", "10000000")] decimal Capacity, [Range(typeof(decimal), "0", "10000000")] decimal SafetyLevel,
     [Range(typeof(decimal), "0", "10000000")] decimal DailyUsage, [StringLength(60)] string? SensorId, [Range(typeof(decimal), "0", "10000000")] decimal? SensorReading,

@@ -108,7 +108,7 @@ export function InvoiceView() {
           {inv.status === 'Draft' && can(me, 'Costs', 'Edit') && <Button variant="primary" icon={Send} loading={act.busy} onClick={() => act.run(() => post(`/api/invoices/${inv.id}/issue`), 'صدرت الفاتورة؛ لا تتغير بعد الإصدار.')}>إصدار الفاتورة</Button>}
           {m.outstanding > 0 && can(me, 'Costs', 'Edit') && <Button variant="primary" icon={Banknote} onClick={() => setPaying(true)}>تسجيل تحصيل</Button>}
           <Button icon={Printer} onClick={() => window.print()}>طباعة</Button>
-          <DocExport title="فاتورة" no={inv.no} path={`/api/invoices/${inv.id}?detail=true`} data={q.data} date={inv.issuedAt ?? inv.createdAt} fields={INVOICE_FIELDS} sheets={INVOICE_SHEETS} />
+          <DocExport title="فاتورة" no={inv.no} path={`/api/invoices/${inv.id}?detail=true`} data={q.data} date={inv.issuedAt ?? inv.createdAt} fields={INVOICE_FIELDS} sheets={INVOICE_SHEETS} pdf={`/api/invoices/${inv.id}/pdf`} />
         </span>} />
       {act.banner}
       <div className="inv-doc">

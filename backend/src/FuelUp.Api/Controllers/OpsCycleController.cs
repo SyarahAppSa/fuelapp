@@ -18,7 +18,25 @@ public class CompanySettingsController(FuelUpDb db, ActorAccessor actor, AuditWr
         var a = await actor.GetAsync();
         if (!CompanySettings.IsOffice(a)) throw new ForbiddenException();
         var c = await CompanySettings.GetAsync(db);
-        return Ok(new { name = c.Name, settings = CompanySettings.View(c), canEdit = a.Can(Section.Users, PermissionLevel.Edit), units = CompanySettingsRules.Units });
+        return Ok(new { name = c.Name, settings = CompanySettings.View(c), profile = await ProfileAsync(), canEdit = a.Can(Section.Users, PermissionLevel.Edit), units = CompanySettingsRules.Units });
+    }
+
+    /// <summary>The seller block of «PDF رسمي»: VAT registration number, address and logo (data URL), kept as company settings.</summary>
+    private async Task<object> ProfileAsync()
+    {
+        var s = await db.Settings.Where(x => x.Key == CompanyProfile.VatKey || x.Key == CompanyProfile.AddressKey || x.Key == CompanyProfile.LogoKey).ToDictionaryAsync(x => x.Key, x => x.Value);
+        string? V(string k) => s.GetValueOrDefault(k) is { Length: > 0 } v ? v : null;
+        return new { vatNumber = V(CompanyProfile.VatKey), address = V(CompanyProfile.AddressKey), logo = V(CompanyProfile.LogoKey) };
+    }
+
+    private async Task<bool> SetAsync(string key, string? value)
+    {
+        var row = await db.Settings.FirstOrDefaultAsync(x => x.Key == key);
+        // cleared = an empty value, not a deleted row: the app's database role may not DELETE from settings
+        if (string.IsNullOrEmpty(value)) { if (row is null || row.Value == "") return false; row.Value = ""; return true; }
+        if (row is null) { db.Settings.Add(new Setting { Key = key, Value = value }); return true; }
+        if (row.Value == value) return false;
+        row.Value = value; return true;
     }
 
     [HttpPut("company")]
@@ -32,8 +50,16 @@ public class CompanySettingsController(FuelUpDb db, ActorAccessor actor, AuditWr
         (c.TimeZone, c.Currency, c.Locale, c.VolumeUnit, c.VatRate) = (tz, cur, loc, unit, i.VatRate);
         var after = $"{c.TimeZone} | {c.Currency} | {c.Locale} | {c.VolumeUnit} | {c.VatRate}";
         if (before != after) audit.Write(a, "company", c.Id, "تعديل إعدادات الشركة", "المنطقة الزمنية | العملة | اللغة | الوحدة | الضريبة", before, after);
+        // seller block of the official PDFs (validated before anything is saved)
+        var vat = i.VatNumber is null ? null : i.VatNumber.Trim() == "" ? "" : CompanyProfile.ValidVat(i.VatNumber);
+        var logo = i.RemoveLogo ? "" : string.IsNullOrWhiteSpace(i.Logo) ? null : CompanyProfile.ValidLogo(i.Logo);
+        var oldVat = await db.Settings.Where(x => x.Key == CompanyProfile.VatKey).Select(x => x.Value).FirstOrDefaultAsync();
+        var oldAddr = await db.Settings.Where(x => x.Key == CompanyProfile.AddressKey).Select(x => x.Value).FirstOrDefaultAsync();
+        if (vat is not null && await SetAsync(CompanyProfile.VatKey, vat)) audit.Write(a, "company", c.Id, "تعديل الرقم الضريبي للشركة", null, oldVat, vat);
+        if (i.Address is not null && await SetAsync(CompanyProfile.AddressKey, i.Address.Trim())) audit.Write(a, "company", c.Id, "تعديل عنوان الشركة", null, oldAddr, i.Address.Trim());
+        if (logo is not null && await SetAsync(CompanyProfile.LogoKey, logo)) audit.Write(a, "company", c.Id, logo == "" ? "حذف شعار الشركة" : "تعديل شعار الشركة", logo == "" ? null : $"{CompanyProfile.LogoBytes(logo)?.Length ?? 0:#,0} بايت");
         await db.SaveChangesAsync();
-        return Ok(new { name = c.Name, settings = CompanySettings.View(c), canEdit = true, units = CompanySettingsRules.Units });
+        return Ok(new { name = c.Name, settings = CompanySettings.View(c), profile = await ProfileAsync(), canEdit = true, units = CompanySettingsRules.Units });
     }
 }
 

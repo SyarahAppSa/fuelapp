@@ -243,7 +243,7 @@ export function CertificateView() {
           {contractor && d.canEdit && <Button variant="quiet" icon={Plus} onClick={() => r.run(() => post(`/api/certificates/${id}/collect`), 'أُضيفت الأعمال الجديدة')}>جمع الأعمال الجديدة</Button>}
           {billing && d.invoiceable && <Button variant="primary" icon={Receipt} data-act="invoice" loading={r.busy}
             onClick={() => r.run(() => post(`/api/certificates/${id}/invoice`), 'أُنشئت مسودة فاتورة المستخلص')}>إنشاء الفاتورة</Button>}
-          <DocExport title="المستخلص" no={c.no} path={`/api/certificates/${id}`} href={`/api/certificates/${id}/export`} data={d} fields={CERT_FIELDS} sheets={CERT_SHEETS} date={c.periodTo} />
+          <DocExport title="المستخلص" no={c.no} path={`/api/certificates/${id}`} href={`/api/certificates/${id}/export`} data={d} fields={CERT_FIELDS} sheets={CERT_SHEETS} date={c.periodTo} pdf={`/api/certificates/${id}/pdf`} />
         </>} />
       <TotalsStrip t={c.totals} lines={`${c.approvedLines} معتمد من ${c.lines} بندًا`} />
       <DetailLayout

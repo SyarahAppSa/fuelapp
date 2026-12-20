@@ -178,6 +178,7 @@ const M = [
   ['edit', 'PUT', `/api/attendance/${X}`, (p) => E(p, 'Attendance'), okBody.attendanceFix],
   // master data
   ...['stations', 'vehicles', 'drivers', 'customers', 'meters'].map(x => ['view', 'GET', `/api/master/${x}`, (p) => V(p, 'Master') || V(p, 'Ops')]),
+  ['view', 'GET', `/api/master/drivers/${d1}`, (p) => V(p, 'Master') || V(p, 'Ops')], ['view', 'GET', `/api/master/drivers/${X}`, (p) => V(p, 'Master') || V(p, 'Ops')],   // the driver file (blocks inside follow their own sections)
   ['edit', 'POST', '/api/master/stations', (p) => E(p, 'Master'), { name: `محطة المصفوفة ${tag}`, type: 'Station' }],
   ['edit', 'PUT', `/api/master/vehicles/${X}?reason=x`, (p) => E(p, 'Master'), { plate: 'X 1', capacity: 1 }],
   // assignments
@@ -373,6 +374,9 @@ const M = [
   ['edit', 'POST', '/api/tariffs', (p) => E(p, 'Sales'), { side: 'Sell', customerId: X, product: 'ديزل', basis: 'PerTrip', rate: 1, from: today }],
   ['edit', 'POST', `/api/tariffs/${X}/end`, (p) => E(p, 'Sales'), { to: today }],
   ['view', 'GET', '/api/quotes', (p) => V(p, 'Sales')], ['view', 'GET', `/api/quotes/${quote.id}`, (p) => V(p, 'Sales')],
+  // the official PDFs (QuestPDF): each follows the view rule of its record
+  ['view', 'GET', `/api/quotes/${quote.id}/pdf`, (p) => V(p, 'Sales')], ['view', 'GET', `/api/invoices/${invoice.id}/pdf`, (p) => V(p, 'Costs')],
+  ['view', 'GET', `/api/carrier-bills/${bill.id}/pdf`, (p) => V(p, 'Costs')], ['view', 'GET', `/api/certificates/${cert.id}/pdf`, projRead],
   ['view', 'GET', `/api/quotes/carrier-options?customerId=${site.id}&qty=1000`, (p) => V(p, 'Sales')],
   ['edit', 'POST', '/api/quotes', (p) => E(p, 'Sales'), { customerId: X, type: 'Transport', product: 'ديزل', qty: 1, estTrips: 1 }],
   ['edit', 'PUT', `/api/quotes/${X}`, (p) => E(p, 'Sales'), { customerId: X, type: 'Transport', product: 'ديزل', qty: 1, estTrips: 1 }],
@@ -381,6 +385,7 @@ const M = [
   ['edit', 'POST', `/api/quotes/${X}/convert`, (p) => E(p, 'Ops'), {}],
   // finance: driver allowances («الرد»), carrier bills, operating costs, invoice collections (Costs; decisions Approve: Edit)
   ['view', 'GET', '/api/allowances', (p) => V(p, 'Costs')],
+  ['view', 'GET', `/api/allowances/${X}`, (p) => V(p, 'Costs')],
   ['edit', 'POST', '/api/allowances/generate', (p) => E(p, 'Costs'), { from: '2000-01-01', to: '2000-01-01' }, 'a period without trips: nothing generated'],
   ['edit', 'POST', '/api/allowances', (p) => E(p, 'Costs'), { tripId: X, amount: 1, note: 'اختبار المصفوفة' }],
   ['edit', 'POST', `/api/allowances/${X}/approve`, (p) => E(p, 'Approve'), {}], ['edit', 'POST', `/api/allowances/${X}/reject`, (p) => E(p, 'Approve'), { note: 'اختبار' }],
@@ -662,6 +667,8 @@ const iso = [
   ['POST', `/api/trips/${A.trip}/waiting/propose`, {}], ['POST', `/api/trips/${A.trip}/stages`, { from: 'غزو', to: 'غزو' }],
   // sales, finance, profit and projects of company A by id
   ['GET', `/api/sites/${site.id}/consumption`], ['GET', `/api/quotes/${A.quote}`], ['GET', `/api/carrier-bills/${A.bill}`], ['GET', `/api/change-orders/${A.co}`],
+  ['GET', `/api/quotes/${A.quote}/pdf`], ['GET', `/api/carrier-bills/${A.bill}/pdf`], ['GET', `/api/certificates/${A.cert}/pdf`], ['GET', `/api/invoices/${invoice.id}/pdf`],
+  ['GET', `/api/master/drivers/${d1}`],
   ['GET', `/api/certificates/${A.cert}`], ['GET', `/api/contracts/${A.contract}/items`], ['GET', `/api/contracts/${A.contract}/items/lookups`],
   ['GET', `/api/certificates/candidates?contractId=${A.contract}&from=${day(-1)}&to=${day(1)}`],
   ['PUT', `/api/carriers/${A.carrier}`, { name: 'غزو', approved: true }], ['PUT', `/api/carriers/${A.carrier}/fleet`, { vehicleIds: [], driverIds: [] }],
