@@ -340,8 +340,9 @@ public class PurchasingController(FuelUpDb db, ActorAccessor actor, AuditWriter 
     {
         await PurAccess.Module(db, Modules.Purchasing);
         var a = await actor.GetAsync();
+        if (!a.Can(Section.PurchaseRequest, PermissionLevel.Edit) && !a.Can(Section.Purchasing, PermissionLevel.Edit)) throw new ForbiddenException();
         var r = await RequestAsync(id, a);
-        if (r.CreatedBy != a.UserId) a.Require(Section.Purchasing, PermissionLevel.Edit); else a.Require(Section.PurchaseRequest, PermissionLevel.Edit);
+        if (r.CreatedBy != a.UserId) a.Require(Section.Purchasing, PermissionLevel.Edit);
         if (r.Status is PurchaseRequestStatus.Ordered or PurchaseRequestStatus.Cancelled or PurchaseRequestStatus.Rejected) throw new DomainException($"طلب الشراء {r.No} «{PurchasingText.Pr(r.Status)}».");
         r.Status = PurchaseRequestStatus.Cancelled;
         audit.Write(a, "purchase-request", r.Id, "إلغاء طلب شراء", r.No);
