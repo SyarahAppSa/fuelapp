@@ -83,7 +83,7 @@ public class AcctBalances(FuelUpDb db)
 }
 
 [ApiController, Route("api/accounting/reports"), Module(Modules.Accounting)]
-public class AccountingReportsController(FuelUpDb db, ActorAccessor actor, ProfitService profit) : ControllerBase
+public class AccountingReportsController(FuelUpDb db, ActorAccessor actor) : ControllerBase
 {
     private AcctBalances B => new(db);
 
@@ -344,9 +344,14 @@ public class AccountingReportsController(FuelUpDb db, ActorAccessor actor, Profi
         return Acct.Xlsx(this, wb, $"profitability-{by}");
     }
 
+}
+
+[ApiController, Route("api/accounting/trips"), Module(Modules.Accounting)]
+public class TripFinanceController(FuelUpDb db, ActorAccessor actor, ProfitService profit) : ControllerBase
+{
     /// <summary>«مالية الرحلة»: transport / supply value, diesel, driver or carrier due, approved waiting and other costs — each estimated / recorded / approved / posted —
     /// the profit, the pre-billing match (order, approved price, delivered quantity, certificate) and the entries of the trip.</summary>
-    [HttpGet("/api/accounting/trips/{id:guid}/finance")]
+    [HttpGet("{id:guid}/finance")]
     public async Task<IActionResult> TripFinance(Guid id)
     {
         var a = await actor.GetAsync();

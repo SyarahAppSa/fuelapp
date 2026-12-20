@@ -247,8 +247,6 @@ public class JournalService(FuelUpDb db, AcctBooks books, AuditWriter audit)
     /// </summary>
     public async Task<JournalEntry> MoveAsync(Actor a, Guid id, string action, string? note, CancellationToken ct = default)
     {
-        var settings = await books.RequireAsync(ct);
-        var e = await db.JournalEntries.Include(x => x.Lines).FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw new NotFoundException("القيد");
         switch (action)
         {
             case "submit": a.Require(Section.Accounting, PermissionLevel.Edit); break;
@@ -258,6 +256,8 @@ public class JournalService(FuelUpDb db, AcctBooks books, AuditWriter audit)
             case "return": if (!a.Can(Section.AcctReview, PermissionLevel.Edit) && !a.Can(Section.AcctApprove, PermissionLevel.Edit)) throw new ForbiddenException(); break;
             default: throw new DomainException("إجراء غير معروف.");
         }
+        var settings = await books.RequireAsync(ct);
+        var e = await db.JournalEntries.Include(x => x.Lines).FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw new NotFoundException("القيد");
         if (e.Kind == JournalKind.System) throw new DomainException("القيد الآلي يُرحّل من مستنده؛ لا يمر بدورة القيد اليدوي.");
         var next = JournalRules.Next(e.Status, action);
         if (settings.SeparateDuties && e.CreatedBy == a.UserId && action is "review" or "approve")
