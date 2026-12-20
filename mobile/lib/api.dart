@@ -68,6 +68,7 @@ const _fieldNames = {
   'name': 'اسم المستلم', 'phone': 'رقم الجوال', 'code': 'رمز التسليم', 'signature': 'التوقيع', 'method': 'طريقة التأكيد',
   'equipment': 'المعدة', 'equipmentmeter': 'عداد المعدة', 'operator': 'اسم المشغّل', 'qty': 'الكمية', 'receivedqty': 'الكمية المستلمة',
   'note': 'الملاحظة', 'holder': 'من بيده الحمولة', 'at': 'الوقت',
+  'username': 'اسم المستخدم', 'password': 'كلمة المرور',
 };
 String validationMessage(Iterable<String> fields) {
   final names = fields.map((f) => _fieldNames[f.split('.').last.replaceAll(RegExp(r'^\$'), '').toLowerCase()] ?? f).toSet();
