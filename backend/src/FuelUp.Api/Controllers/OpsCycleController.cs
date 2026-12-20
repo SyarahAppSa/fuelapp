@@ -328,9 +328,11 @@ public class InvoicesController(FuelUpDb db, ActorAccessor actor, InvoiceService
     }
 
     [HttpPost("{id:guid}/issue")]
-    public async Task<IActionResult> Issue(Guid id)
+    public async Task<IActionResult> Issue(Guid id, [FromServices] InvoiceEInvoicing einvoice)
     {
-        var inv = await svc.IssueAsync(await actor.GetAsync(), id);
+        var a = await actor.GetAsync();
+        var inv = await svc.IssueAsync(a, id);
+        await einvoice.OnIssuedAsync(inv, a.UserId);   // «الفوترة الإلكترونية»: stamped and sent at once when the company e-invoices automatically (never fails the issue)
         return Ok((await Views([inv]))[0]);
     }
 

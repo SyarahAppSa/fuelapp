@@ -32,11 +32,11 @@ public class OfficialPdfController(FuelUpDb db, ActorAccessor actor, AuditWriter
 
     // ── فاتورة العميل ─────────────────────────────────────────────────────────────────────────────────────────────
     [HttpGet("invoices/{id:guid}/pdf")]
-    public async Task<IActionResult> Invoice(Guid id)
+    public async Task<IActionResult> Invoice(Guid id, [FromServices] FuelUp.Zatca.IEInvoiceSubmitter einvoicing)
     {
         var a = await actor.GetAsync(); a.Require(Section.Costs, PermissionLevel.View);
         var inv = await db.Invoices.Include(i => i.Lines).FirstOrDefaultAsync(i => i.Id == id) ?? throw new NotFoundException("الفاتورة");
-        var (d, co) = await OfficialDocs.InvoiceAsync(db, inv, Link($"/invoices/{inv.Id}"));
+        var (d, co) = await OfficialDocs.InvoiceAsync(db, inv, Link($"/invoices/{inv.Id}"), einvoicing);
         return await Send(a, "invoice", inv.Id, d, co);
     }
 
@@ -111,7 +111,7 @@ public static class OfficialDocs
         return (d, co);
     }
 
-    public static async Task<(OfficialDoc, CompanyProfile)> InvoiceAsync(FuelUpDb db, Invoice inv, string link)
+    public static async Task<(OfficialDoc, CompanyProfile)> InvoiceAsync(FuelUpDb db, Invoice inv, string link, FuelUp.Zatca.IEInvoiceSubmitter einvoicing)
     {
         var co = await CompanyProfile.LoadAsync(db);
         var order = inv.OrderId is { } oid ? await db.Orders.Where(o => o.Id == oid).Select(o => o.No).FirstOrDefaultAsync() : null;
@@ -120,9 +120,12 @@ public static class OfficialDocs
         var cust = await db.Customers.Where(c => c.Id == inv.CustomerId).Select(c => new { c.Name, c.Site, c.Project }).FirstOrDefaultAsync();
         var issued = inv.Status == InvoiceStatus.Issued;
         var zatca = issued && co.VatNumber is not null;
+        // «الفوترة الإلكترونية»: once the invoice has an e-document, its type and its phase-2 QR (the cleared one for a standard invoice) are printed
+        var einv = issued ? await einvoicing.StatusAsync(InvoiceEInvoicing.Kind, inv.Id) : null;
+        if (einv?.Status is "Rejected" or "Superseded") einv = null;
         var d = new OfficialDoc
         {
-            Title = zatca ? "فاتورة ضريبية مبسطة" : "فاتورة", No = inv.No, StatusLabel = issued ? "صادرة" : "مسودة — غير صادرة",
+            Title = einv != null ? (einv.Simplified ? "فاتورة ضريبية مبسطة" : "فاتورة ضريبية") : zatca ? "فاتورة ضريبية مبسطة" : "فاتورة", No = inv.No, StatusLabel = issued ? "صادرة" : "مسودة — غير صادرة",
             Meta = [("تاريخ الإصدار", issued ? Day(inv.IssueDate) : "—"), ("وقت الإصدار", Ksa.Text(inv.IssuedAt)), ("تاريخ الاستحقاق", Day(inv.DueDate)),
                 ("مدة السداد", inv.PaymentDays > 0 ? $"{inv.PaymentDays} يومًا" : "عند الإصدار"), ("المرجع", string.Join(" · ", new[] { order is null ? null : "الطلب " + order, cert is null ? null : "المستخلص " + cert, contract is null ? null : "العقد " + contract }.Where(x => x != null)))],
             Parties = [("العميل", inv.CustomerName), ("المشروع / الموقع", cust is null ? "—" : string.Join(" — ", new[] { cust.Project, cust.Site }.Where(x => !string.IsNullOrWhiteSpace(x)))), ("العملة", inv.Currency)],
@@ -137,6 +140,14 @@ public static class OfficialDocs
             (d.QrPayload, d.QrCaption) = (ZatcaTlv(co.Name, co.VatNumber!, inv.IssuedAt ?? inv.CreatedAt, inv.Total, inv.Vat), "رمز الفاتورة الضريبية المبسطة (ZATCA)");
         else
             (d.QrPayload, d.QrCaption) = (link, "رابط الفاتورة في فيول آب");
+        if (einv != null && (einv.Accepted || einv.Simplified))
+            (d.QrPayload, d.QrCaption) = (einv.Qr, $"رمز الفاتورة الإلكترونية — {einv.StatusLabel}" + (einv.Environment == FuelUp.Zatca.ZatcaEnvironment.Production ? "" : " (بيئة اختبار)"));
+        else if (einv != null)
+        {
+            (d.QrPayload, d.QrCaption) = (link, "رابط الفاتورة في فيول آب");
+            d.Notes.Add("الفاتورة الضريبية بانتظار اعتماد الهيئة (التخليص)؛ تُسلَّم للعميل بعد اعتمادها، وتحمل حينها رمز الهيئة.");
+        }
+        if (einv != null) d.Meta.Add(("رقم المستند الفريد (UUID)", einv.Uuid.ToString()));
         return (d, co);
     }
 

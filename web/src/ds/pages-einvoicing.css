@@ -1,0 +1,24 @@
+/* «الفوترة الإلكترونية» (pages/EInvoicing.tsx): monitoring drawer, onboarding steps, forms in modals. */
+.einv-detail > * + * { margin-top: var(--sp-4, 16px) }
+.einv-split { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: start }
+.einv-qrbox { margin: 0; display: grid; justify-items: center; gap: 6px; text-align: center; max-width: 220px }
+.einv-qr { background: #fff; padding: 6px; border-radius: var(--r-sm); border: 1px solid var(--line); max-width: 100%; height: auto; image-rendering: pixelated }
+.einv-code { font-family: var(--f-num); font-size: var(--fs-xs); direction: ltr; unicode-bidi: isolate; word-break: break-all; color: var(--ink-2) }
+.einv-msgs { margin: 4px 0; padding-inline-start: 18px }
+.einv-msgs li + li { margin-top: 2px }
+.einv-parties { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; padding: 12px 16px }
+.einv-parties > div { display: grid; gap: 2px; min-width: 0 }
+.einv-form { display: grid; gap: 12px }
+.einv-form > .ds-field, .einv-form > label { min-width: 0 }
+.einv-steps { list-style: none; margin: 0 0 14px; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; counter-reset: s }
+.einv-steps li { display: flex; gap: 6px; align-items: center; padding: 8px; border-radius: var(--r-sm); background: var(--surface-2); color: var(--ink-3); font-size: var(--fs-xs); line-height: 1.35 }
+.einv-steps li > .num { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-3); color: var(--ink-2); font-weight: 600 }
+.einv-steps li.on { background: var(--warn-soft); color: var(--ink) }
+.einv-steps li.on > .num { background: var(--warn); color: #fff }
+.einv-steps li.done { background: var(--ok-soft); color: var(--ink) }
+.einv-steps li.done > .num { background: var(--ok); color: #fff }
+@media (max-width: 560px) {
+  .einv-split { grid-template-columns: 1fr }
+  .einv-qrbox { justify-self: center }
+  .einv-steps { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+}

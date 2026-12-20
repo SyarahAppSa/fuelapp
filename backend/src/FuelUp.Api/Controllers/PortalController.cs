@@ -432,12 +432,12 @@ public class PortalController(FuelUpDb db, ActorAccessor actor, AuditWriter audi
 
     /// <summary>«PDF رسمي» of an issued invoice of one of the contractor's sites (drafts and other customers' invoices → 404).</summary>
     [HttpGet("invoices/{id:guid}/pdf")]
-    public async Task<IActionResult> InvoicePdf(Guid id)
+    public async Task<IActionResult> InvoicePdf(Guid id, [FromServices] FuelUp.Zatca.IEInvoiceSubmitter einvoicing)
     {
         var (a, sites) = await ContractorAsync();
         var ids = sites.Select(s => s.Id).ToList();
         var inv = await db.Invoices.Include(i => i.Lines).FirstOrDefaultAsync(i => i.Id == id && ids.Contains(i.CustomerId) && i.Status == InvoiceStatus.Issued) ?? throw new NotFoundException("الفاتورة");
-        var (d, co) = await OfficialDocs.InvoiceAsync(db, inv, OfficialDocs.Link(Request, "/portal/costs"));
+        var (d, co) = await OfficialDocs.InvoiceAsync(db, inv, OfficialDocs.Link(Request, "/portal/costs"), einvoicing);
         return await OfficialDocs.SendAsync(this, db, audit, a, "invoice", inv.Id, d, co, portal: true);
     }
 
