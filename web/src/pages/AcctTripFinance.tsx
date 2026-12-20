@@ -22,7 +22,7 @@ export default function TripFinanceCard({ tripId }: { tripId: string }) {
       <StatTile label="الربح (الأستاذ)" value={<Amt v={d.gl?.profit} zero="0.00" />} data-gl-profit={d.gl?.profit} />
     </StatStrip>}
     <DataTable rows={d?.parts as R[] | undefined} rowKey={p => p.key} loading={q.isLoading} rowAttrs={p => ({ 'data-part': p.key, 'data-state': p.state })} columns={[
-      { key: 'l', header: 'البند', sm: 'lead', render: p => <span className="sl-lane"><b>{p.label}</b><span>{p.basis}</span></span> },
+      { key: 'l', header: 'البند', sm: 'lead', render: p => <b>{p.label}</b> },
       { key: 'a', header: 'المبلغ', num: true, render: p => <Amt v={p.amount} strong /> },
       { key: 's', header: 'الحالة', render: p => <StateBadge status={STATE_TONE[p.state] ?? p.state} label={p.stateLabel} /> },
       { key: 'src', header: 'المصدر', sm: 'hide', render: p => p.source ?? '—' },

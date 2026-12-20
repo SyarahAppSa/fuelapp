@@ -38,6 +38,7 @@ const admin = await token('admin');
 const reg0 = (await G(admin, '/api/invoices/register')).j;
 if (!reg0.rows?.some(x => x.customerName?.includes('(العرض)'))) { console.log('SKIP: the logistics scenario is not loaded (Seed__LogisticsScenario=true)'); process.exit(1); }
 let st = (await G(admin, '/api/accounting/status')).j;
+const seeded = st.initialized;   // the accounting scenario: opening balances and a first bank statement that the new one continues
 const tpl = Object.fromEntries(st.roleTemplates.map(t => [t.key, t.levels]));
 const pass = `Acct-Web-${tag}-2026x`;
 for (const k of ['accountant', 'approver']) {
@@ -182,6 +183,7 @@ try {
   await page.locator(`[data-line="${v.no}"]`).waitFor({ timeout: 20000 });
   check(await page.locator(`[data-line="${v.no}"]`).getAttribute('data-state') === 'Matched', `the statement line of ${v.no} is matched with the receipt entry`);
   check(await page.locator(`[data-line="FEE-${tag}"]`).getAttribute('data-state') === 'Pending', 'the bank fee stays pending (in the bank, not in the books) with its reason shown');
+  if (seeded) check(await page.locator('[data-recon-ok="1"]').count() === 1, 'bank balance + deposits in transit − unpresented payments − bank items not booked = book balance');
   await page.screenshot({ path: OUT + '/4-reconciliation.png', fullPage: true });
   await go(`/accounting/parties?kind=Customer&id=${custId}`, '[data-open-docs]');
   await page.locator(`[data-doc="${inv.no}"]`).waitFor({ timeout: 20000 });

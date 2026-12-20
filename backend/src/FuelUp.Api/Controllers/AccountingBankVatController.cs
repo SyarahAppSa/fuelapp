@@ -218,8 +218,10 @@ public class BankReconciliationController(FuelUpDb db, ActorAccessor actor, Audi
         var dup = await DuplicatesAsync(bankId, lines);
         var fresh = lines.Where(l => !dup.Contains(l)).ToList();
         if (fresh.Count == 0) throw new DomainException("كل حركات الملف مستوردة من قبل.");
+        // without an opening balance in the file, the statement continues the previous one of the bank
+        var opening = m.Opening ?? await db.BankStatements.Where(s => s.BankAccountId == bankId).OrderByDescending(s => s.To).ThenByDescending(s => s.ImportedAt).Select(s => (decimal?)s.Closing).FirstOrDefaultAsync() ?? 0;
         var st = new BankStatement { No = await DocNumbers.NextAsync(db, "BS"), BankAccountId = bankId, From = fresh.Min(l => l.Date), To = fresh.Max(l => l.Date), FileName = Path.GetFileName(file.FileName),
-            ImportedBy = a.UserId, Opening = m.Opening ?? 0, Closing = m.Closing ?? (m.Opening ?? 0) + fresh.Sum(l => l.Amount) };
+            ImportedBy = a.UserId, Opening = opening, Closing = m.Closing ?? opening + fresh.Sum(l => l.Amount) };
         var seq = 0;
         foreach (var l in fresh) st.Lines.Add(new BankStatementLine { StatementId = st.Id, BankAccountId = bankId, Seq = ++seq, Date = l.Date, Description = l.Description, Ref = l.Ref, Amount = l.Amount });
         db.BankStatements.Add(st);
@@ -280,7 +282,7 @@ public class BankReconciliationController(FuelUpDb db, ActorAccessor actor, Audi
         var extraIds = matches.Select(m => m.JournalLineId).Where(id => !bookById.ContainsKey(id)).ToList();
         foreach (var l in await Acct.Posted(db).Where(l => extraIds.Contains(l.Id)).ToListAsync()) bookById[l.Id] = l;
         var bookBalance = await Book(bank).Where(l => l.Date <= t).SumAsync(l => (decimal?)(l.Debit - l.Credit)) ?? 0;
-        var lastSt = await db.BankStatements.Where(s => s.BankAccountId == bankId && s.To <= t).OrderByDescending(s => s.To).FirstOrDefaultAsync();
+        var lastSt = await db.BankStatements.Where(s => s.BankAccountId == bankId && s.To <= t).OrderByDescending(s => s.To).ThenByDescending(s => s.ImportedAt).FirstOrDefaultAsync();
         var bankBalance = lastSt?.Closing;
         var unmatchedBook = book.Where(l => !matchedIds.Contains(l.Id)).ToList();
         var pendingBank = lines.Where(l => l.State == BankLineState.Pending).ToList();
