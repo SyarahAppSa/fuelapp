@@ -101,6 +101,9 @@ void main() {
     expect(validationMessage(['Name', '\$.receivedQty']), 'تحقق من البيانات المدخلة: اسم المستلم، الكمية المستلمة.');
     expect(equipmentKey(' FUELUP:EQ:GEN-01 '), 'GEN-01');
     expect(equipmentKey('حفار 3'), 'حفار 3');
+    expect(minutesText(185), '3 ساعات و5 دقائق');
+    expect(minutesText(95), '1 ساعة و35 دقيقة');
+    expect(clock(DateTime(2026, 12, 21, 4, 32), now: DateTime(2026, 12, 20, 9)), '21/12 الساعة 04:32');
   });
 
   testWidgets('trip screen: «وصلت لموقع التحميل» only for the trip\'s driver before loading, sent with the phone time', (tester) async {

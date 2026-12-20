@@ -82,20 +82,22 @@ const sourceLabels = {'App': 'التطبيق', 'Gps': 'GPS', 'Manual': 'يدوي
 String sourceLabel(Object? s) => sourceLabels[s] ?? '—';
 
 String two(int v) => v.toString().padLeft(2, '0');
-/// Local time of day (with the date when it is not today), left-to-right inside Arabic text.
+/// Local time of day, with the date when it is not today («21/12 الساعة 04:32»: the Arabic word keeps the two numbers in reading order).
 String clock(DateTime? t, {DateTime? now}) {
   if (t == null) return '—';
   final l = t.toLocal(), n = (now ?? DateTime.now()).toLocal();
   final hm = '${two(l.hour)}:${two(l.minute)}';
-  return '\u2066${l.year == n.year && l.month == n.month && l.day == n.day ? hm : '${two(l.day)}/${two(l.month)} $hm'}\u2069';
+  return l.year == n.year && l.month == n.month && l.day == n.day ? hm : '${two(l.day)}/${two(l.month)} الساعة $hm';
 }
 
 DateTime? parseTime(Object? s) => s is String ? DateTime.tryParse(s) : null;
 
+/// «3 ساعات و5 دقائق», «1 ساعة و35 دقيقة» (plural for 3–10, as written with digits).
 String minutesText(int m) {
-  if (m < 60) return '$m دقيقة';
+  String unit(int n, String one, String few) => '$n ${n >= 3 && n <= 10 ? few : one}';
+  if (m < 60) return unit(m, 'دقيقة', 'دقائق');
   final h = m ~/ 60, r = m % 60;
-  return r == 0 ? '$h ساعة' : '$h ساعة و$r دقيقة';
+  return r == 0 ? unit(h, 'ساعة', 'ساعات') : '${unit(h, 'ساعة', 'ساعات')} و${unit(r, 'دقيقة', 'دقائق')}';
 }
 
 /// «FUELUP:EQ:GEN-01» (the label printed from «سجل المعدات») or a typed code / name → what the server matches against the register.
