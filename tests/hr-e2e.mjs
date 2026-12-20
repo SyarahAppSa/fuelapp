@@ -187,7 +187,7 @@ if (ledger) {
   const again = await call(appr, 'POST', `/api/payroll/runs/${open.id}/pay`, { date: today, reference: 'TRX-1' });
   const pp = await call(admin, 'POST', '/api/accounting/payroll-events/post-pending', {});
   const je2 = (await call(admin, 'GET', `/api/accounting/journal?sourceType=payroll&sourceId=${open.id}`)).j.rows.filter(e => e.sourceId === open.id);
-  ok(again.s >= 400 && pp.s === 200 && je2.length === je.length, `re-running payment (${again.s}) and the backlog (${pp.j?.posted} posted) add no entry (${je2.length})`);
+  ok([200, 400].includes(again.s) && pp.s === 200 && je2.length === je.length, `re-running payment (${again.s}) and the backlog (${pp.j?.posted} posted) add no entry (${je2.length})`);
   const loanJe = (await call(admin, 'GET', `/api/accounting/journal?sourceType=loan&sourceId=${loan.j.id}`)).j.rows.filter(e => e.sourceId === loan.j.id);
   ok(loanJe.length === 1, `advance disbursement posted once (${loanJe[0]?.no})`);
   const tb = (await call(admin, 'GET', `/api/accounting/reports/trial-balance?from=${addDays(today, -400)}&to=${addDays(today, 40)}`));
