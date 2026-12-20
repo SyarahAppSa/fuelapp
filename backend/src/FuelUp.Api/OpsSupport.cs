@@ -159,6 +159,8 @@ public class InvoiceService(FuelUpDb db, AuditWriter audit, PostingEngine? posti
             + (inv.PaymentDays == 0 ? " (عند الإصدار)" : $" ({inv.PaymentDays} يومًا)"));
         if (inv.OrderId is { } oid) audit.Write(a, "order", oid, "إصدار الفاتورة", inv.No);
         if (inv.CertificateId is { } cid) audit.Write(a, "certificate", cid, "إصدار فاتورة المستخلص", $"{inv.No} · {inv.Total.ToString("#,0.00", CultureInfo.InvariantCulture)} {inv.Currency}");
+        // «حد الائتمان»: a blocking limit refuses the issue; a warning limit is recorded in the audit
+        if (await CreditCheck.GuardAsync(db, inv.CustomerId, inv.Total, inv.CustomerName, ct) is { } warn) audit.Write(a, "invoice", inv.Id, "تنبيه حد الائتمان", warn);
         // «المحاسبة»: the issue posts its entry (AR / revenue / VAT) in the same transaction, and queues it for e-invoicing
         if (posting != null && await posting.OnInvoiceIssuedAsync(a, inv, ct) is { } entry)
         {

@@ -108,6 +108,29 @@ namespace FuelUp.Infrastructure.Migrations
                 });
 
             migrationBuilder.CreateTable(
+                name: "bank_facilities",
+                columns: table => new
+                {
+                    id = table.Column<Guid>(type: "uuid", nullable: false),
+                    name = table.Column<string>(type: "text", nullable: false),
+                    kind = table.Column<string>(type: "text", nullable: false),
+                    bank_name = table.Column<string>(type: "text", nullable: true),
+                    account_id = table.Column<Guid>(type: "uuid", nullable: true),
+                    limit = table.Column<decimal>(type: "numeric(14,2)", nullable: false),
+                    rate = table.Column<decimal>(type: "numeric(6,4)", nullable: true),
+                    start = table.Column<DateOnly>(type: "date", nullable: true),
+                    expiry = table.Column<DateOnly>(type: "date", nullable: true),
+                    manual_used = table.Column<decimal>(type: "numeric(14,2)", nullable: true),
+                    notes = table.Column<string>(type: "text", nullable: true),
+                    is_active = table.Column<bool>(type: "boolean", nullable: false),
+                    company_id = table.Column<Guid>(type: "uuid", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("pk_bank_facilities", x => x.id);
+                });
+
+            migrationBuilder.CreateTable(
                 name: "bank_matches",
                 columns: table => new
                 {
@@ -144,6 +167,85 @@ namespace FuelUp.Infrastructure.Migrations
                 });
 
             migrationBuilder.CreateTable(
+                name: "budgets",
+                columns: table => new
+                {
+                    id = table.Column<Guid>(type: "uuid", nullable: false),
+                    name = table.Column<string>(type: "text", nullable: false),
+                    year_id = table.Column<Guid>(type: "uuid", nullable: false),
+                    alert_pct = table.Column<decimal>(type: "numeric(6,4)", nullable: false),
+                    notes = table.Column<string>(type: "text", nullable: true),
+                    created_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
+                    created_by = table.Column<Guid>(type: "uuid", nullable: false),
+                    company_id = table.Column<Guid>(type: "uuid", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("pk_budgets", x => x.id);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "cash_custodies",
+                columns: table => new
+                {
+                    id = table.Column<Guid>(type: "uuid", nullable: false),
+                    no = table.Column<string>(type: "text", nullable: false),
+                    holder_kind = table.Column<string>(type: "text", nullable: false),
+                    holder_id = table.Column<Guid>(type: "uuid", nullable: true),
+                    holder_name = table.Column<string>(type: "text", nullable: false),
+                    bank_account_id = table.Column<Guid>(type: "uuid", nullable: false),
+                    amount = table.Column<decimal>(type: "numeric(14,2)", nullable: false),
+                    date = table.Column<DateOnly>(type: "date", nullable: false),
+                    purpose = table.Column<string>(type: "text", nullable: false),
+                    contract_id = table.Column<Guid>(type: "uuid", nullable: true),
+                    status = table.Column<string>(type: "text", nullable: false),
+                    voucher_id = table.Column<Guid>(type: "uuid", nullable: true),
+                    settled = table.Column<decimal>(type: "numeric(14,2)", nullable: false),
+                    returned = table.Column<decimal>(type: "numeric(14,2)", nullable: false),
+                    client_id = table.Column<Guid>(type: "uuid", nullable: true),
+                    created_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
+                    created_by = table.Column<Guid>(type: "uuid", nullable: false),
+                    company_id = table.Column<Guid>(type: "uuid", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("pk_cash_custodies", x => x.id);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "cheques",
+                columns: table => new
+                {
+                    id = table.Column<Guid>(type: "uuid", nullable: false),
+                    no = table.Column<string>(type: "text", nullable: false),
+                    direction = table.Column<string>(type: "text", nullable: false),
+                    status = table.Column<string>(type: "text", nullable: false),
+                    cheque_no = table.Column<string>(type: "text", nullable: false),
+                    bank_name = table.Column<string>(type: "text", nullable: true),
+                    party_kind = table.Column<string>(type: "text", nullable: false),
+                    party_id = table.Column<Guid>(type: "uuid", nullable: true),
+                    party_name = table.Column<string>(type: "text", nullable: false),
+                    amount = table.Column<decimal>(type: "numeric(14,2)", nullable: false),
+                    issue_date = table.Column<DateOnly>(type: "date", nullable: false),
+                    due_date = table.Column<DateOnly>(type: "date", nullable: false),
+                    bank_account_id = table.Column<Guid>(type: "uuid", nullable: true),
+                    memo = table.Column<string>(type: "text", nullable: true),
+                    bounce_reason = table.Column<string>(type: "text", nullable: true),
+                    client_id = table.Column<Guid>(type: "uuid", nullable: true),
+                    created_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
+                    created_by = table.Column<Guid>(type: "uuid", nullable: false),
+                    changed_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
+                    changed_by = table.Column<Guid>(type: "uuid", nullable: true),
+                    voucher_id = table.Column<Guid>(type: "uuid", nullable: true),
+                    settle_voucher_id = table.Column<Guid>(type: "uuid", nullable: true),
+                    company_id = table.Column<Guid>(type: "uuid", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("pk_cheques", x => x.id);
+                });
+
+            migrationBuilder.CreateTable(
                 name: "contract_finance",
                 columns: table => new
                 {
@@ -157,6 +259,65 @@ namespace FuelUp.Infrastructure.Migrations
                 constraints: table =>
                 {
                     table.PrimaryKey("pk_contract_finance", x => x.id);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "currency_rates",
+                columns: table => new
+                {
+                    id = table.Column<Guid>(type: "uuid", nullable: false),
+                    code = table.Column<string>(type: "text", nullable: false),
+                    name = table.Column<string>(type: "text", nullable: false),
+                    rate = table.Column<decimal>(type: "numeric(18,6)", nullable: false),
+                    from = table.Column<DateOnly>(type: "date", nullable: false),
+                    company_id = table.Column<Guid>(type: "uuid", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("pk_currency_rates", x => x.id);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "custody_settlements",
+                columns: table => new
+                {
+                    id = table.Column<Guid>(type: "uuid", nullable: false),
+                    custody_id = table.Column<Guid>(type: "uuid", nullable: false),
+                    no = table.Column<string>(type: "text", nullable: false),
+                    date = table.Column<DateOnly>(type: "date", nullable: false),
+                    lines = table.Column<string>(type: "jsonb", nullable: false),
+                    returned = table.Column<decimal>(type: "numeric(14,2)", nullable: false),
+                    return_bank_account_id = table.Column<Guid>(type: "uuid", nullable: true),
+                    total = table.Column<decimal>(type: "numeric(14,2)", nullable: false),
+                    status = table.Column<string>(type: "text", nullable: false),
+                    created_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
+                    created_by = table.Column<Guid>(type: "uuid", nullable: false),
+                    approved_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
+                    approved_by = table.Column<Guid>(type: "uuid", nullable: true),
+                    company_id = table.Column<Guid>(type: "uuid", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("pk_custody_settlements", x => x.id);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "customer_credit",
+                columns: table => new
+                {
+                    id = table.Column<Guid>(type: "uuid", nullable: false),
+                    customer_id = table.Column<Guid>(type: "uuid", nullable: false),
+                    credit_limit = table.Column<decimal>(type: "numeric(14,2)", nullable: true),
+                    block = table.Column<bool>(type: "boolean", nullable: false),
+                    category = table.Column<string>(type: "text", nullable: true),
+                    region = table.Column<string>(type: "text", nullable: true),
+                    payment_days = table.Column<int>(type: "integer", nullable: true),
+                    note = table.Column<string>(type: "text", nullable: true),
+                    company_id = table.Column<Guid>(type: "uuid", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("pk_customer_credit", x => x.id);
                 });
 
             migrationBuilder.CreateTable(
@@ -183,6 +344,8 @@ namespace FuelUp.Infrastructure.Migrations
                     created_by = table.Column<Guid>(type: "uuid", nullable: false),
                     issued_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
                     issued_by = table.Column<Guid>(type: "uuid", nullable: true),
+                    is_return = table.Column<bool>(type: "boolean", nullable: false),
+                    return_qty = table.Column<decimal>(type: "numeric(14,2)", nullable: true),
                     company_id = table.Column<Guid>(type: "uuid", nullable: false)
                 },
                 constraints: table =>
@@ -444,6 +607,29 @@ namespace FuelUp.Infrastructure.Migrations
                 });
 
             migrationBuilder.CreateTable(
+                name: "budget_lines",
+                columns: table => new
+                {
+                    id = table.Column<Guid>(type: "uuid", nullable: false),
+                    budget_id = table.Column<Guid>(type: "uuid", nullable: false),
+                    account_id = table.Column<Guid>(type: "uuid", nullable: false),
+                    contract_id = table.Column<Guid>(type: "uuid", nullable: true),
+                    vehicle_id = table.Column<Guid>(type: "uuid", nullable: true),
+                    months = table.Column<string>(type: "jsonb", nullable: false),
+                    company_id = table.Column<Guid>(type: "uuid", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("pk_budget_lines", x => x.id);
+                    table.ForeignKey(
+                        name: "fk_budget_lines_budgets_budget_id",
+                        column: x => x.budget_id,
+                        principalTable: "budgets",
+                        principalColumn: "id",
+                        onDelete: ReferentialAction.Cascade);
+                });
+
+            migrationBuilder.CreateTable(
                 name: "journal_lines",
                 columns: table => new
                 {
@@ -466,6 +652,8 @@ namespace FuelUp.Infrastructure.Migrations
                     doc_id = table.Column<Guid>(type: "uuid", nullable: true),
                     doc_no = table.Column<string>(type: "text", nullable: true),
                     tax_code = table.Column<string>(type: "text", nullable: true),
+                    currency = table.Column<string>(type: "text", nullable: true),
+                    fc_amount = table.Column<decimal>(type: "numeric(14,2)", nullable: true),
                     company_id = table.Column<Guid>(type: "uuid", nullable: false)
                 },
                 constraints: table =>
@@ -576,9 +764,69 @@ namespace FuelUp.Infrastructure.Migrations
                 unique: true);
 
             migrationBuilder.CreateIndex(
+                name: "ix_budget_lines_budget_id_account_id_contract_id_vehicle_id",
+                table: "budget_lines",
+                columns: new[] { "budget_id", "account_id", "contract_id", "vehicle_id" },
+                unique: true);
+
+            migrationBuilder.CreateIndex(
+                name: "ix_cash_custodies_company_id_no",
+                table: "cash_custodies",
+                columns: new[] { "company_id", "no" },
+                unique: true);
+
+            migrationBuilder.CreateIndex(
+                name: "ux_cash_custodies_client",
+                table: "cash_custodies",
+                columns: new[] { "company_id", "client_id" },
+                unique: true,
+                filter: "client_id IS NOT NULL");
+
+            migrationBuilder.CreateIndex(
+                name: "ix_cheques_company_id_no",
+                table: "cheques",
+                columns: new[] { "company_id", "no" },
+                unique: true);
+
+            migrationBuilder.CreateIndex(
+                name: "ix_cheques_direction_status_due_date",
+                table: "cheques",
+                columns: new[] { "direction", "status", "due_date" });
+
+            migrationBuilder.CreateIndex(
+                name: "ux_cheques_client",
+                table: "cheques",
+                columns: new[] { "company_id", "client_id" },
+                unique: true,
+                filter: "client_id IS NOT NULL");
+
+            migrationBuilder.CreateIndex(
                 name: "ix_contract_finance_contract_id",
                 table: "contract_finance",
                 column: "contract_id",
+                unique: true);
+
+            migrationBuilder.CreateIndex(
+                name: "ix_currency_rates_company_id_code_from",
+                table: "currency_rates",
+                columns: new[] { "company_id", "code", "from" },
+                unique: true);
+
+            migrationBuilder.CreateIndex(
+                name: "ix_custody_settlements_company_id_no",
+                table: "custody_settlements",
+                columns: new[] { "company_id", "no" },
+                unique: true);
+
+            migrationBuilder.CreateIndex(
+                name: "ix_custody_settlements_custody_id",
+                table: "custody_settlements",
+                column: "custody_id");
+
+            migrationBuilder.CreateIndex(
+                name: "ix_customer_credit_customer_id",
+                table: "customer_credit",
+                column: "customer_id",
                 unique: true);
 
             migrationBuilder.CreateIndex(
@@ -762,13 +1010,34 @@ namespace FuelUp.Infrastructure.Migrations
                 name: "bank_accounts");
 
             migrationBuilder.DropTable(
+                name: "bank_facilities");
+
+            migrationBuilder.DropTable(
                 name: "bank_matches");
 
             migrationBuilder.DropTable(
                 name: "bank_statement_lines");
 
             migrationBuilder.DropTable(
+                name: "budget_lines");
+
+            migrationBuilder.DropTable(
+                name: "cash_custodies");
+
+            migrationBuilder.DropTable(
+                name: "cheques");
+
+            migrationBuilder.DropTable(
                 name: "contract_finance");
+
+            migrationBuilder.DropTable(
+                name: "currency_rates");
+
+            migrationBuilder.DropTable(
+                name: "custody_settlements");
+
+            migrationBuilder.DropTable(
+                name: "customer_credit");
 
             migrationBuilder.DropTable(
                 name: "customer_notes");
@@ -799,6 +1068,9 @@ namespace FuelUp.Infrastructure.Migrations
 
             migrationBuilder.DropTable(
                 name: "bank_statements");
+
+            migrationBuilder.DropTable(
+                name: "budgets");
 
             migrationBuilder.DropTable(
                 name: "journal_entries");

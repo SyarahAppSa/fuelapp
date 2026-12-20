@@ -114,6 +114,14 @@ public class FuelUpDb(DbContextOptions<FuelUpDb> options, TenantContext? tenant 
     public DbSet<ContractFinance> ContractFinance => Set<ContractFinance>();
     public DbSet<FixedAsset> FixedAssets => Set<FixedAsset>();
     public DbSet<AssetEvent> AssetEvents => Set<AssetEvent>();
+    public DbSet<CustomerCredit> CustomerCredits => Set<CustomerCredit>();
+    public DbSet<Cheque> Cheques => Set<Cheque>();
+    public DbSet<BankFacility> BankFacilities => Set<BankFacility>();
+    public DbSet<CashCustody> CashCustodies => Set<CashCustody>();
+    public DbSet<CustodySettlement> CustodySettlements => Set<CustodySettlement>();
+    public DbSet<Budget> Budgets => Set<Budget>();
+    public DbSet<BudgetLine> BudgetLines => Set<BudgetLine>();
+    public DbSet<CurrencyRate> CurrencyRates => Set<CurrencyRate>();
 
     public bool IsPostgres => Database.ProviderName == "Npgsql.EntityFrameworkCore.PostgreSQL";
 
@@ -458,10 +466,30 @@ public class FuelUpDb(DbContextOptions<FuelUpDb> options, TenantContext? tenant 
         b.Entity<ContractFinance>(e => { e.ToTable("contract_finance"); e.HasIndex(x => x.ContractId).IsUnique(); });
         b.Entity<FixedAsset>(e => { e.ToTable("fixed_assets"); e.HasIndex(x => new { x.CompanyId, x.Code }).IsUnique(); e.Property(x => x.Category).HasConversion<string>(); e.Property(x => x.Status).HasConversion<string>(); });
         b.Entity<AssetEvent>(e => { e.ToTable("asset_events"); e.HasIndex(x => new { x.AssetId, x.Date }); });
+        b.Entity<CustomerCredit>(e => { e.ToTable("customer_credit"); e.HasIndex(x => x.CustomerId).IsUnique(); });
+        b.Entity<Cheque>(e =>
+        {
+            e.ToTable("cheques"); e.HasIndex(x => new { x.CompanyId, x.No }).IsUnique(); e.HasIndex(x => new { x.Direction, x.Status, x.DueDate });
+            e.HasIndex(x => new { x.CompanyId, x.ClientId }).IsUnique().HasFilter("client_id IS NOT NULL").HasDatabaseName("ux_cheques_client");
+            e.Property(x => x.Direction).HasConversion<string>(); e.Property(x => x.Status).HasConversion<string>(); e.Property(x => x.PartyKind).HasConversion<string>();
+        });
+        b.Entity<BankFacility>(e => e.ToTable("bank_facilities"));
+        b.Entity<CashCustody>(e =>
+        {
+            e.ToTable("cash_custodies"); e.HasIndex(x => new { x.CompanyId, x.No }).IsUnique(); e.Property(x => x.HolderKind).HasConversion<string>(); e.Property(x => x.Status).HasConversion<string>();
+            e.HasIndex(x => new { x.CompanyId, x.ClientId }).IsUnique().HasFilter("client_id IS NOT NULL").HasDatabaseName("ux_cash_custodies_client");
+        });
+        b.Entity<CustodySettlement>(e => { e.ToTable("custody_settlements"); e.HasIndex(x => new { x.CompanyId, x.No }).IsUnique(); e.HasIndex(x => x.CustodyId); Json(e.Property(x => x.Lines)); });
+        b.Entity<Budget>(e => { e.ToTable("budgets"); e.HasMany(x => x.Lines).WithOne().HasForeignKey(l => l.BudgetId); });
+        b.Entity<BudgetLine>(e => { e.ToTable("budget_lines"); e.HasIndex(x => new { x.BudgetId, x.AccountId, x.ContractId, x.VehicleId }).IsUnique(); Json(e.Property(x => x.Months)); });
+        b.Entity<CurrencyRate>(e => { e.ToTable("currency_rates"); e.HasIndex(x => new { x.CompanyId, x.Code, x.From }).IsUnique(); });
 
         foreach (var p in b.Model.GetEntityTypes().SelectMany(t => t.GetProperties()).Where(p => p.ClrType == typeof(decimal) || p.ClrType == typeof(decimal?)))
             p.SetColumnType("numeric(14,2)");
         b.Entity<JournalEntry>().Property(x => x.Rate).HasColumnType("numeric(18,6)");
+        b.Entity<CurrencyRate>().Property(x => x.Rate).HasColumnType("numeric(18,6)");
+        b.Entity<Budget>().Property(x => x.AlertPct).HasColumnType("numeric(6,4)");
+        b.Entity<BankFacility>().Property(x => x.Rate).HasColumnType("numeric(6,4)");
         b.Entity<TaxCode>().Property(x => x.Rate).HasColumnType("numeric(6,4)");
         b.Entity<CustomerNote>().Property(x => x.VatRate).HasColumnType("numeric(6,4)");
         b.Entity<ContractFinance>().Property(x => x.RetentionPct).HasColumnType("numeric(6,4)");

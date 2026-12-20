@@ -20,8 +20,12 @@ public record PeriodStatusInput(PeriodStatus Status, [StringLength(300)] string?
 public record YearInput(DateOnly Start);
 public record JLineInput(Guid AccountId, [Range(typeof(decimal), "0", "1000000000")] decimal Debit, [Range(typeof(decimal), "0", "1000000000")] decimal Credit, [StringLength(300)] string? Memo,
     Guid? CustomerId = null, Guid? CarrierId = null, Guid? DriverId = null, [StringLength(150)] string? PartyName = null, Guid? VehicleId = null, Guid? TripId = null, Guid? ContractId = null,
-    Guid? EquipmentId = null, [StringLength(10)] string? TaxCode = null);
-public record JournalInput(DateOnly Date, [Required, StringLength(500, MinimumLength = 3)] string Memo, [Required, MinLength(2), MaxLength(500)] List<JLineInput> Lines);
+    Guid? EquipmentId = null, [StringLength(10)] string? TaxCode = null, List<SplitInput>? Split = null);
+/// <summary>«توزيع السطر على مراكز التكلفة»: the line's amount split by percentage over projects / trucks (the percentages total 100).</summary>
+public record SplitInput(Guid? ContractId, Guid? VehicleId, [Range(typeof(decimal), "0.01", "100")] decimal Pct);
+/// <summary>A manual entry; with <see cref="Currency"/> other than SAR the line amounts are in that currency and converted at <see cref="Rate"/> (SAR per unit).</summary>
+public record JournalInput(DateOnly Date, [Required, StringLength(500, MinimumLength = 3)] string Memo, [Required, MinLength(2), MaxLength(500)] List<JLineInput> Lines,
+    [StringLength(3)] string? Currency = null, decimal? Rate = null);
 public record MoveInput([StringLength(500)] string? Note);
 public record ReverseInput(DateOnly? Date, [Required, StringLength(500, MinimumLength = 3)] string Reason);
 public record MappingInput([Required] Dictionary<string, Guid> Map);
@@ -414,21 +418,63 @@ public class JournalController(FuelUpDb db, ActorAccessor actor, AuditWriter aud
                 l.Id, l.LineNo, l.AccountId, code = accounts.GetValueOrDefault(l.AccountId)?.Code, account = accounts.GetValueOrDefault(l.AccountId)?.Name, l.Debit, l.Credit, l.Memo,
                 party = party(l.CustomerId, l.CarrierId, l.DriverId, l.PartyName), l.CustomerId, l.CarrierId, l.DriverId, l.PartyName,
                 l.TripId, tripNo = l.TripId is { } t ? trips.GetValueOrDefault(t) : null, l.VehicleId, plate = l.VehicleId is { } v ? plates.GetValueOrDefault(v) : null,
-                l.ContractId, project = l.ContractId is { } k ? contracts.GetValueOrDefault(k) : null, l.DocType, l.DocId, l.DocNo, docLink = Acct.Link(l.DocType, l.DocId, l.TripId), l.TaxCode,
+                l.ContractId, project = l.ContractId is { } k ? contracts.GetValueOrDefault(k) : null, l.DocType, l.DocId, l.DocNo, docLink = Acct.Link(l.DocType, l.DocId, l.TripId), l.TaxCode, l.Currency, l.FcAmount,
             }),
             audit = auditRows.Select(x => new { x.At, x.Action, x.Detail, by = x.UserId is { } u ? anames.GetValueOrDefault(u) : null }),
         });
     }
 
-    private static IEnumerable<LineInput> Lines(JournalInput i) => i.Lines.Select(l => new LineInput(l.AccountId, l.Debit, l.Credit, l.Memo, l.CustomerId, l.CarrierId, l.DriverId, l.PartyName, l.VehicleId,
-        l.TripId, l.ContractId, l.EquipmentId, TaxCode: string.IsNullOrWhiteSpace(l.TaxCode) ? null : l.TaxCode));
+    /// <summary>The entry's lines in SAR: foreign-currency amounts converted (the rounding rest on the largest line), split lines expanded.</summary>
+    private async Task<(List<LineInput> Lines, string Currency, decimal Rate)> LinesAsync(JournalInput i)
+    {
+        var cur = string.IsNullOrWhiteSpace(i.Currency) ? "SAR" : i.Currency.Trim().ToUpperInvariant();
+        decimal rate = 1;
+        if (cur != "SAR")
+        {
+            rate = i.Rate is > 0 ? i.Rate.Value : await db.CurrencyRates.Where(r => r.Code == cur && r.From <= i.Date).OrderByDescending(r => r.From).Select(r => (decimal?)r.Rate).FirstOrDefaultAsync()
+                ?? throw new DomainException($"لا سعر صرف للعملة {cur} في {i.Date:yyyy-MM-dd}: أدخل السعر أو أضفه في «العملات».");
+        }
+        var res = new List<LineInput>();
+        foreach (var l in i.Lines)
+        {
+            var dr = cur == "SAR" ? l.Debit : JournalRules.R(l.Debit * rate);
+            var cr = cur == "SAR" ? l.Credit : JournalRules.R(l.Credit * rate);
+            var baseLine = new LineInput(l.AccountId, dr, cr, l.Memo, l.CustomerId, l.CarrierId, l.DriverId, l.PartyName, l.VehicleId, l.TripId, l.ContractId, l.EquipmentId,
+                TaxCode: string.IsNullOrWhiteSpace(l.TaxCode) ? null : l.TaxCode, Currency: cur == "SAR" ? null : cur, FcAmount: cur == "SAR" ? null : l.Debit - l.Credit);
+            if (l.Split is not { Count: > 0 } split) { res.Add(baseLine); continue; }
+            if (split.Sum(x => x.Pct) != 100) throw new DomainException("نسب التوزيع على مراكز التكلفة مجموعها 100٪.");
+            if (split.Any(x => x.ContractId is null && x.VehicleId is null)) throw new DomainException("كل جزء من التوزيع على مشروع أو شاحنة.");
+            decimal doneD = 0, doneC = 0, doneF = 0;
+            for (var k = 0; k < split.Count; k++)
+            {
+                var last = k == split.Count - 1;
+                var pd = last ? dr - doneD : JournalRules.R(dr * split[k].Pct / 100); var pc = last ? cr - doneC : JournalRules.R(cr * split[k].Pct / 100);
+                var pf = baseLine.FcAmount is { } fc ? (last ? fc - doneF : JournalRules.R(fc * split[k].Pct / 100)) : (decimal?)null;
+                doneD += pd; doneC += pc; doneF += pf ?? 0;
+                res.Add(baseLine with { Debit = pd, Credit = pc, FcAmount = pf, ContractId = split[k].ContractId ?? l.ContractId, VehicleId = split[k].VehicleId ?? l.VehicleId,
+                    Memo = $"{l.Memo} ({split[k].Pct:0.##}٪)".Trim() });
+            }
+        }
+        if (cur != "SAR")
+        {
+            var diff = res.Sum(x => x.Debit) - res.Sum(x => x.Credit);
+            if (diff != 0 && Math.Abs(diff) <= 0.05m * res.Count)
+            {
+                var big = res.OrderByDescending(x => x.Debit + x.Credit).First(); var idx = res.IndexOf(big);
+                res[idx] = big.Debit > 0 ? big with { Debit = big.Debit - diff } : big with { Credit = big.Credit + diff };
+            }
+        }
+        return (res, cur, rate);
+    }
 
     /// <summary>A manual entry as a draft (Accounting: Edit). It is checked (balanced, postable accounts, parties) already as a draft.</summary>
     [HttpPost]
     public async Task<IActionResult> Add(JournalInput i)
     {
         var a = await actor.GetAsync(); a.Require(Section.Accounting, PermissionLevel.Edit);
-        var e = await Svc.NewAsync(a, i.Date, i.Memo, Lines(i), JournalKind.Manual);
+        var (lines, cur, rate) = await LinesAsync(i);
+        var e = await Svc.NewAsync(a, i.Date, i.Memo, lines, JournalKind.Manual);
+        (e.Currency, e.Rate) = (cur, rate);
         db.JournalEntries.Add(e);
         audit.Write(a, "journal", e.Id, "إنشاء قيد يدوي", $"{e.No} · {e.TotalDebit:#,0.00} · {e.Memo}");
         await db.SaveChangesAsync();
@@ -442,7 +488,9 @@ public class JournalController(FuelUpDb db, ActorAccessor actor, AuditWriter aud
         var a = await actor.GetAsync(); a.Require(Section.Accounting, PermissionLevel.Edit);
         var e = await db.JournalEntries.Include(x => x.Lines).FirstOrDefaultAsync(x => x.Id == id) ?? throw new NotFoundException("القيد");
         if (e.Status != JournalStatus.Draft || e.Kind != JournalKind.Manual) throw new DomainException("تُعدَّل مسودة القيد اليدوي فقط.");
-        var fresh = await Svc.NewAsync(a, i.Date, i.Memo, Lines(i), JournalKind.Manual);
+        var (lines, cur, rate) = await LinesAsync(i);
+        var fresh = await Svc.NewAsync(a, i.Date, i.Memo, lines, JournalKind.Manual);
+        (e.Currency, e.Rate) = (cur, rate);
         db.JournalLines.RemoveRange(e.Lines);
         await db.SaveChangesAsync();
         e.Lines.Clear();

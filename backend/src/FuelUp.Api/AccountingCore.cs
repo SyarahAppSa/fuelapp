@@ -21,6 +21,8 @@ public static class AcctDefaults
         new("1101", "الصندوق", AccountType.Asset, "11", Control: "bank"),
         new("1102", "البنك — الحساب الجاري", AccountType.Asset, "11", Control: "bank"),
         new("1103", "البنك — حساب التحصيل", AccountType.Asset, "11", Control: "bank"),
+        new("1104", "عهد نقدية", AccountType.Asset, "11", Control: "driver"),
+        new("1105", "شيكات تحت التحصيل (أوراق قبض)", AccountType.Asset, "11"),
         new("1110", "ذمم العملاء", AccountType.Asset, "11", Control: "ar"),
         new("1115", "إيرادات مستحقة غير مفوترة", AccountType.Asset, "11"),
         new("1120", "محتجزات ضمان لدى العملاء", AccountType.Asset, "11", Control: "ar"),
@@ -45,6 +47,9 @@ public static class AcctDefaults
         new("2160", "ضريبة القيمة المضافة — المخرجات", AccountType.Liability, "21", Control: "vat"),
         new("2165", "ضريبة القيمة المضافة — التسوية والسداد", AccountType.Liability, "21"),
         new("2170", "رواتب وأجور مستحقة", AccountType.Liability, "21"),
+        new("2180", "شيكات مؤجلة الدفع (أوراق دفع)", AccountType.Liability, "21"),
+        new("2185", "بطاقات ائتمان الشركة", AccountType.Liability, "21"),
+        new("2190", "تسهيلات بنكية قصيرة الأجل (سحب على المكشوف)", AccountType.Liability, "21"),
         new("22", "الخصوم غير المتداولة", AccountType.Liability, "2", false),
         new("2210", "قروض طويلة الأجل", AccountType.Liability, "22"),
         new("2220", "مخصص مكافأة نهاية الخدمة", AccountType.Liability, "22"),
@@ -64,6 +69,7 @@ public static class AcctDefaults
         new("49", "إيرادات أخرى", AccountType.Revenue, "4", false),
         new("4900", "إيرادات متنوعة", AccountType.Revenue, "49"),
         new("4910", "أرباح بيع الأصول", AccountType.Revenue, "49"),
+        new("4920", "أرباح فروق العملة", AccountType.Revenue, "49"),
         new("5", "تكاليف التشغيل", AccountType.Expense, null, false),
         new("5100", "تكلفة الناقلين", AccountType.Expense, "5"),
         new("5110", "ردود ومستحقات السائقين", AccountType.Expense, "5"),
@@ -79,6 +85,8 @@ public static class AcctDefaults
         new("6300", "مصروف الإهلاك", AccountType.Expense, "6"),
         new("6400", "الرسوم الحكومية", AccountType.Expense, "6"),
         new("6500", "مصاريف بنكية", AccountType.Expense, "6"),
+        new("6600", "خسائر فروق العملة", AccountType.Expense, "6"),
+        new("6700", "مصروفات عمومية مشتركة (قابلة للتوزيع)", AccountType.Expense, "6"),
         new("6900", "خسائر بيع الأصول ومصروفات أخرى", AccountType.Expense, "6"),
     ];
 
@@ -97,6 +105,8 @@ public static class AcctDefaults
         ("cost_fuel", "5120", "الديزل"), ("cost_toll", "5130", "رسوم الطريق"), ("cost_waiting", "5140", "الانتظار"), ("cost_maintenance", "5150", "الصيانة"),
         ("cost_fuel_supplied", "5160", "تكلفة الوقود المورّد"), ("cost_other", "5190", "تكاليف أخرى (فواتير الموردين المباشرة)"), ("depreciation_expense", "6300", "مصروف الإهلاك"),
         ("bank_fees", "6500", "المصاريف البنكية (فروقات المطابقة)"), ("loss_disposal", "6900", "خسائر بيع الأصول"), ("bank_default", "1102", "البنك الافتراضي للتحصيل والسداد القديم"),
+        ("cash_custody", "1104", "العهد النقدية"), ("cheques_receivable", "1105", "شيكات تحت التحصيل"), ("cheques_payable", "2180", "شيكات مؤجلة الدفع"),
+        ("fx_gain", "4920", "أرباح فروق العملة"), ("fx_loss", "6600", "خسائر فروق العملة"), ("overhead", "6700", "المصروفات المشتركة القابلة للتوزيع"),
     ];
 
     public static readonly (string Code, string Name, decimal Rate, TaxCategory Cat, string Dir)[] Taxes =
@@ -176,7 +186,8 @@ public class AcctBooks(FuelUpDb db)
 }
 
 public record LineInput(Guid AccountId, decimal Debit, decimal Credit, string? Memo = null, Guid? CustomerId = null, Guid? CarrierId = null, Guid? DriverId = null, string? PartyName = null,
-    Guid? VehicleId = null, Guid? TripId = null, Guid? ContractId = null, Guid? EquipmentId = null, string? DocType = null, Guid? DocId = null, string? DocNo = null, string? TaxCode = null);
+    Guid? VehicleId = null, Guid? TripId = null, Guid? ContractId = null, Guid? EquipmentId = null, string? DocType = null, Guid? DocId = null, string? DocNo = null, string? TaxCode = null,
+    string? Currency = null, decimal? FcAmount = null);
 
 /// <summary>«اليومية العامة»: building, checking, moving and posting entries. Every change is audited on the entry.</summary>
 public class JournalService(FuelUpDb db, AcctBooks books, AuditWriter audit)
@@ -185,7 +196,7 @@ public class JournalService(FuelUpDb db, AcctBooks books, AuditWriter audit)
     {
         LineNo = n, AccountId = l.AccountId, Debit = JournalRules.R(l.Debit), Credit = JournalRules.R(l.Credit), Memo = l.Memo?.Trim(), CustomerId = l.CustomerId, CarrierId = l.CarrierId,
         DriverId = l.DriverId, PartyName = string.IsNullOrWhiteSpace(l.PartyName) ? null : l.PartyName.Trim(), VehicleId = l.VehicleId, TripId = l.TripId, ContractId = l.ContractId,
-        EquipmentId = l.EquipmentId, DocType = l.DocType, DocId = l.DocId, DocNo = l.DocNo, TaxCode = l.TaxCode,
+        EquipmentId = l.EquipmentId, DocType = l.DocType, DocId = l.DocId, DocNo = l.DocNo, TaxCode = l.TaxCode, Currency = l.Currency, FcAmount = l.FcAmount,
     };
 
     /// <summary>Balanced, postable active accounts, a party on control-account lines.</summary>
@@ -288,7 +299,7 @@ public class JournalService(FuelUpDb db, AcctBooks books, AuditWriter audit)
     {
         var on = date ?? ContractsController.Today();
         var lines = e.Lines.OrderBy(l => l.LineNo).Select(l => new LineInput(l.AccountId, l.Credit, l.Debit, l.Memo, l.CustomerId, l.CarrierId, l.DriverId, l.PartyName, l.VehicleId, l.TripId,
-            l.ContractId, l.EquipmentId, l.DocType, l.DocId, l.DocNo, l.TaxCode));
+            l.ContractId, l.EquipmentId, l.DocType, l.DocId, l.DocNo, l.TaxCode, l.Currency, -l.FcAmount));
         var r = await NewAsync(a, on, $"عكس القيد {e.No}: {reason.Trim()}", lines, JournalKind.Reversal, ct);
         (r.ReversalOfId, r.SourceType, r.SourceId, r.SourceEvent, r.SourceNo) = (e.Id, e.SourceType, e.SourceId, e.SourceEvent is null ? null : "reverse:" + e.SourceEvent, e.SourceNo);
         if (r.SourceId is null) (r.SourceType, r.SourceId, r.SourceEvent, r.SourceNo) = ("journal", e.Id, "reverse", e.No);
@@ -759,6 +770,8 @@ public static class AcctSetup
         foreach (var t in AcctDefaults.Taxes) db.TaxCodes.Add(new TaxCode { Code = t.Code, Name = t.Name, Rate = t.Rate, Category = t.Cat, Direction = t.Dir, Box = VatRules.BoxOf(t.Cat, t.Dir == "Sales") });
         db.BankAccounts.Add(new BankAccount { Name = "الصندوق الرئيسي", Kind = "Cash", AccountId = byCode["1101"].Id });
         db.BankAccounts.Add(new BankAccount { Name = "البنك — الحساب الجاري", Kind = "Bank", BankName = "البنك", AccountId = byCode["1102"].Id, IsDefault = true });
+        db.BankAccounts.Add(new BankAccount { Name = "حافظة الشيكات الواردة", Kind = "Cheques", AccountId = byCode["1105"].Id });
+        db.BankAccounts.Add(new BankAccount { Name = "الشيكات الصادرة المؤجلة", Kind = "Cheques", AccountId = byCode["2180"].Id });
         var start = new DateOnly(postingFrom.Month >= yearStartMonth ? postingFrom.Year : postingFrom.Year - 1, yearStartMonth, 1);
         AcctBooks.CreateYear(db, start);
         var s = new AcctSettings { InitializedBy = a.UserId, PostingFrom = postingFrom };

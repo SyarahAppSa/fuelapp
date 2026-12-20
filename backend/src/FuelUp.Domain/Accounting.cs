@@ -27,6 +27,10 @@ public enum VatReturnStatus { Draft, Approved, Filed }
 public enum EInvoiceStatus { NotSubmitted, Pending, Cleared, Reported, Rejected, Failed }
 public enum AssetCategory { Truck, Tanker, Equipment, Meter, Other }
 public enum AssetStatus { Active, Disposed }
+public enum ChequeDirection { Received, Issued }
+/// <summary>Received: InHand → Deposited → Collected | Bounced. Issued: Issued → Cleared | Cancelled.</summary>
+public enum ChequeStatus { InHand, Deposited, Collected, Bounced, Issued, Cleared, Cancelled }
+public enum CustodyStatus { Open, Settled }
 
 /// <summary>Accounting switched on for a company (one row): created by «تهيئة المحاسبة», which seeds the chart, the year and the mappings.</summary>
 public class AcctSettings : Entity
@@ -144,6 +148,9 @@ public class JournalLine : Entity
     public Guid? DocId { get; set; }
     public string? DocNo { get; set; }
     public string? TaxCode { get; set; }
+    /// <summary>Foreign-currency line: its currency and signed amount in that currency (debit +, credit −); null for SAR.</summary>
+    public string? Currency { get; set; }
+    public decimal? FcAmount { get; set; }
 }
 
 /// <summary>«ربط الحسابات»: which account a posting rule uses (key → account), editable per company.</summary>
@@ -254,6 +261,9 @@ public class CustomerNote : Entity
     public Guid CreatedBy { get; set; }
     public DateTimeOffset? IssuedAt { get; set; }
     public Guid? IssuedBy { get; set; }
+    /// <summary>«مرتجع مبيعات»: a credit note for returned / not delivered quantity (full or partial), with the quantity.</summary>
+    public bool IsReturn { get; set; }
+    public decimal? ReturnQty { get; set; }
 }
 
 /// <summary>
@@ -399,6 +409,150 @@ public class AssetEvent : Entity
 }
 
 // ─────────────────────────── pure rules (unit-tested) ───────────────────────────
+
+/// <summary>«حد الائتمان والتصنيف»: the customer's credit limit (alert, or block new invoices above it), category and region.</summary>
+public class CustomerCredit : Entity
+{
+    public Guid CustomerId { get; set; }
+    public decimal? CreditLimit { get; set; }
+    /// <summary>True: issuing an invoice that takes the balance above the limit is refused; false: a warning only.</summary>
+    public bool Block { get; set; }
+    public string? Category { get; set; }
+    public string? Region { get; set; }
+    public int? PaymentDays { get; set; }
+    public string? Note { get; set; }
+}
+
+/// <summary>«الشيكات»: a cheque received from a customer (post-dated allowed: due date) or issued to a carrier / supplier.</summary>
+public class Cheque : Entity
+{
+    public string No { get; set; } = "";
+    public ChequeDirection Direction { get; set; }
+    public ChequeStatus Status { get; set; }
+    public string ChequeNo { get; set; } = "";
+    public string? BankName { get; set; }
+    public PartyKind PartyKind { get; set; }
+    public Guid? PartyId { get; set; }
+    public string PartyName { get; set; } = "";
+    public decimal Amount { get; set; }
+    public DateOnly IssueDate { get; set; }
+    public DateOnly DueDate { get; set; }
+    /// <summary>Received: the bank it is deposited to. Issued: the bank it is drawn on.</summary>
+    public Guid? BankAccountId { get; set; }
+    public string? Memo { get; set; }
+    public string? BounceReason { get; set; }
+    public Guid? ClientId { get; set; }
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+    public Guid CreatedBy { get; set; }
+    public DateTimeOffset? ChangedAt { get; set; }
+    public Guid? ChangedBy { get; set; }
+    /// <summary>The voucher that recorded it (receipt into «حافظة الشيكات» / payment from «شيكات مؤجلة الدفع»), with its allocations,
+    /// and the transfer voucher that collected / cleared it.</summary>
+    public Guid? VoucherId { get; set; }
+    public Guid? SettleVoucherId { get; set; }
+}
+
+/// <summary>«التسهيلات البنكية»: an overdraft, loan, letter of guarantee or credit line with its limit; the used amount is its GL account balance.</summary>
+public class BankFacility : Entity
+{
+    public string Name { get; set; } = "";
+    /// <summary>Overdraft | Loan | Guarantee | LetterOfCredit | CardLimit.</summary>
+    public string Kind { get; set; } = "Overdraft";
+    public string? BankName { get; set; }
+    public Guid? AccountId { get; set; }
+    public decimal Limit { get; set; }
+    public decimal? Rate { get; set; }
+    public DateOnly? Start { get; set; }
+    public DateOnly? Expiry { get; set; }
+    /// <summary>Guarantees / LCs not booked in the GL: the amount used, entered by hand.</summary>
+    public decimal? ManualUsed { get; set; }
+    public string? Notes { get; set; }
+    public bool IsActive { get; set; } = true;
+}
+
+/// <summary>«العهدة النقدية»: cash given to an engineer / supervisor / driver, settled later against expenses (with receipts) and returned cash.</summary>
+public class CashCustody : Entity
+{
+    public string No { get; set; } = "";
+    public PartyKind HolderKind { get; set; } = PartyKind.Other;
+    public Guid? HolderId { get; set; }
+    public string HolderName { get; set; } = "";
+    public Guid BankAccountId { get; set; }
+    public decimal Amount { get; set; }
+    public DateOnly Date { get; set; }
+    public string Purpose { get; set; } = "";
+    public Guid? ContractId { get; set; }
+    public CustodyStatus Status { get; set; } = CustodyStatus.Open;
+    public Guid? VoucherId { get; set; }
+    public decimal Settled { get; set; }
+    public decimal Returned { get; set; }
+    public Guid? ClientId { get; set; }
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+    public Guid CreatedBy { get; set; }
+}
+
+/// <summary>One settlement of a cash custody: expense lines (with tax and dimensions) and cash returned. Draft → approved (posted).</summary>
+public class CustodySettlement : Entity
+{
+    public Guid CustodyId { get; set; }
+    public string No { get; set; } = "";
+    public DateOnly Date { get; set; }
+    public List<CustodyExpense> Lines { get; set; } = new();
+    public decimal Returned { get; set; }
+    public Guid? ReturnBankAccountId { get; set; }
+    public decimal Total { get; set; }
+    /// <summary>Draft | Approved.</summary>
+    public string Status { get; set; } = "Draft";
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+    public Guid CreatedBy { get; set; }
+    public DateTimeOffset? ApprovedAt { get; set; }
+    public Guid? ApprovedBy { get; set; }
+}
+
+public class CustodyExpense
+{
+    public Guid AccountId { get; set; }
+    public string Description { get; set; } = "";
+    public decimal Amount { get; set; }
+    public decimal Vat { get; set; }
+    public string? ReceiptNo { get; set; }
+    public string? Vendor { get; set; }
+    public Guid? TripId { get; set; }
+    public Guid? VehicleId { get; set; }
+    public Guid? ContractId { get; set; }
+}
+
+/// <summary>«الموازنات التقديرية»: a budget of a fiscal year; its lines are per account and (optionally) project / truck, by month.</summary>
+public class Budget : Entity
+{
+    public string Name { get; set; } = "";
+    public Guid YearId { get; set; }
+    /// <summary>Alert when actual reaches this share of the budget (0.9 = 90 %).</summary>
+    public decimal AlertPct { get; set; } = 0.9m;
+    public string? Notes { get; set; }
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+    public Guid CreatedBy { get; set; }
+    public List<BudgetLine> Lines { get; set; } = new();
+}
+
+public class BudgetLine : Entity
+{
+    public Guid BudgetId { get; set; }
+    public Guid AccountId { get; set; }
+    public Guid? ContractId { get; set; }
+    public Guid? VehicleId { get; set; }
+    /// <summary>Twelve monthly amounts (period 1..12 of the fiscal year).</summary>
+    public decimal[] Months { get; set; } = new decimal[12];
+}
+
+/// <summary>«العملات وأسعار الصرف»: a currency with its rate to SAR from a date (SAR is the base and needs no row).</summary>
+public class CurrencyRate : Entity
+{
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+    public decimal Rate { get; set; }
+    public DateOnly From { get; set; }
+}
 
 public record JLine(Guid AccountId, decimal Debit, decimal Credit);
 
