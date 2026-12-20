@@ -186,6 +186,13 @@ ok(tr.s === 200 && (await call(hr, 'GET', `/api/hr/training?employeeId=${someone
 const evl = await call(hr, 'POST', '/api/hr/evaluations', { employeeId: someone.id, period: '2026', date: today, scores: [{ criterion: 'جودة العمل', score: 4 }, { criterion: 'السلامة', score: 5 }], comment: 'جيد' });
 ok(evl.s === 200 && evl.j.overall === 4.5 && evl.j.rating === 'ممتاز', 'evaluation recorded (4.5 ممتاز)');
 
+// ── company isolation ──
+const gulf = await token('gulf.admin');
+const gl = await call(gulf, 'GET', '/api/hr/employees');
+ok(gl.s === 200 && !(gl.j.rows ?? []).some(e => e.id === empId || e.id === someone.id), "another company's admin sees none of these employees");
+ok((await call(gulf, 'GET', `/api/hr/employees/${someone.id}`)).s === 404 && (await call(gulf, 'GET', `/api/payroll/runs/${open.id}`)).s === 404, "another company cannot open them or the payroll run by id (404)");
+ok((await call(gulf, 'POST', `/api/payroll/runs/${open.id}/reopen`, { reason: 'محاولة من شركة أخرى' })).s === 404, 'nor act on them');
+
 // ── module switch ──
 const off = await call(admin, 'PUT', '/api/settings/modules', { modules: { hr: false }, reason: 'اختبار' });
 const blocked = await call(hr, 'GET', '/api/hr/employees');

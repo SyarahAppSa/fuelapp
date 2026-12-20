@@ -270,6 +270,7 @@ public class HrController(FuelUpDb db, ActorAccessor actor, AuditWriter audit, H
     public async Task<IActionResult> FromDrivers(FromDriversInput i)
     {
         var a = await actor.GetAsync(); HrAccess.Edit(a);
+        if (i.HireDate is { } hd && (hd > HrService.Today().AddDays(60) || hd.Year < 1970)) throw new DomainException("تاريخ المباشرة غير منطقي.");
         var linked = await db.HrEmployees.Where(e => e.DriverId != null).Select(e => e.DriverId!.Value).ToListAsync();
         var drivers = await db.Drivers.Where(d => d.CarrierId == null && !linked.Contains(d.Id)).OrderBy(d => d.Name).ToListAsync();
         var users = await db.Users.Where(u => u.DriverId != null && u.IsActive).ToListAsync();

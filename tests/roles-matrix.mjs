@@ -164,6 +164,63 @@ const okBody = {
   attendanceFix: { checkInAt: new Date(Date.now() - 9 * 3600e3).toISOString(), checkOutAt: new Date(Date.now() - 8 * 3600e3).toISOString(), reason: 'اختبار مصفوفة الصلاحيات' },
 };
 
+// HR & payroll rows: HrAccess (Hr/HrSupport.cs). Writes use an unknown id or a body refused after the permission check, so nothing changes.
+function hrRows() {
+  const hv = (p) => V(p, 'Hr'), he = (p) => E(p, 'Hr'), pv = (p) => V(p, 'Payroll'), pe = (p) => E(p, 'Payroll');
+  const rv = (p) => pv(p) && V(p, 'PayrollApprove'), ap = (p) => pv(p) && E(p, 'PayrollApprove'), pay = (p) => pv(p) && E(p, 'PayrollPay');
+  const emp = { name: 'مسبار المصفوفة', isSaudi: true, hireDate: today, contractType: 'Indefinite', departmentId: X };
+  const sal = { effectiveFrom: today, basic: 1, housing: 0, transport: 0 };
+  const adj = { employeeId: X, year: 2026, month: 1, kind: 'bonus', amount: 1, reason: 'مسبار المصفوفة' };
+  const loan = { employeeId: X, kind: 'advance', amount: 1, instalments: 1, startYear: 2099, startMonth: 1, reason: 'مسبار المصفوفة' };
+  const eos = { employeeId: X, reason: 'resignation', lastDay: today, otherAdditions: 0, otherDeductions: 0 };
+  const range = { from: today, to: day(-5) };   // reversed: refused after the permission check
+  return [
+    ['view', 'GET', '/api/hr/meta', hv], ['view', 'GET', '/api/hr/employees', hv],
+    ['view', 'GET', `/api/hr/employees/${X}`, hv],
+    ['edit', 'POST', '/api/hr/employees', he, emp, 'unknown department → nothing created'], ['edit', 'PUT', `/api/hr/employees/${X}`, he, emp],
+    ['edit', 'POST', '/api/hr/employees/from-drivers', he, { hireDate: '2100-01-01' }, 'hire date refused → nothing created'],
+    ['view', 'GET', `/api/hr/employees/${X}/salary`, pv], ['edit', 'POST', `/api/hr/employees/${X}/salary`, pe, sal],
+    ['view', 'GET', '/api/hr/departments', hv],
+    ['edit', 'POST', '/api/hr/departments', he, { name: 'مسبار', parentId: X }, 'unknown parent → nothing created'], ['edit', 'PUT', `/api/hr/departments/${X}`, he, { name: 'مسبار' }],
+    ['edit', 'POST', '/api/hr/positions', he, { title: 'مسبار', departmentId: X }, 'unknown department → nothing created'], ['edit', 'PUT', `/api/hr/positions/${X}`, he, { title: 'مسبار' }],
+    ['view', 'GET', '/api/hr/documents', hv], ['edit', 'POST', '/api/hr/documents', he, { employeeId: X, kind: 'other' }], ['edit', 'PUT', `/api/hr/documents/${X}`, he, { employeeId: X, kind: 'other' }],
+    ['edit', 'POST', `/api/hr/documents/${X}/files`, he, 'HR-FILE'], ['view', 'GET', `/api/hr/documents/${X}/files/${X}`, hv],
+    ['edit', 'POST', '/api/hr/alerts/run', (p, m) => m.role === 'Admin', {}, 'administrators only'],
+    ['view', 'GET', '/api/hr/leaves/types', hv], ['edit', 'PUT', `/api/hr/leaves/types/${X}`, he, { name: 'مسبار', paid: true, isActive: true }],
+    ['view', 'GET', '/api/hr/leaves', hv], ['edit', 'POST', '/api/hr/leaves', he, { employeeId: X, typeId: X, from: today, to: today }],
+    ['edit', 'POST', `/api/hr/leaves/${X}/approve`, any, {}, 'HR or the direct manager decides: unknown request → 404 for everyone'],
+    ['edit', 'POST', `/api/hr/leaves/${X}/reject`, any, {}, 'HR or the direct manager decides: unknown request → 404 for everyone'],
+    ['edit', 'POST', `/api/hr/leaves/${X}/cancel`, he, { note: 'مسبار' }, 'HR only (the employee cancels from «خدماتي»)'],
+    ['view', 'GET', '/api/hr/leaves/balances', hv], ['view', 'GET', '/api/hr/leaves/calendar', hv],
+    ['edit', 'POST', '/api/hr/leaves/import-driver-leaves', he, {}, 'only fleet leaves of drivers with an HR file (none in the sample)'],
+    ['edit', 'POST', '/api/hr/leaves/adjustments', he, { employeeId: X, typeCode: 'annual', days: 1, reason: 'مسبار المصفوفة' }],
+    ['self', 'GET', '/api/hr/self', any], ['edit', 'POST', '/api/hr/self/leaves', any, { typeId: X, from: today, to: today }, 'own leave: unlinked account or unknown type → refused by a rule'],
+    ['self', 'POST', `/api/hr/self/leaves/${X}/cancel`, any, {}], ['self', 'GET', `/api/hr/self/payslips/${X}/pdf`, any],
+    ['view', 'GET', '/api/hr/shifts', hv], ['edit', 'POST', '/api/hr/shifts', he, { name: 'مسبار', start: '17:00', end: '08:00', breakMinutes: 0, graceMinutes: 0, workDays: [0] }, 'end before start → refused'],
+    ['edit', 'PUT', `/api/hr/shifts/${X}`, he, { name: 'مسبار', start: '08:00', end: '17:00', breakMinutes: 0, graceMinutes: 0, workDays: [0] }],
+    ['view', 'GET', '/api/hr/attendance', hv], ['edit', 'POST', '/api/hr/attendance', he, { employeeId: X, day: today, in: '08:00' }],
+    ['edit', 'PUT', `/api/hr/attendance/${X}/overtime`, he, { approved: true }], ['edit', 'POST', '/api/hr/attendance/import', he, { csv: 'رقم,تاريخ' }, 'header only → nothing imported'],
+    ['edit', 'POST', '/api/hr/attendance/sync', he, range], ['edit', 'POST', '/api/hr/attendance/mark-absences', he, range],
+    ['view', 'GET', '/api/hr/eos', pv], ['view', 'GET', `/api/hr/eos/preview?employeeId=${X}&reason=resignation&lastDay=${today}`, pv],
+    ['edit', 'POST', '/api/hr/eos', pe, eos], ['view', 'GET', `/api/hr/eos/${X}`, pv], ['edit', 'POST', `/api/hr/eos/${X}/approve`, ap, {}],
+    ['edit', 'POST', `/api/hr/eos/${X}/pay`, pay, { date: today }], ['view', 'GET', `/api/hr/eos/${X}/pdf`, pv],
+    ['view', 'GET', `/api/hr/employees/${X}/letters/experience`, hv], ['view', 'GET', `/api/hr/employees/${X}/letters/salary`, (p) => hv(p) && pv(p)],
+    ['view', 'GET', '/api/hr/training', hv], ['edit', 'POST', '/api/hr/training', he, { employeeId: X, title: 'مسبار', from: today }], ['edit', 'PUT', `/api/hr/training/${X}`, he, { employeeId: X, title: 'مسبار', from: today }],
+    ['view', 'GET', '/api/hr/evaluations', hv], ['edit', 'POST', '/api/hr/evaluations', he, { employeeId: X, period: 'مسبار', date: today, scores: [{ criterion: 'مسبار', score: 3 }] }],
+    ['view', 'GET', '/api/payroll/settings', pv], ['edit', 'PUT', '/api/payroll/settings', ap, { gosiEmployeeSaudi: 5 }, 'invalid rate → refused, nothing saved'],
+    ['view', 'GET', '/api/payroll/runs', pv], ['edit', 'POST', '/api/payroll/runs', pe, { year: 2100, month: 1 }, 'a far future month → refused'],
+    ['view', 'GET', `/api/payroll/runs/${X}`, pv], ['edit', 'POST', `/api/payroll/runs/${X}/calculate`, pe, {}], ['edit', 'POST', `/api/payroll/runs/${X}/review`, rv, {}],
+    ['edit', 'POST', `/api/payroll/runs/${X}/approve`, ap, {}], ['edit', 'POST', `/api/payroll/runs/${X}/lock`, ap, {}], ['edit', 'POST', `/api/payroll/runs/${X}/pay`, pay, { date: today }],
+    ['edit', 'POST', `/api/payroll/runs/${X}/reopen`, ap, { reason: 'مسبار المصفوفة' }],
+    ['view', 'GET', `/api/payroll/runs/${X}/costs`, pv], ['view', 'GET', `/api/payroll/runs/${X}/bank-file`, pay], ['export', 'GET', `/api/payroll/runs/${X}/register`, (p) => pv(p) && E(p, 'Export')],
+    ['view', 'GET', `/api/payroll/runs/${X}/payslips/${X}/pdf`, pv],
+    ['view', 'GET', '/api/payroll/adjustments', pv], ['edit', 'POST', '/api/payroll/adjustments', pe, adj],
+    ['edit', 'POST', `/api/payroll/adjustments/${X}/approve`, ap, {}], ['edit', 'POST', `/api/payroll/adjustments/${X}/reject`, ap, { note: 'مسبار' }],
+    ['view', 'GET', '/api/payroll/loans', pv], ['view', 'GET', `/api/payroll/loans/${X}`, pv], ['edit', 'POST', '/api/payroll/loans', pe, loan],
+    ['edit', 'POST', `/api/payroll/loans/${X}/approve`, ap, {}], ['edit', 'POST', `/api/payroll/loans/${X}/reject`, ap, { note: 'مسبار' }],
+    ['view', 'GET', '/api/payroll/events', pv],
+  ];
+}
 // [kind, method, path, rule, body?, note?]  kind: view | edit | export | self (own account) | auth (sign-in, anonymous)
 // write probes use a random id (allowed → 404) or an object in a final state (allowed → 400), so the matrix changes nothing.
 const M = [
@@ -488,6 +545,8 @@ const M = [
   ...['disable', 'enable', 'revoke-sessions', 'reset-mfa'].map(x => ['edit', 'POST', `/api/users/${X}/${x}`, (p) => E(p, 'Users'), {}]),
   ['edit', 'POST', `/api/users/${X}/password`, (p) => E(p, 'Users'), { newPassword: 'short' }],
   ['edit', 'PUT', `/api/users/${X}/permissions`, (p) => E(p, 'Users'), { username: 'xxx', displayName: 'xx', role: 'Viewer' }],
+  // «الموارد البشرية والرواتب» (docs/HR.md): Hr View/Edit; salaries need Payroll; review / approve / pay are separate sections
+  ...hrRows(),
 ];
 // endpoints exercised elsewhere (sign-in, own account changes that would lock the test out, punches): listed so coverage is complete
 const ELSEWHERE = {
@@ -502,7 +561,7 @@ const ELSEWHERE = {
 const norm = (method, path) => `${method} ${path.split('?')[0].replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, '{id}')}`;
 const pattern = (e) => e.replace(/\{[a-zA-Z]+\}/g, '{id}');
 const covered = new Set([...M.map(([, m, p]) => norm(m, p)), ...Object.keys(ELSEWHERE)]);
-const keyMap = { '/api/custody/reports/custody': '/api/custody/reports/{id}', '/api/custody/reports/issues': '/api/custody/reports/{id}', '/api/custody/reports/costs': '/api/custody/reports/{id}', '/api/fill-reports/{id}/stages/pre-fill': '/api/fill-reports/{id}/stages/{id}', '/api/contracts/{id}/versions/1/files': '/api/contracts/{id}/versions/{no:int}/files', '/api/trips/{id}/stops/1/equipment': '/api/trips/{id}/stops/{id}/equipment' };
+const keyMap = { '/api/hr/employees/{id}/letters/experience': '/api/hr/employees/{id}/letters/{id}', '/api/hr/employees/{id}/letters/salary': '/api/hr/employees/{id}/letters/{id}', '/api/custody/reports/custody': '/api/custody/reports/{id}', '/api/custody/reports/issues': '/api/custody/reports/{id}', '/api/custody/reports/costs': '/api/custody/reports/{id}', '/api/fill-reports/{id}/stages/pre-fill': '/api/fill-reports/{id}/stages/{id}', '/api/contracts/{id}/versions/1/files': '/api/contracts/{id}/versions/{no:int}/files', '/api/trips/{id}/stops/1/equipment': '/api/trips/{id}/stops/{id}/equipment' };
 for (const k of [...covered]) { const [m, p] = k.split(' '); if (keyMap[p]) covered.add(`${m} ${keyMap[p]}`); }
 const missing = codeEndpoints.map(pattern).filter(e => !covered.has(e));
 ok(codeEndpoints.length >= 160 && missing.length === 0, `all ${codeEndpoints.length} endpoints of the controllers are in the matrix` + (missing.length ? ` — missing: ${missing.join(', ')}` : ''));
@@ -518,6 +577,10 @@ async function send1(t, method, path, body) {
     return { s: (await fetch(B + path, { method, headers: { authorization: 'Bearer ' + t }, body: f })).status };
   }
   if (body === 'IMPORT-XLSX') return { s: (await uploadXlsx(t, path, xlsxRows([]))).s };
+  if (body === 'HR-FILE') {
+    const f = new FormData(); f.append('file', new Blob([Buffer.from('%PDF-1.4\n%%EOF\n')], { type: 'application/pdf' }), 'hr.pdf');
+    return { s: (await fetch(B + path, { method, headers: { authorization: 'Bearer ' + t }, body: f })).status };
+  }
   if (body === 'CO-FILE') {
     const f = new FormData(); f.append('file', new Blob([Buffer.from('%PDF-1.4\n%%EOF\n')], { type: 'application/pdf' }), 'approval.pdf'); f.append('kind', 'approval');
     return { s: (await fetch(B + path, { method, headers: { authorization: 'Bearer ' + t }, body: f })).status };

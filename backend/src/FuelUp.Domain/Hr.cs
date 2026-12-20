@@ -484,7 +484,15 @@ public static class HrRules
 
     // ───────────── service and annual leave (Art. 109) ─────────────
 
-    public static decimal ServiceYears(DateOnly hire, DateOnly end) => Days(hire, end) / 365m;
+    /// <summary>Whole years by anniversary (so leap days do not add to the service), plus the remaining days / 365. The last day counts as worked.</summary>
+    public static decimal ServiceYears(DateOnly hire, DateOnly end)
+    {
+        if (end < hire) return 0m;
+        var stop = end.AddDays(1);
+        var years = stop.Year - hire.Year;
+        if (hire.AddYears(years) > stop) years--;
+        return years + (stop.DayNumber - hire.AddYears(years).DayNumber) / 365m;
+    }
 
     /// <summary>Annual leave entitlement per year at a date: 21 days, 30 after five years of service (policy values).</summary>
     public static int AnnualEntitlement(DateOnly hire, DateOnly at, HrPolicy p) => at >= hire.AddYears(p.SeniorAfterYears) ? p.AnnualLeaveSeniorDays : p.AnnualLeaveDays;
