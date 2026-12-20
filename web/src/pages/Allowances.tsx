@@ -52,13 +52,13 @@ export default function Allowances() {
     { key: 't', header: 'الرحلة', sm: 'lead', render: a => <CellText main={<Link to={`/trips/${a.tripId}`} className="num" onClick={e => e.stopPropagation()}>{a.tripNo}</Link>} sub={a.source === 'manual' ? 'يدوي' : 'من التعرفة'} />,
       x: [{ path: 'tripNo' }, { path: 'source', label: 'المصدر', map: SOURCE }, { path: 'createdAt', label: 'تاريخ الاحتساب', type: 'date' }] },
     { key: 'd', header: 'السائق', render: a => <span className="row" style={{ gap: 4 }}><DriverLink id={a.driverId} name={a.driverName} />
-      <Button size="sm" variant="quiet" iconOnly icon={Filter} aria-label={`تصفية بالسائق ${a.driverName}`} title="تصفية بهذا السائق" onClick={() => setDriver(driver === a.driverId ? '' : a.driverId)} /></span>, x: { path: 'driverName' } },
+      <Button size="sm" variant="quiet" iconOnly icon={Filter} aria-label={`تصفية بالسائق ${a.driverName}`} title="تصفية بهذا السائق" onClick={e => { e.stopPropagation(); setDriver(driver === a.driverId ? '' : a.driverId) }} /></span>, x: { path: 'driverName' } },
     { key: 'a', header: 'المبلغ', num: true, render: a => <b className="num">{sr(a.amount)}</b>, x: { path: 'amount', label: 'المبلغ (ر.س)', type: 'money', sum: true } },
     { key: 'p', header: 'المسدد / المبلغ', num: true, sm: 'hide', render: a => a.status === 'Approved' ? <PaidBar total={a.amount} paid={a.paid} /> : <span className="sub">—</span>,
       x: [{ path: 'paid', label: 'المسدد (ر.س)', type: 'money', sum: true }, { path: 'remaining', label: 'المتبقي (ر.س)', type: 'money', sum: true }] },
     { key: 's', header: 'الحالة', render: a => <span className="ds-stcell"><Badge tone={TONE[a.status]} dot data-status={a.status}>{a.status === 'Approved' && a.remaining === 0 ? 'مسدد' : a.statusLabel}</Badge>{a.note && <span className="ds-reason t-muted" title={a.note}>{a.note}</span>}</span>,
       x: [{ path: 'statusLabel' }, { path: 'note', label: 'ملاحظة' }, { path: 'decidedAt', label: 'وقت القرار', type: 'datetime' }] },
-    { key: 'x', header: <span className="sr">إجراءات</span>, smLabel: 'إجراءات', sm: 'full', render: a => <span className="sl-actions">
+    { key: 'x', header: <span className="sr">إجراءات</span>, smLabel: 'إجراءات', sm: 'full', render: a => <span className="sl-actions" onClick={e => e.stopPropagation()}>
       {a.status === 'Pending' && approve && <><Button size="sm" variant="primary" icon={BadgeCheck} loading={act.busy} onClick={() => act.run(() => post(`/api/allowances/${a.id}/approve`, {}), `اعتُمد رد ${a.tripNo}.`)}>اعتماد</Button>
         <Button size="sm" variant="quiet" icon={Ban} onClick={() => setRejecting(a)}>رفض</Button></>}
       {a.status === 'Approved' && a.remaining > 0 && pay && <Button size="sm" icon={Banknote} onClick={() => setPaying(a)}>سداد</Button>}
