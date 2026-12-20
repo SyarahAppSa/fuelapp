@@ -68,6 +68,7 @@ builder.Services.AddScoped<ReconciliationBuilder>();
 builder.Services.AddScoped<DisruptionService>();
 builder.Services.AddScoped<SiteOverviewBuilder>();
 builder.Services.AddScoped<WorkService>();
+FuelUp.Api.Hr.HrModule.AddHr(builder.Services);   // الموارد البشرية والرواتب (Hr/HrModule.cs)
 builder.Services.AddSingleton(new OwnerDb(new DbContextOptionsBuilder<FuelUpDb>().UseNpgsql(Cs("Migrations") ?? runtimeCs).UseSnakeCaseNamingConvention().AddInterceptors(interceptor).Options));
 builder.Services.AddSingleton<DocumentAlertWorker>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<DocumentAlertWorker>());
@@ -185,6 +186,7 @@ else if (MfaService.Exempt.Count > 0) app.Logger.LogWarning("Trial environment: 
         try { await LogisticsScenario.RunAsync(owner, tenant, cfg, app.Environment, app.Logger); }
         catch (Exception e) { app.Logger.LogError(e, "Logistics scenario failed"); tenant.Clear(); }
     }
+    await FuelUp.Api.Hr.HrModule.StartAsync(owner, tenant, cfg, app.Environment, app.Logger);
     await WorkBoardDemo.RunAsync(owner, tenant, cfg, app.Logger);
     if (Cs("Migrations") is null)
         app.Logger.LogWarning("ConnectionStrings:Migrations is not set: the API runs with the owner role. Use a separate restricted role in production.");

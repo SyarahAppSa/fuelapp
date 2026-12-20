@@ -30,6 +30,14 @@ public enum Section
     Sites,
     /// <summary>«المبيعات والعقود»: carriers, contracts, tariffs and quotes.</summary>
     Sales,
+    /// <summary>«الموارد البشرية»: employee files, documents, leaves, attendance, training (View / Edit). Salary amounts need Payroll.</summary>
+    Hr,
+    /// <summary>«الرواتب»: View = see salaries, payroll runs and payslips (review reading); Edit = prepare (salary structures, runs, adjustments, loans).</summary>
+    Payroll,
+    /// <summary>«اعتماد الرواتب»: View = mark a payroll run reviewed; Edit = approve / lock runs, approve fines, bonuses, loans and end-of-service settlements.</summary>
+    PayrollApprove,
+    /// <summary>«صرف الرواتب»: Edit = record the payment of a locked run or a settlement (bank file, paid).</summary>
+    PayrollPay,
 }
 
 public enum PermissionLevel { None = 0, View = 1, Edit = 2 }
