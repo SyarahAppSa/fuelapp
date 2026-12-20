@@ -14,6 +14,8 @@ namespace FuelUp.Domain;
 public static class Modules
 {
     public const string Logistics = "logistics", Projects = "projects", Portal = "portal", Returnables = "returnables", OrderImport = "orderImport", Equipment = "equipment";
+    // «التجارة والخدمات اللوجستية» (docs/TRADE.md)
+    public const string Crm = "crm", Customs = "customs", Shipping = "shipping", Yards = "yards";
 
     public record Info(string Key, string Label, string Description);
 
@@ -25,6 +27,10 @@ public static class Modules
         new(Returnables, "القابلة للإرجاع", "الطبالي وحاويات IBC والبراميل: رصيد كل موقع، مواعيد الإرجاع، المتأخر والمفقود ورسومه."),
         new(OrderImport, "استيراد الطلبات", "رفع طلبات العملاء من ملف Excel ومراجعتها قبل الإنشاء."),
         new(Equipment, "سجل المعدات", "معدات المواقع وعداداتها، معدل الاستهلاك والشذوذ، ونقل المعدات بين المواقع."),
+        new(Crm, "علاقات العملاء", "العملاء المحتملون والفرص ومراحل البيع، الأنشطة والتذكيرات، الشكاوى ومستوى الخدمة، الحملات وملف العميل الشامل."),
+        new(Customs, "التخليص الجمركي", "معاملات التخليص بمراحلها، استلام المستندات، طلبات الصرف والمصروفات نيابة عن العميل، فواتير التخليص وكشوف العملاء."),
+        new(Shipping, "الشحن الدولي", "الشحنات البحرية والجوية والبرية، الحجوزات والمراحل، التكاليف وأسعار البيع والربحية."),
+        new(Yards, "ساحات التخزين", "الساحات والمناطق والسعة، عقود التخزين والأيام المجانية، الدخول والخروج، المخزون وفوترة التخزين."),
     ];
 
     public static Info? Find(string key) => All.FirstOrDefault(m => m.Key == key);

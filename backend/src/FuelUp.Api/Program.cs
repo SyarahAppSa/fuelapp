@@ -73,6 +73,12 @@ builder.Services.AddSingleton<DocumentAlertWorker>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<DocumentAlertWorker>());
 builder.Services.AddScoped<ActorAccessor>();
 builder.Services.AddScoped<SessionService>();
+// «التجارة واللوجستيات» (docs/TRADE.md): shared billing / charges, the accounting-events sink (no-op until the accounting module plugs in) and the Fasah placeholder.
+builder.Services.AddScoped<TradeEvents>();
+builder.Services.AddScoped<TradeInvoiceService>();
+builder.Services.AddScoped<TradeChargeService>();
+builder.Services.AddScoped<ITradeAccounting, NoopTradeAccounting>();
+builder.Services.AddSingleton<IFasahGateway, FasahNotConnected>();
 builder.Services.AddSingleton<TokenService>();
 builder.Services.AddSingleton<MfaService>();
 builder.Services.AddSingleton<SecurityEvents>();
@@ -184,6 +190,11 @@ else if (MfaService.Exempt.Count > 0) app.Logger.LogWarning("Trial environment: 
     {
         try { await LogisticsScenario.RunAsync(owner, tenant, cfg, app.Environment, app.Logger); }
         catch (Exception e) { app.Logger.LogError(e, "Logistics scenario failed"); tenant.Clear(); }
+    }
+    if (cfg.GetValue<bool>("Seed:TradeScenario"))
+    {
+        try { await TradeScenario.RunAsync(owner, tenant, cfg, app.Environment, app.Logger); }
+        catch (Exception e) { app.Logger.LogError(e, "Trade scenario failed"); tenant.Clear(); }
     }
     await WorkBoardDemo.RunAsync(owner, tenant, cfg, app.Logger);
     if (Cs("Migrations") is null)

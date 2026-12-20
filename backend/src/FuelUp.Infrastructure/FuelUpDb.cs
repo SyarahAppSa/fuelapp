@@ -385,6 +385,7 @@ public class FuelUpDb(DbContextOptions<FuelUpDb> options, TenantContext? tenant 
         b.Entity<TripCharge>().HasIndex(x => x.ReturnableBatchId);
         b.Entity<TankMovement>().HasIndex(x => x.Equipment);
 
+        TradeModel.Configure(b);   // «التجارة والخدمات اللوجستية» tables (TradeModel.cs)
         foreach (var p in b.Model.GetEntityTypes().SelectMany(t => t.GetProperties()).Where(p => p.ClrType == typeof(decimal) || p.ClrType == typeof(decimal?)))
             p.SetColumnType("numeric(14,2)");
         b.Entity<Company>().Property(x => x.VatRate).HasColumnType("numeric(6,4)");
@@ -403,6 +404,7 @@ public class FuelUpDb(DbContextOptions<FuelUpDb> options, TenantContext? tenant 
         b.Entity<CertificateLine>().Property(x => x.PrevProgress).HasColumnType("numeric(14,3)");
         b.Entity<CertificateLine>().Property(x => x.CumProgress).HasColumnType("numeric(14,3)");
         b.Entity<CertificateEvent>().Property(x => x.Qty).HasColumnType("numeric(14,3)");
+        TradeModel.Scales(b);
 
         // PostgreSQL «timestamptz» accepts only UTC offsets from Npgsql: a time sent by the dashboard as Saudi local time (+03:00, e.g. an ETA or a delivery
         // window) used to fail with a 500. Every DateTimeOffset is stored as the same instant in UTC.
