@@ -95,10 +95,15 @@ void main() {
     await type('كلمة المرور', pass);
     await tapText('تسجيل الدخول');
 
-    // the main tab lists the assigned trip → «ابدأ التوثيق»
+    // «الرئيسية» shows the assigned trip as the next one
     await settle(find.textContaining(tripNo));
-    expect(find.text('تقرير التعبئة'), findsWidgets);
-    await tapText('ابدأ التوثيق');
+    expect(find.text('رحلتك التالية'), findsOneWidget);
+    // the trip flow: «ابدأ الرحلة» → «وصلت لموقع التحميل» → «ابدأ توثيق التعبئة» (the fill report is a step of the trip)
+    await tapText('ابدأ الرحلة');
+    await settle(find.text('وصلت لموقع التحميل'));
+    await tapText('وصلت لموقع التحميل');
+    await settle(find.text('ابدأ توثيق التعبئة'));
+    await tapText('ابدأ توثيق التعبئة');
     await settle(find.textContaining('FR-'));       // report created on the server and linked to the trip
     expect(find.textContaining('مقطورة'), findsOneWidget);
 

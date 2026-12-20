@@ -97,12 +97,18 @@ void main() {
       await tester.tap(find.textContaining(tripNo).last);
       await idle(300);
     }
+    /// The older step forms sit in «التسجيل اليدوي» on the trip page (collapsed): open it when the form is not shown yet.
+    Future<void> manual(String text) async {
+      await idle(500);
+      if (find.text(text).evaluate().isEmpty && find.text('التسجيل اليدوي').evaluate().isNotEmpty) await tapText('التسجيل اليدوي');
+      await settle(find.text(text));
+    }
     Future<void> back() async { tester.state<NavigatorState>(find.byType(Navigator).first).pop(); await idle(800); }
 
     // ── driver A: the loading gate and stage 1 ──
     await tester.pumpWidget(const FuelUpApp(signedIn: false));
     await signIn(userA, passA);
-    await openTrip('طلباتي');
+    await openTrip('رحلاتي');
     await settle(find.text('وصلت لموقع التحميل'));
     await tapText('وصلت لموقع التحميل');
     await settle(find.textContaining('سُجّل الوصول لموقع التحميل'));
@@ -115,6 +121,7 @@ void main() {
     expect(find.textContaining('قد تُحتسب رسوم انتظار حسب العقد'), findsWidgets);
     await back();
 
+    await manual('تأكيد التحميل');
     await type('الكمية المحمّلة (لتر)', '6000');
     await type('رقم سند التحميل', 'OPS-DOC-1');
     await type('قراءة عداد الكيلومترات', '120500');
@@ -139,12 +146,15 @@ void main() {
     await settle(find.textContaining('لم تعد مسندة إليك'));
     debugPrint('✔ hand-over recorded by driver A');
     await back();
-    await tester.tap(find.byTooltip('خروج'));
+    await back();   // trip page → home
+    await tapText('حسابي');
+    await tapText('تسجيل الخروج');
+    await tapText('خروج');
     await idle(1500);
 
     // ── driver B: receives the load, two stops ──
     await signIn(userB, passB);
-    await openTrip('الطلب الجاري');
+    await openTrip('رحلاتي');
     await settle(find.text('استلام الحمولة من المرحلة السابقة'));
     await tapText('استلام الحمولة');
     await settle(find.text('أؤكد الاستلام والمطابقة'));
@@ -155,7 +165,7 @@ void main() {
     await settle(find.textContaining('تم تأكيد استلام 5,995 لتر'));
     debugPrint('✔ hand-over confirmed by driver B');
 
-    await settle(find.text('تأكيد الوصول'));
+    await manual('تأكيد الوصول');
     await tapText('تأكيد الوصول');
     await settle(find.text('بدء التفريغ'));
     await photo('صورة الأختام');
@@ -204,7 +214,7 @@ void main() {
     await settle(find.textContaining('سُجّلت المغادرة من موقع العميل'));
     debugPrint('✔ stop 1: signature, equipment corrected, departure');
 
-    await settle(find.text('تأكيد الوصول'));
+    await manual('تأكيد الوصول');
     await tapText('تأكيد الوصول');
     await settle(find.text('بدء التفريغ'));
     await photo('صورة الأختام');
