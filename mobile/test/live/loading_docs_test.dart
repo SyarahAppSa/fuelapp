@@ -103,7 +103,12 @@ void main() {
     await type('كلمة المرور', pass);
     await tapText('تسجيل الدخول');
     await settle(find.textContaining(tripNo));
-    await tapText('ابدأ التوثيق');
+    // the trip flow: «ابدأ الرحلة» → «وصلت لموقع التحميل» → «ابدأ توثيق التعبئة» (the fill report is a step of the trip)
+    await tapText('ابدأ الرحلة');
+    await settle(find.text('وصلت لموقع التحميل'));
+    await tapText('وصلت لموقع التحميل');
+    await settle(find.text('ابدأ توثيق التعبئة'));
+    await tapText('ابدأ توثيق التعبئة');
     await settle(find.textContaining('FR-'));
 
     // 1. pre-fill photo, online → the record appears in «توثيق التعبئة»

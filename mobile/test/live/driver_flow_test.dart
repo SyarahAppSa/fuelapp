@@ -65,11 +65,14 @@ void main() {
     await type('كلمة المرور', pass);
     await tapText('تسجيل الدخول');
 
-    // Home → "my orders" tab lists the order the office just created
-    await settle(find.text('طلباتي'));
-    await tapText('طلباتي');
+    // Home → «رحلاتي» lists the order the office just created; its step forms are under «التسجيل اليدوي»
+    await settle(find.text('رحلاتي'));
+    await tapText('رحلاتي');
     await settle(find.textContaining(tripNo));
-    await tester.tap(find.textContaining(tripNo));
+    await tester.tap(find.textContaining(tripNo).last);
+    await settle(find.text('التسجيل اليدوي'));
+    await tester.ensureVisible(find.text('التسجيل اليدوي'));
+    await tapText('التسجيل اليدوي');
     await settle(find.text('تأكيد التحميل'));
 
     // Loading: photos + a meter reading below the last approved one (50,000) → the server's rejection is shown as is

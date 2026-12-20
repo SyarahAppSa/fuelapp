@@ -257,12 +257,16 @@ class Vehicle {
   String get plate => json['plate'] as String? ?? '';
   String get model => [json['make'], json['model'], json['year']].where((x) => x != null).join(' ');
   num get capacity => json['capacity'] as num? ?? 0;
+  String? get trailerPlate => json['trailerPlate'] as String?;
+  String? get internalNo => json['internalNo'] as String?;
+  String get status => json['status'] as String? ?? 'Active';
 }
 
 class Me {
   Me(this.json);
   final Map<String, dynamic> json;
   String get name => json['displayName'] as String? ?? '';
+  String get username => json['username'] as String? ?? '';
   String? get driverId => json['driverId'] as String?;
   List<Vehicle> get vehicles => ((json['vehicles'] as List?) ?? []).map((v) => Vehicle(v as Map<String, dynamic>)).toList();
 }
@@ -291,6 +295,15 @@ class TripView {
   num get qtyRequested => trip['qtyRequested'] as num? ?? 0;
   String? get meterSerial => snap['meterSerial'] as String?;
   List<Map<String, dynamic>> get handovers => ((trip['handovers'] as List?) ?? []).cast<Map<String, dynamic>>();
+  String get product => trip['product'] as String? ?? 'ديزل';
+  String? get plate => (snap['plate'] as String?)?.trim().isEmpty ?? true ? null : snap['plate'] as String;
+  String? get project => snap['project'] as String?;
+  DateTime? get createdAt => DateTime.tryParse(trip['createdAt'] as String? ?? '');
+  /// Loading time when loaded, otherwise when the trip was created: the date shown on the trip card.
+  DateTime? get date => DateTime.tryParse((trip['loading'] as Map?)?['at'] as String? ?? '') ?? createdAt;
+  double? get stationLat => (snap['stationLat'] as num?)?.toDouble();
+  double? get stationLng => (snap['stationLng'] as num?)?.toDouble();
+  bool get stationArrived => trip['stationArrivedAt'] != null;
 }
 
 final _n = NumberFormat('#,##0.##', 'en');

@@ -111,7 +111,7 @@ void main() {
     await withServer(s, () async {
       await boot(tester, s, TripScreen(tripId: tripId, me: driver));
       expect(find.text('إجراءات التشغيل'), findsOneWidget);
-      expect(find.text('تأكيد المستلم'), findsNothing);
+      expect(find.widgetWithText(ListTile, 'تأكيد المستلم'), findsNothing);   // the stages list names it too
       expect(find.text('تزويد مباشر لمعدة'), findsNothing);
       await tester.tap(find.text('وصلت لموقع التحميل'));
       await tester.pumpAndSettle();
@@ -156,7 +156,7 @@ void main() {
       ..gates = [{'key': 'unloading:1', 'label': 'الانتظار عند التفريغ (المحطة 1)', 'seq': 1, 'arrived': '2026-12-20T08:00:00Z', 'arrivedSource': 'App', 'start': '2026-12-20T08:40:00Z', 'startSource': 'App', 'minutes': 40, 'free': 60}];
     await withServer(s, () async {
       await boot(tester, s, TripScreen(tripId: tripId, me: driver));
-      expect(find.text('تأكيد المستلم'), findsOneWidget);
+      expect(find.widgetWithText(ListTile, 'تأكيد المستلم'), findsOneWidget);
       expect(find.text('تزويد مباشر لمعدة'), findsOneWidget);
       expect(find.text('وصلت لموقع التحميل'), findsNothing);
       s.offline = true;
