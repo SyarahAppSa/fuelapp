@@ -145,6 +145,32 @@ ROLES.push('consultant');
 const downtime = (await P('/api/downtime', { contractId: contract.id, start: new Date(Date.now() - 3 * 3600e3).toISOString(), end: new Date(Date.now() - 3600e3).toISOString(), subject: 'Team', subjectName: 'فريق المصفوفة', reason: 'Weather', estimatedCost: 10 })).j;
 ok(downtime?.id, `downtime ${downtime?.no} recorded for ${contract.no}`);
 
+// «التجارة واللوجستيات» records of company A (CRM, customs, shipping, yards), created through the API as trade-e2e.mjs does
+const one = (j) => j?.id ? j : Object.values(j ?? {}).find(v => v && typeof v === 'object' && v.id) ?? j;   // a created record, or the answer's first record
+const TL = async (kind, name, group) => (await P('/api/trade/lookups', { kind, name: `${name} ${tag}`, group, vatable: false, seq: 0, isActive: true })).j.id;
+const tPort = await TL('trade.port', 'ميناء المصفوفة', 'Sea'), tAgent = await TL('trade.agent', 'وكيل المصفوفة');
+const tSvc = (await P('/api/trade/lookups', { kind: 'customs.charge', name: `أتعاب المصفوفة ${tag}`, group: 'Service', rate: 100, vatable: true, seq: 0, isActive: true })).j.id;
+const tAg = one((await P('/api/customs/agreements', { kind: 'Quote', customerId: site.id, title: `عرض تخليص المصفوفة ${tag}`, from: today, paymentDays: 30, lines: [{ chargeTypeId: tSvc, basis: 'PerTxn', rate: 100, vatable: true }] })).j);
+const tTx = one((await P('/api/customs/txns', { customerId: site.id, direction: 'Import', mode: 'Sea', docType: 'BL', docNo: `BL-MX-${tag}`, portId: tPort, agentId: tAgent, containers: [{ no: `MXCU${tag}1`, size: '40' }], packages: 1 })).j);
+await P(`/api/customs/txns/${tTx.id}/charges`, { side: 'Revenue', chargeTypeId: tSvc, qty: 1, rate: 100 });
+const tPr = one((await P('/api/customs/payment-requests', { txnId: tTx.id, payee: 'جهة المصفوفة', lines: [{ name: 'رسوم المصفوفة', amount: 10 }] })).j);
+const tInvR = (await P('/api/customs/invoices', { txnIds: [tTx.id] })).j, tInv = tInvR.invoice ?? tInvR;
+const tSh = one((await P('/api/shipping/shipments', { mode: 'SeaFcl', direction: 'Import', customerId: site.id, bookingNo: `BK-MX-${tag}`, destPortId: tPort, containers: [{ no: `MXCU${tag}2`, size: '20' }] })).j);
+const tYard = one((await P('/api/yards/yards', { code: `MX${tag}`.toUpperCase().slice(0, 20), name: `ساحة المصفوفة ${tag}`, isActive: true })).j);
+const tZone = one((await P('/api/yards/zones', { yardId: tYard.id, code: 'A', name: 'منطقة المصفوفة', kind: 'Container', capacity: 5, isActive: true })).j);
+const tSc = one((await P('/api/yards/contracts', { customerId: site.id, yardId: tYard.id, from: today, paymentDays: 30, rates: [{ unit: 'Container40', perDay: 10, freeDays: 3, handlingIn: 0, handlingOut: 0 }] })).j);
+const tYi = one((await P('/api/yards/gate-in', { ref: `MXCU${tag}9`, unit: 'Container40', qty: 1, customerId: site.id, yardId: tYard.id, zoneId: tZone.id, condition: 'Sound', full: true })).j);
+const tLead = one((await P('/api/crm/leads', { company: `عميل المصفوفة المحتمل ${tag}` })).j);
+const tOpp = one((await P('/api/crm/opportunities', { title: `فرصة المصفوفة ${tag}`, customerId: site.id, value: 1000 })).j);
+const tAct = one((await P('/api/crm/activities', { type: 'Call', subject: 'مكالمة المصفوفة', customerId: site.id })).j);
+const tTk = one((await P('/api/crm/tickets', { customerId: site.id, subject: `شكوى المصفوفة ${tag}`, priority: 'Normal' })).j);
+const tCamp = one((await P('/api/crm/campaigns', { name: `حملة المصفوفة ${tag}`, start: today, status: 'Planned' })).j);
+const tContact = one((await P('/api/crm/contacts', { customerId: site.id, name: 'جهة اتصال المصفوفة', isPrimary: false, isActive: true })).j);
+const tFile = await (async () => { const f = new FormData(); f.append('file', new Blob([Buffer.from('%PDF-1.4\n%%EOF\n')], { type: 'application/pdf' }), 'bl.pdf'); f.append('ownerType', 'clearance'); f.append('ownerId', tTx.id); f.append('kind', 'bl');
+  return (await fetch(B + '/api/trade/files', { method: 'POST', headers: { authorization: 'Bearer ' + admin }, body: f })).json(); })();
+ok([tPort, tAgent, tSvc, tAg?.id, tTx?.id, tPr?.id, tInv?.id, tSh?.id, tYard?.id, tZone?.id, tSc?.id, tYi?.id, tLead?.id, tOpp?.id, tAct?.id, tTk?.id, tCamp?.id, tContact?.id, tFile?.id].every(Boolean),
+  `company A trade records: agreement ${tAg?.no}, clearance ${tTx?.no}, payment request ${tPr?.no}, invoice ${tInv?.no}, shipment ${tSh?.no}, yard item ${tYi?.no}, lead, opportunity, complaint ${tTk?.no}`);
+
 // ── 3. the matrix ─────────────────────────────────────────────────────────────────────────────────────────────────
 // rule(p, m): may this account do it? p = its section levels from /api/me, m = /api/me. V/E = at least View / Edit.
 const V = (p, s) => p[s] === 'View' || p[s] === 'Edit', E = (p, s) => p[s] === 'Edit';
@@ -488,6 +514,86 @@ const M = [
   ...['disable', 'enable', 'revoke-sessions', 'reset-mfa'].map(x => ['edit', 'POST', `/api/users/${X}/${x}`, (p) => E(p, 'Users'), {}]),
   ['edit', 'POST', `/api/users/${X}/password`, (p) => E(p, 'Users'), { newPassword: 'short' }],
   ['edit', 'PUT', `/api/users/${X}/permissions`, (p) => E(p, 'Users'), { username: 'xxx', displayName: 'xx', role: 'Viewer' }],
+  // «التجارة واللوجستيات» (docs/TRADE.md): each module's section View reads, Edit writes; activating / accepting / approving / issuing also need Approve:Edit
+  ...(() => {
+    const anyT = (p) => ['Crm', 'Customs', 'Shipping', 'Yards'].some(s => V(p, s)), anyB = (p) => ['Customs', 'Shipping', 'Yards'].some(s => V(p, s)), anyBE = (p) => ['Customs', 'Shipping', 'Yards'].some(s => E(p, s));
+    const v = (s) => (p) => V(p, s), e = (s) => (p) => E(p, s), ap = (s) => (p) => E(p, s) && E(p, 'Approve'), x = (s) => (p) => V(p, s) && E(p, 'Export');
+    const lk = { kind: 'trade.port', name: `مسبار ${tag}`, vatable: false, seq: 0, isActive: true };   // no «النوع» → 400 for an editor
+    return [
+      ['view', 'GET', '/api/trade/customers', anyT], ['view', 'GET', '/api/trade/users', anyT], ['view', 'GET', '/api/trade/lookups', anyT],
+      ['view', 'GET', '/api/trade/lookups?module=customs', v('Customs')], ['export', 'GET', '/api/trade/lookups?module=shipping&format=xlsx', x('Shipping')],
+      ['edit', 'POST', '/api/trade/lookups', (p) => E(p, 'Customs') || E(p, 'Shipping'), lk, 'a port without its type → 400'],
+      ['edit', 'PUT', `/api/trade/lookups/${X}`, (p) => E(p, 'Customs') || E(p, 'Shipping'), lk],
+      ['view', 'GET', '/api/trade/openings?module=customs', v('Customs')],
+      ['edit', 'POST', '/api/trade/openings', e('Yards'), { module: 'yards', partyType: 'customer', partyId: X, amount: 1, asOf: today }],
+      ['view', 'GET', '/api/trade/invoices', anyB], ['export', 'GET', '/api/trade/invoices?module=customs&format=xlsx', x('Customs')],
+      ['view', 'GET', `/api/trade/invoices/${X}`, anyB], ['view', 'GET', `/api/trade/invoices/${X}/pdf`, anyB],
+      ['edit', 'POST', `/api/trade/invoices/${X}/issue`, anyBE], ['edit', 'POST', `/api/trade/invoices/${X}/cancel`, anyBE, { reason: 'اختبار المصفوفة' }],
+      ['edit', 'POST', `/api/trade/invoices/${X}/receipts`, anyBE, { amount: 1, clientId: X }],
+      ['view', 'GET', `/api/trade/statement?customerId=${site.id}`, anyB], ['view', 'GET', `/api/trade/statement?customerId=${site.id}&module=yards`, v('Yards')],
+      ['view', 'GET', '/api/trade/balances?module=customs', v('Customs')], ['export', 'GET', '/api/trade/balances?module=yards&format=xlsx', x('Yards')],
+      ['view', 'GET', '/api/trade/events?module=shipping', v('Shipping')],
+      ['edit', 'POST', '/api/trade/files', e('Customs'), 'TRADE-FILE', 'random clearance → 404'], ['view', 'GET', `/api/trade/files/${X}`, anyT],
+      // CRM
+      ['view', 'GET', '/api/crm/settings', v('Crm')], ['edit', 'PUT', '/api/crm/settings', e('Crm'), { slaHours: null, probabilities: null }, 'nothing sent → nothing changes'],
+      ['view', 'GET', '/api/crm/customers', v('Crm')], ['export', 'GET', '/api/crm/customers?format=xlsx', x('Crm')], ['view', 'GET', `/api/crm/customers/${X}`, v('Crm')],
+      ['edit', 'PUT', `/api/crm/customers/${X}/profile`, e('Crm'), {}],
+      ['edit', 'POST', '/api/crm/contacts', e('Crm'), { customerId: X, name: 'مسبار', isPrimary: false }], ['edit', 'PUT', `/api/crm/contacts/${X}`, e('Crm'), { name: 'مسبار', isPrimary: false }],
+      ['view', 'GET', '/api/crm/leads', v('Crm')], ['export', 'GET', '/api/crm/leads?format=xlsx', x('Crm')], ['view', 'GET', `/api/crm/leads/${X}`, v('Crm')],
+      ['edit', 'POST', '/api/crm/leads', e('Crm'), { company: 'مسبار المصفوفة', campaignId: X }, 'unknown campaign → 404'], ['edit', 'PUT', `/api/crm/leads/${X}`, e('Crm'), { company: 'مسبار' }],
+      ['edit', 'POST', `/api/crm/leads/${X}/qualify`, e('Crm'), {}], ['edit', 'POST', `/api/crm/leads/${X}/disqualify`, e('Crm'), { note: 'اختبار' }],
+      ['edit', 'POST', `/api/crm/leads/${X}/convert`, e('Crm'), { opportunityTitle: 'مسبار', value: 1 }],
+      ['view', 'GET', '/api/crm/opportunities', v('Crm')], ['view', 'GET', `/api/crm/opportunities/${X}`, v('Crm')],
+      ['edit', 'POST', '/api/crm/opportunities', e('Crm'), { title: 'مسبار', customerId: X, value: 1 }, 'unknown customer → 404'],
+      ['edit', 'PUT', `/api/crm/opportunities/${X}`, e('Crm'), { title: 'مسبار', value: 1 }], ['edit', 'POST', `/api/crm/opportunities/${X}/stage`, e('Crm'), { stage: 'Proposal' }],
+      ['view', 'GET', '/api/crm/activities', v('Crm')], ['edit', 'POST', '/api/crm/activities', e('Crm'), { type: 'Call', subject: 'مسبار', customerId: X }],
+      ['edit', 'PUT', `/api/crm/activities/${X}`, e('Crm'), { type: 'Call', subject: 'مسبار' }], ['edit', 'POST', `/api/crm/activities/${X}/done`, e('Crm'), {}],
+      ['view', 'GET', '/api/crm/tickets', v('Crm')], ['view', 'GET', `/api/crm/tickets/${X}`, v('Crm')],
+      ['edit', 'POST', '/api/crm/tickets', e('Crm'), { customerId: X, subject: 'مسبار', priority: 'Low' }], ['edit', 'PUT', `/api/crm/tickets/${X}`, e('Crm'), { customerId: X, subject: 'مسبار', priority: 'Low' }],
+      ['edit', 'POST', `/api/crm/tickets/${X}/status`, e('Crm'), { status: 'InProgress' }],
+      ['view', 'GET', '/api/crm/campaigns', v('Crm')], ['edit', 'POST', '/api/crm/campaigns', e('Crm'), { name: 'مسبار المصفوفة', start: today, end: day(-1), status: 'Planned' }, 'ends before it starts → 400'],
+      ['edit', 'PUT', `/api/crm/campaigns/${X}`, e('Crm'), { name: 'مسبار', start: today, status: 'Planned' }],
+      ['view', 'GET', '/api/crm/reports?name=pipeline', v('Crm')], ['export', 'GET', '/api/crm/reports?name=sla&format=xlsx', x('Crm')],
+      // customs clearance
+      ['view', 'GET', '/api/customs/agreements', v('Customs')], ['view', 'GET', `/api/customs/agreements/${X}`, v('Customs')],
+      ['edit', 'POST', '/api/customs/agreements', e('Customs'), { kind: 'Quote', customerId: X, title: 'مسبار', from: today, paymentDays: 0, lines: [{ name: 'x', basis: 'PerTxn', rate: 1 }] }, 'unknown customer → 404'],
+      ['edit', 'PUT', `/api/customs/agreements/${X}`, e('Customs'), { kind: 'Quote', customerId: X, title: 'مسبار', from: today, paymentDays: 0, lines: [{ name: 'x', basis: 'PerTxn', rate: 1 }] }],
+      ['edit', 'POST', `/api/customs/agreements/${X}/status`, e('Customs'), { status: 'Sent' }],
+      ['view', 'GET', '/api/customs/txns', v('Customs')], ['export', 'GET', '/api/customs/txns?format=xlsx', x('Customs')], ['view', 'GET', `/api/customs/txns/${X}`, v('Customs')],
+      ['edit', 'POST', '/api/customs/txns', e('Customs'), { customerId: X, direction: 'Import', mode: 'Sea', docType: 'BL', docNo: 'MX', packages: 0 }, 'unknown customer → 404'],
+      ['edit', 'PUT', `/api/customs/txns/${X}`, e('Customs'), { customerId: X, direction: 'Import', mode: 'Sea', docType: 'BL', docNo: 'MX', packages: 0 }],
+      ['edit', 'POST', `/api/customs/txns/${X}/stage`, e('Customs'), { stage: 'Inspection' }], ['edit', 'POST', `/api/customs/txns/${X}/documents`, e('Customs'), { type: 'Other', original: false }],
+      ['edit', 'POST', `/api/customs/txns/${X}/charges`, e('Customs'), { side: 'Revenue', name: 'مسبار', qty: 1, rate: 1 }], ['edit', 'POST', `/api/customs/txns/${X}/charges/from-agreement`, e('Customs')],
+      ['edit', 'POST', `/api/customs/txns/${X}/charges/${X}/void`, e('Customs'), { reason: 'اختبار المصفوفة' }], ['edit', 'POST', `/api/customs/txns/${X}/links`, e('Customs'), { tripIds: [] }],
+      ['edit', 'POST', `/api/customs/txns/${X}/fasah`, e('Customs')], ['edit', 'POST', '/api/customs/invoices', e('Customs'), { txnIds: [X] }],
+      ['view', 'GET', '/api/customs/payment-requests', v('Customs')],
+      ['edit', 'POST', '/api/customs/payment-requests', e('Customs'), { txnId: X, payee: 'مسبار', lines: [{ name: 'x', amount: 1 }] }],
+      ['edit', 'POST', `/api/customs/payment-requests/${X}/decide`, ap('Customs'), { approve: false }], ['edit', 'POST', `/api/customs/payment-requests/${X}/pay`, e('Customs'), { ref: 'MX-1' }],
+      ['view', 'GET', '/api/customs/reports?name=profit', v('Customs')], ['export', 'GET', '/api/customs/reports?name=outstanding&format=xlsx', x('Customs')],
+      // international shipping
+      ['view', 'GET', '/api/shipping/shipments', v('Shipping')], ['export', 'GET', '/api/shipping/shipments?format=xlsx', x('Shipping')], ['view', 'GET', `/api/shipping/shipments/${X}`, v('Shipping')],
+      ['edit', 'POST', '/api/shipping/shipments', e('Shipping'), { mode: 'Air', direction: 'Import', customerId: X }, 'unknown customer → 404'],
+      ['edit', 'PUT', `/api/shipping/shipments/${X}`, e('Shipping'), { mode: 'Air', direction: 'Import', customerId: X }],
+      ['edit', 'POST', `/api/shipping/shipments/${X}/milestones`, e('Shipping'), { code: 'Departed' }], ['edit', 'POST', `/api/shipping/shipments/${X}/charges`, e('Shipping'), { side: 'Revenue', name: 'مسبار', qty: 1, rate: 1 }],
+      ['edit', 'POST', `/api/shipping/shipments/${X}/charges/${X}/void`, e('Shipping'), { reason: 'اختبار المصفوفة' }], ['edit', 'POST', `/api/shipping/shipments/${X}/links`, e('Shipping'), { tripIds: [] }],
+      ['edit', 'POST', `/api/shipping/shipments/${X}/status`, e('Shipping'), { status: 'Closed' }], ['edit', 'POST', `/api/shipping/shipments/${X}/invoice`, e('Shipping'), {}],
+      ['view', 'GET', '/api/shipping/reports?name=lane', v('Shipping')],
+      // storage yards
+      ['view', 'GET', '/api/yards/yards', v('Yards')], ['edit', 'POST', '/api/yards/yards', e('Yards'), { code: tYard.code, name: 'مسبار', isActive: true }, 'duplicate code → 400'],
+      ['edit', 'PUT', `/api/yards/yards/${X}`, e('Yards'), { code: 'MX', name: 'مسبار', isActive: true }],
+      ['edit', 'POST', '/api/yards/zones', e('Yards'), { yardId: X, code: 'Z', name: 'مسبار', kind: 'Open', capacity: 1, isActive: true }],
+      ['edit', 'PUT', `/api/yards/zones/${X}`, e('Yards'), { yardId: X, code: 'Z', name: 'مسبار', kind: 'Open', capacity: 1, isActive: true }],
+      ['view', 'GET', '/api/yards/contracts', v('Yards')], ['view', 'GET', `/api/yards/contracts/${X}`, v('Yards')],
+      ['edit', 'POST', '/api/yards/contracts', e('Yards'), { customerId: X, from: today, paymentDays: 0, rates: [{ unit: 'Pallet', perDay: 1, freeDays: 0, handlingIn: 0, handlingOut: 0 }] }, 'unknown customer → 404'],
+      ['edit', 'PUT', `/api/yards/contracts/${X}`, e('Yards'), { customerId: X, from: today, paymentDays: 0, rates: [{ unit: 'Pallet', perDay: 1, freeDays: 0, handlingIn: 0, handlingOut: 0 }] }],
+      ['edit', 'POST', `/api/yards/contracts/${X}/status`, e('Yards'), { status: 'Ended' }],
+      ['view', 'GET', '/api/yards/items', v('Yards')], ['export', 'GET', '/api/yards/items?format=xlsx', x('Yards')], ['view', 'GET', `/api/yards/items/${X}`, v('Yards')],
+      ['edit', 'POST', '/api/yards/gate-in', e('Yards'), { ref: 'MX', unit: 'Pallet', qty: 1, customerId: X, yardId: X, condition: 'Sound', full: false }],
+      ['edit', 'POST', `/api/yards/items/${X}/gate-out`, e('Yards'), { condition: 'Sound' }], ['edit', 'POST', `/api/yards/items/${X}/move`, e('Yards'), { zoneId: X }],
+      ['view', 'GET', `/api/yards/billing/preview?to=${today}`, v('Yards')], ['edit', 'POST', '/api/yards/billing/run', e('Yards'), { to: today, customerId: X }, 'nothing to bill → 400'],
+      ['view', 'GET', '/api/yards/reports?name=occupancy', v('Yards')], ['export', 'GET', '/api/yards/reports?name=dwell&format=xlsx', x('Yards')],
+    ];
+  })(),
 ];
 // endpoints exercised elsewhere (sign-in, own account changes that would lock the test out, punches): listed so coverage is complete
 const ELSEWHERE = {
@@ -520,6 +626,10 @@ async function send1(t, method, path, body) {
   if (body === 'IMPORT-XLSX') return { s: (await uploadXlsx(t, path, xlsxRows([]))).s };
   if (body === 'CO-FILE') {
     const f = new FormData(); f.append('file', new Blob([Buffer.from('%PDF-1.4\n%%EOF\n')], { type: 'application/pdf' }), 'approval.pdf'); f.append('kind', 'approval');
+    return { s: (await fetch(B + path, { method, headers: { authorization: 'Bearer ' + t }, body: f })).status };
+  }
+  if (body === 'TRADE-FILE') {
+    const f = new FormData(); f.append('file', new Blob([Buffer.from('%PDF-1.4\n%%EOF\n')], { type: 'application/pdf' }), 'bl.pdf'); f.append('ownerType', 'clearance'); f.append('ownerId', X);
     return { s: (await fetch(B + path, { method, headers: { authorization: 'Bearer ' + t }, body: f })).status };
   }
   if (body === 'FORM' || body === 'ATTACH-PART') {
@@ -709,6 +819,17 @@ const iso = [
   ['GET', `/api/equipment/${eqA.id}`], ['GET', `/api/equipment/scan?code=${eqA.code}`], ['PUT', `/api/equipment/${eqA.id}`, { code: eqA.code, name: 'غزو', type: 'مولد', meterType: 'Hours' }],
   ['POST', `/api/equipment/${eqA.id}/transfer`, { toCustomerId: site.id }], ['POST', '/api/equipment', { code: `GZ-${tag}`, name: `غزو ${tag}`, type: 'مولد', customerId: site.id, meterType: 'Hours' }],
   ['PUT', `/api/master/customers/${A.customer}/code`, { code: 'GZ' }],
+  // «التجارة واللوجستيات» of company A by id
+  ['GET', `/api/customs/agreements/${tAg.id}`], ['GET', `/api/customs/txns/${tTx.id}`], ['POST', `/api/customs/txns/${tTx.id}/stage`, { stage: 'Cancelled', note: 'غزو بين الشركات' }],
+  ['POST', `/api/customs/txns/${tTx.id}/documents`, { type: 'Other', original: false }], ['POST', `/api/customs/payment-requests/${tPr.id}/decide`, { approve: false }],
+  ['GET', `/api/trade/invoices/${tInv.id}`], ['GET', `/api/trade/invoices/${tInv.id}/pdf`], ['POST', `/api/trade/invoices/${tInv.id}/cancel`, { reason: 'غزو بين الشركات' }],
+  ['POST', `/api/trade/invoices/${tInv.id}/receipts`, { amount: 1, clientId: X }], ['GET', `/api/trade/files/${tFile.id}`],
+  ['GET', `/api/shipping/shipments/${tSh.id}`], ['POST', `/api/shipping/shipments/${tSh.id}/status`, { status: 'Cancelled', note: 'غزو' }],
+  ['GET', `/api/yards/contracts/${tSc.id}`], ['GET', `/api/yards/items/${tYi.id}`], ['POST', `/api/yards/items/${tYi.id}/gate-out`, { condition: 'Sound' }],
+  ['PUT', `/api/yards/yards/${tYard.id}`, { code: 'GZ', name: 'غزو', isActive: true }],
+  ['GET', `/api/crm/leads/${tLead.id}`], ['GET', `/api/crm/opportunities/${tOpp.id}`], ['GET', `/api/crm/tickets/${tTk.id}`], ['GET', `/api/crm/customers/${site.id}`],
+  ['POST', `/api/crm/tickets/${tTk.id}/status`, { status: 'Closed', resolution: 'غزو' }], ['PUT', `/api/crm/contacts/${tContact.id}`, { name: 'غزو', isPrimary: false }],
+  ['POST', `/api/crm/activities/${tAct.id}/done`, {}], ['GET', `/api/trade/statement?customerId=${site.id}`], ['PUT', `/api/crm/campaigns/${tCamp.id}`, { name: 'غزو بين الشركات', start: today, status: 'Done' }],
 ];
 const isoRows = [];
 for (const [m, p, b] of iso) {
@@ -722,7 +843,7 @@ for (const [m, p, b] of iso) {
 // lists and exports of company B must not contain a single id or name of company A
 const aIds = new Set([...trips.map(t => t.id), ...orders.map(o => o.id), ...frs.map(r => r.id), ...parts.map(x => x.id), ...wos.map(w => w.id), ...docs.map(d => d.id),
   ...vehicles.map(v => v.id), ...customers.map(c => c.id), ...users.map(u => u.id), ...transfers.map(t => t.id), ...att.map(a => a.id), ...warehouses.map(w => w.id), ...catalog.map(c => c.id), ...sites.flatMap(x => x.tanks.map(t => t.id)),
-  carrierA.id, contract.id, tariff.id, quote.id, bill.id, cost.id, item.id, co.id, cert.id, invoice.id, downtime.id, rtA.id, eqA.id, impA.id]);
+  carrierA.id, contract.id, tariff.id, quote.id, bill.id, cost.id, item.id, co.id, cert.id, invoice.id, downtime.id, rtA.id, eqA.id, impA.id, tAg.id, tTx.id, tPr.id, tInv.id, tSh.id, tYard.id, tZone.id, tSc.id, tYi.id, tLead.id, tOpp.id, tAct.id, tTk.id, tCamp.id, tContact.id, tFile.id, tPort, tAgent, tSvc]);
 const lists = ['/api/trips?size=100', '/api/orders?size=100', '/api/dispatch', '/api/fill-reports', '/api/fill-reports/loading', '/api/custody/parts', '/api/custody/workorders', '/api/custody/transfers',
   '/api/custody/warehouses', '/api/custody/catalog', '/api/custody/vehicles', '/api/custody/holders', '/api/documents', '/api/documents/expiring', '/api/attendance', '/api/master/vehicles',
   '/api/master/customers', '/api/master/drivers', '/api/master/meters', '/api/users', '/api/assignments/vehicles', '/api/sites', '/api/charges', '/api/invoices', '/api/reports/fill-operations', '/api/notifications', '/api/security/events', '/api/dashboard/summary',
@@ -734,7 +855,10 @@ const lists = ['/api/trips?size=100', '/api/orders?size=100', '/api/dispatch', '
   `/api/quotes/carrier-options?customerId=${A.customer}&qty=1000`, `/api/reports/trip-profit?customerId=${A.customer}`, `/api/reports/truck-profit?vehicleId=${A.vehicle}`,
   `/api/invoices/${invoice.id}/collections`, '/api/downtime', `/api/downtime?contractId=${A.contract}`, '/api/downtime/report', '/api/projects/cost-centers',
   '/api/order-imports', '/api/returnables', '/api/returnables?overdue=true', '/api/equipment', '/api/equipment/transfers',
-  '/api/reports/waiting', `/api/reports/waiting?customerId=${A.customer}`];
+  '/api/reports/waiting', `/api/reports/waiting?customerId=${A.customer}`,
+  '/api/crm/customers', '/api/crm/leads', '/api/crm/opportunities', '/api/crm/tickets', '/api/crm/activities', '/api/crm/campaigns', '/api/customs/agreements', '/api/customs/txns', '/api/customs/payment-requests',
+  '/api/shipping/shipments', '/api/yards/yards', '/api/yards/contracts', '/api/yards/items', `/api/yards/billing/preview?to=${today}`, '/api/trade/invoices', '/api/trade/customers', '/api/trade/lookups',
+  '/api/trade/balances?module=customs', '/api/trade/events?module=customs', '/api/customs/reports?name=profit', '/api/shipping/reports?name=status', '/api/yards/reports?name=inventory', '/api/crm/reports?name=pipeline'];
 for (const p of lists) {
   const r = await call(gulf, 'GET', p);
   const leak = [...JSON.stringify(r.j).matchAll(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g)].map(x => x[0]).filter(id => aIds.has(id));
@@ -770,6 +894,9 @@ for (const [m, p, s, leak] of isoRows) {
 ok(isoBad.length === 0, `company isolation: ${isoRows.length} requests by company B, none read or changed company A` + (isoBad.length ? '\n  ' + isoBad.join('\n  ') : ''));
 // nothing of A changed by those attempts
 ok((await G(admin, `/api/orders/${A.order}`)).j.order.status === order.status, "company A's order status unchanged");
+{ const t = (await G(admin, `/api/customs/txns/${tTx.id}`)).j, i = (await G(admin, `/api/trade/invoices/${tInv.id}`)).j.invoice, y = (await G(admin, `/api/yards/items/${tYi.id}`)).j, k = (await G(admin, `/api/crm/tickets/${tTk.id}`)).j;
+  ok((t.txn ?? t).stage !== 'Cancelled' && i.status === 'Draft' && i.paid === 0 && (y.item ?? y).status === 'InYard' && (k.ticket ?? k).status !== 'Closed' && !JSON.stringify(t).includes('غزو'),
+    "company A's clearance, trade invoice, yard item and complaint unchanged"); }
 ok((await G(admin, '/api/users')).j.find(u => u.id === A.user).isActive, "company A's supervisor still active");
 ok(!(await G(admin, `/api/custody/workorders/${A.wo}`)).j.description.includes('غزو'), "company A's work order unchanged");
 ok((await G(admin, `/api/documents/${A.doc}`)).j.document.number !== 'غزو', "company A's document unchanged");
