@@ -3,7 +3,8 @@
 // month's payroll run reviewed → approved → locked → paid with its payslip PDF, register Excel and bank file, a bonus that its maker
 // cannot approve, an end-of-service preview saved as a draft, the payroll settings and «خدماتي»; then every HR page at 1440 and 390,
 // light and dark: no sideways scroll, no page errors. Needs the web build in backend/src/FuelUp.Api/wwwroot and the HR scenario:
-//   API=http://127.0.0.1:5901 node tests/hr-web.mjs      (API on a fresh database with Seed__HrScenario=true; SHOTS=<dir> saves screenshots)
+//   API=http://127.0.0.1:5901 node tests/hr-web.mjs      (API on a fresh database with Seed__HrScenario=true and Seed__HrPassword=<strong password>,
+//   so this month's run is prepared by «payroll» and the admin may review it; SHOTS=<dir> saves screenshots)
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import os from 'node:os';

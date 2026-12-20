@@ -3,14 +3,19 @@
 // attendance (manual, CSV import, overtime approval, absences), payroll (calculate → review → approve → lock → pay with maker-checker,
 // idempotent accounting events, payslip PDF, bank file, register Excel), bonuses / fines and loans with approval, end of service, certificates,
 // training / evaluations, self-service, module switch.
-import { call, token, B } from './fuauth.mjs';
+import { call, login, token, B, PASS } from './fuauth.mjs';
+const HR_PASS = process.env.HR_PASS;
+if (!HR_PASS) { console.log('HR_PASS is required: the password given to the API as Seed__HrPassword'); process.exit(2); }
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1 };
 const raw = (tok, path) => fetch(B + path, { headers: { authorization: 'Bearer ' + tok } });
 const today = new Date(Date.now() + 3 * 3600e3).toISOString().slice(0, 10);
 const addDays = (d, n) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
 
 const admin = await token('admin');
-const hr = await token('hr'), prep = await token('payroll'), rev = await token('payroll.review'), appr = await token('payroll.approve');
+const hrTok = async (u) => (await login(u, HR_PASS)).token;
+const hr = await hrTok('hr'), prep = await hrTok('payroll'), rev = await hrTok('payroll.review'), appr = await hrTok('payroll.approve');
+ok(hr && prep && rev && appr, 'HR demo accounts sign in with the configured password (Seed__HrPassword)');
+if (HR_PASS !== PASS) ok((await login('payroll.approve', PASS)).token === null, 'HR demo accounts refuse the public demo password');
 ok(hr && prep && rev && appr, 'scenario accounts sign in (hr, payroll, payroll.review, payroll.approve with two-step verification)');
 
 // ── employees ──

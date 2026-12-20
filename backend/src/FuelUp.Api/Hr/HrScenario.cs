@@ -10,7 +10,10 @@ namespace FuelUp.Api.Hr;
 /// HR / payroll demo scenario (Seed__HrScenario=true), for trial environments only (refused when App__Environment is «production», like the
 /// operations scenario). Loaded once into the first company (marker «hr_scenario_seeded»), safe at every start.
 ///
-/// Accounts (password Seed__HrPassword, default the demo password of <see cref="DemoSeeder"/>), separated so every maker-checker step can be tried:
+/// Accounts, created ONLY when a password is configured: Seed__HrPassword for all four, or per account Seed__HrPasswords__hr / __payroll /
+/// __payroll_review / __payroll_approve (overrides). There is no fallback to the public demo password: a missing or weak password (Passwords.Problem,
+/// or equal to the published demo password) skips that account with a warning, and the scenario data is then authored by the administrator.
+/// Separated so every maker-checker step can be tried:
 ///   hr               موظف الموارد البشرية — Hr: Edit (files, leaves, attendance), no salaries
 ///   payroll          معدّ الرواتب — Hr: View, Payroll: Edit (prepare runs, adjustments, loans, settlements)
 ///   payroll.review   مراجع الرواتب — Payroll: View, PayrollApprove: View
@@ -35,13 +38,12 @@ public static class HrScenario
             if (await db.Settings.AnyAsync(s => s.Key == Marker)) return;
             var admin = await db.Users.Where(u => u.Role == Role.Admin && u.IsActive).OrderBy(u => u.CreatedAt).FirstOrDefaultAsync();
             if (admin is null) { log.LogWarning("HR scenario: no administrator yet, skipped"); return; }
-            var password = cfg["Seed:HrPassword"] is { Length: > 0 } pw ? pw : DemoSeeder.DemoPassword;
             var all = Enum.GetValues<Section>().ToDictionary(s => s, _ => PermissionLevel.Edit);
             var boss = new Actor(admin.Id, null, all, company.Id, Role.Admin);
-            var hrUser = await AccountAsync(db, "hr", "موظف الموارد البشرية", password, new() { [Section.Hr] = PermissionLevel.Edit }, log);
-            var prep = await AccountAsync(db, "payroll", "معدّ الرواتب", password, new() { [Section.Hr] = PermissionLevel.View, [Section.Payroll] = PermissionLevel.Edit, [Section.Export] = PermissionLevel.Edit }, log);
-            var rev = await AccountAsync(db, "payroll.review", "مراجع الرواتب", password, new() { [Section.Hr] = PermissionLevel.View, [Section.Payroll] = PermissionLevel.View, [Section.PayrollApprove] = PermissionLevel.View, [Section.Export] = PermissionLevel.Edit }, log);
-            var appr = await AccountAsync(db, "payroll.approve", "معتمد الرواتب", password, new() { [Section.Hr] = PermissionLevel.View, [Section.Payroll] = PermissionLevel.View, [Section.PayrollApprove] = PermissionLevel.Edit, [Section.PayrollPay] = PermissionLevel.Edit, [Section.Export] = PermissionLevel.Edit }, log);
+            var hrUser = await AccountAsync(db, cfg, "hr", "موظف الموارد البشرية", new() { [Section.Hr] = PermissionLevel.Edit }, log);
+            var prep = await AccountAsync(db, cfg, "payroll", "معدّ الرواتب", new() { [Section.Hr] = PermissionLevel.View, [Section.Payroll] = PermissionLevel.Edit, [Section.Export] = PermissionLevel.Edit }, log);
+            var rev = await AccountAsync(db, cfg, "payroll.review", "مراجع الرواتب", new() { [Section.Hr] = PermissionLevel.View, [Section.Payroll] = PermissionLevel.View, [Section.PayrollApprove] = PermissionLevel.View, [Section.Export] = PermissionLevel.Edit }, log);
+            var appr = await AccountAsync(db, cfg, "payroll.approve", "معتمد الرواتب", new() { [Section.Hr] = PermissionLevel.View, [Section.Payroll] = PermissionLevel.View, [Section.PayrollApprove] = PermissionLevel.Edit, [Section.PayrollPay] = PermissionLevel.Edit, [Section.Export] = PermissionLevel.Edit }, log);
             Actor As(User u) => new(u.Id, null, u.Permissions.ToDictionary(p => p.Section, p => p.Level), company.Id, u.Role);
 
             var today = HrService.Today();
@@ -201,11 +203,18 @@ public static class HrScenario
         finally { tenant.Clear(); }
     }
 
-    private static async Task<User?> AccountAsync(FuelUpDb db, string username, string name, string password, Dictionary<Section, PermissionLevel> perms, ILogger log)
+    /// <summary>The configured password of a demo account: Seed:HrPasswords:{user with '.' as '_'}, else Seed:HrPassword; null when neither is set.</summary>
+    public static string? PasswordFor(IConfiguration cfg, string username) =>
+        cfg[$"Seed:HrPasswords:{username.Replace('.', '_')}"] is { Length: > 0 } own ? own : cfg["Seed:HrPassword"] is { Length: > 0 } all ? all : null;
+
+    private static async Task<User?> AccountAsync(FuelUpDb db, IConfiguration cfg, string username, string name, Dictionary<Section, PermissionLevel> perms, ILogger log)
     {
         var u = await db.Users.IgnoreQueryFilters().Include(x => x.Permissions).FirstOrDefaultAsync(x => x.Username == username);
         if (u is not null) return u.CompanyId == db.CurrentCompanyId ? u : null;
-        if (password != DemoSeeder.DemoPassword && Passwords.Problem(password, username) is { } problem) { log.LogWarning("HR scenario: account {User} skipped ({Problem})", username, problem); return null; }
+        var password = PasswordFor(cfg, username);
+        if (password is null) { log.LogWarning("HR scenario: account {User} not created (set Seed__HrPassword or Seed__HrPasswords__{Key}); the demo data is authored by the administrator", username, username.Replace('.', '_')); return null; }
+        if (password == DemoSeeder.DemoPassword) { log.LogWarning("HR scenario: account {User} not created (the published demo password is not accepted)", username); return null; }
+        if (Passwords.Problem(password, username) is { } problem) { log.LogWarning("HR scenario: account {User} not created ({Problem})", username, problem); return null; }
         u = new User { Username = username, DisplayName = name + " (تجريبي)", Role = Role.Custom, PasswordHash = Passwords.Hash(password) };
         u.Permissions = perms.Select(kv => new UserPermission { UserId = u.Id, Section = kv.Key, Level = kv.Value }).ToList();
         db.Users.Add(u);
