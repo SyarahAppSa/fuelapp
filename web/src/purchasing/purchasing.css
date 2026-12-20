@@ -11,6 +11,11 @@
 .pu-kpis { display: flex; flex-wrap: wrap; gap: 6px }
 .pu-scroll { overflow-x: auto; max-width: 100% }
 .pu-photos { display: flex; flex-wrap: wrap; gap: 8px }
+.ws-chips { display: flex; flex-wrap: wrap; gap: 6px }
+.ws-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; font-size: 13px; cursor: pointer }
+.ws-chip:has(input:checked) { border-color: var(--brand, currentColor); background: var(--brand-soft, transparent) }
+.ws-photo { margin: 0; display: grid; gap: 4px; width: 120px }
+.ws-photo figcaption { font-size: 12px; color: var(--ink-3) }
 .pu-photos img { width: 120px; height: 90px; object-fit: cover; border-radius: var(--r-sm, 6px); border: 1px solid var(--line) }
 @media (max-width: 640px) {
   .pu-line { grid-template-columns: 1fr 1fr; }

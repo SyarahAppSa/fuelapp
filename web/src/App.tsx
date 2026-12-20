@@ -6,7 +6,7 @@ import {
   Building, Camera, ChartColumn, CircleX, ClipboardList, Clock, Database, Eye, EyeOff, FileChartColumn, FileCheck, Gauge, IdCard, KeyRound, ListTodo, LoaderCircle,
   Lock, LogIn, Package, FileText, ReceiptText, FileSignature, Handshake, Wallet, Receipt, CircleDollarSign, ChartNoAxesCombined, PackageCheck, Scale, ShieldCheck, Siren, Truck, User, UserRoundCheck, Users as UsersIcon, Workflow, type LucideIcon,
   ClipboardCheck, GitCompareArrows, HardHat, PauseCircle, Landmark, Boxes, Cog, FileSpreadsheet, LayoutGrid, Timer,
-  ShoppingCart, FileSearch, PackageOpen, Undo2, Ship, BadgeCheck, Warehouse, ArrowLeftRight, PackageMinus, ClipboardPen, Wrench, CalendarClock, Coins,
+  ShoppingCart, FileSearch, PackageOpen, Undo2, Ship, BadgeCheck, Warehouse, ArrowLeftRight, PackageMinus, ClipboardPen, Wrench, CalendarClock, Coins, CarFront, UserRound, Settings2,
 } from 'lucide-react'
 import { api, can, enrollMfa, login, moduleOn, verifyMfa, type LoginStep, type Me } from './api'
 import { Sidebar, Topbar, type NavItem } from './shell'
@@ -60,6 +60,7 @@ import { CertificatesList, CertificateView, ChangeOrderForm, ChangeOrderView, Ch
 import { CostCenterView, CostCenters, Downtime } from './pages/ProjectOps'
 import { AdjustmentView, AdjustmentsPage, IssueView, IssuesPage, ItemView, ItemsPage, StockPage, StocktakeView, StocktakesPage, TransferView, TransfersPage, WarehousesPage } from './purchasing/Inventory'
 import { LandedCostsPage, MatchesPage, OrderView, OrdersPage, ReceiptView, ReceiptsPage, RequestView, RequestsPage, ReturnsPage, RfqView, RfqsPage, SuppliersPage } from './purchasing/Purchasing'
+import { WsCustomerView, WsCustomersPage, WsJobView, WsJobsPage, WsReportsPage, WsSetupPage } from './purchasing/Workshop'
 import { MaintenanceCosts, PlansPage, VehicleHistory, WorkOrderView, WorkOrdersPage } from './purchasing/Maintenance'
 
 export function useMe() {
@@ -180,7 +181,7 @@ function Layout() {
   // «وحدات النظام»: a module the company turned off leaves the menu (its pages show «غير مفعّلة», its API answers 403)
   const logi = moduleOn(me, 'logistics'), proj = moduleOn(me, 'projects')
   // «المشتريات» / «المستودعات» / «الصيانة»: each a module of its own, with separate duties (request, approve, buy, receive, keep, approve adjustments)
-  const purOn = moduleOn(me, 'purchasing'), whOn = moduleOn(me, 'warehouses'), mntOn = moduleOn(me, 'maintenance')
+  const purOn = moduleOn(me, 'purchasing'), whOn = moduleOn(me, 'warehouses'), mntOn = moduleOn(me, 'maintenance'), wsOn = moduleOn(me, 'workshop'), wsR = can(me, 'Maintenance') || can(me, 'Costs')
   const buyer = can(me, 'Purchasing'), anyPur = buyer || can(me, 'PurchaseRequest') || can(me, 'PurchaseApprove') || can(me, 'Receiving')
   const anyWh = can(me, 'Warehouses') || can(me, 'StockApprove') || can(me, 'Receiving') || buyer
   const links: NavItem[] = [
@@ -230,6 +231,10 @@ function Layout() {
     { to: '/maintenance/work-orders', label: 'أوامر الصيانة', icon: Wrench, group: 'الصيانة', show: mntOn && can(me, 'Maintenance') },
     { to: '/maintenance/plans', label: 'الصيانة الوقائية', icon: CalendarClock, group: 'الصيانة', show: mntOn && can(me, 'Maintenance') },
     { to: '/maintenance/costs', label: 'تكاليف الصيانة', icon: ChartColumn, group: 'الصيانة', show: mntOn && can(me, 'Maintenance') },
+    { to: '/workshop/jobs', label: 'أوامر الخدمة', icon: CarFront, group: 'مركز الخدمة', show: wsOn && wsR },
+    { to: '/workshop/customers', label: 'العملاء والمركبات', icon: UserRound, group: 'مركز الخدمة', show: wsOn && wsR },
+    { to: '/workshop/reports', label: 'تقارير مركز الخدمة', icon: ChartColumn, group: 'مركز الخدمة', show: wsOn && wsR },
+    { to: '/workshop/setup', label: 'إعدادات مركز الخدمة', icon: Settings2, group: 'مركز الخدمة', show: wsOn && wsR },
     { to: '/invoices', label: 'الفواتير', icon: ReceiptText, group: 'المالية', show: can(me, 'Costs') },
     { to: '/aging', label: 'أعمار الديون', icon: Scale, group: 'المالية', show: can(me, 'Costs') },
     { to: '/allowances', label: 'ردود السائقين', icon: Wallet, group: 'المالية', show: can(me, 'Costs') && logi },
@@ -340,6 +345,12 @@ function Layout() {
             <Route path="/maintenance/work-orders/:id" element={<Gate me={me} module="maintenance"><WorkOrderView /></Gate>} />
             <Route path="/maintenance/plans" element={<Gate me={me} module="maintenance"><PlansPage /></Gate>} />
             <Route path="/maintenance/costs" element={<Gate me={me} module="maintenance"><MaintenanceCosts /></Gate>} />
+            <Route path="/workshop/jobs" element={<Gate me={me} module="workshop"><WsJobsPage /></Gate>} />
+            <Route path="/workshop/jobs/:id" element={<Gate me={me} module="workshop"><WsJobView /></Gate>} />
+            <Route path="/workshop/customers" element={<Gate me={me} module="workshop"><WsCustomersPage /></Gate>} />
+            <Route path="/workshop/customers/:id" element={<Gate me={me} module="workshop"><WsCustomerView /></Gate>} />
+            <Route path="/workshop/reports" element={<Gate me={me} module="workshop"><WsReportsPage /></Gate>} />
+            <Route path="/workshop/setup" element={<Gate me={me} module="workshop"><WsSetupPage /></Gate>} />
             <Route path="/maintenance/vehicles/:id" element={<Gate me={me} module="maintenance"><VehicleHistory /></Gate>} />
             <Route path="/invoices" element={<Invoices />} />
             <Route path="/invoices/:id" element={<InvoiceView />} />
