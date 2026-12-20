@@ -44,14 +44,13 @@ export default function AcctAssets() {
         { key: 'st', header: 'الحالة', render: x => <StateBadge status={x.status} label={x.statusLabel} /> },
       ]} />
     </Card>
-    {form && <AssetForm onClose={() => setForm(false)} />}
+    {form && <AssetForm onClose={() => setForm(false)} run={run} />}
     {dep && <DepreciationModal onClose={() => setDep(false)} run={run} />}
     {open && <AssetDrawer id={open} onClose={() => setParams({})} />}
   </>
 }
 
-function AssetForm({ onClose }: { onClose: () => void }) {
-  const run = useRun()
+function AssetForm({ onClose, run }: { onClose: () => void; run: ReturnType<typeof useRun> }) {
   const vehicles = useVehicles()
   const [v, setV] = useState({ code: '', name: '', category: 'Truck', vehicleId: '', cost: '', salvage: '0', lifeMonths: '60', inService: today(), depreciated: '0', depreciatedTo: '', notes: '', funding: 'none', bankAccountId: '', supplier: '' })
   const set = (k: keyof typeof v) => (e: { target: { value: string } }) => setV({ ...v, [k]: e.target.value })
@@ -145,6 +144,7 @@ function AssetDrawer({ id, onClose }: { id: string; onClose: () => void }) {
 /* ---------------- budgets ---------------- */
 
 export function AcctBudgets() {
+  const run = useRun()
   const st = useAcct()
   const [params, setParams] = useSearchParams()
   const open = params.get('open')
@@ -154,6 +154,7 @@ export function AcctBudgets() {
   return <>
     <PageHeader title="الموازنات" icon={Target} subtitle="موازنة سنوية لكل حساب إيراد أو مصروف، لكل مشروع أو شاحنة، مع الفعلي من الأستاذ وتنبيه عند بلوغ نسبة الحد."
       actions={st.can.edit && <Button variant="primary" icon={Plus} onClick={() => setForm(true)}>موازنة</Button>} />
+    {run.banner}
     {!open && <Card flush>
       <DataTable rows={list.data} rowKey={b => b.id} loading={list.isLoading} empty="لا موازنات." onRowClick={b => setParams({ open: b.id })} columns={[
         { key: 'n', header: 'الموازنة', sm: 'lead', render: b => <b>{b.name}</b> }, { key: 'y', header: 'السنة', render: b => b.year },
@@ -161,7 +162,7 @@ export function AcctBudgets() {
         { key: 'a', header: 'التنبيه عند', render: b => `${Math.round(b.alertPct * 100)}%` }]} />
     </Card>}
     {open && <BudgetReport id={open} onBack={() => setParams({})} />}
-    {form && <BudgetForm onClose={() => setForm(false)} />}
+    {form && <BudgetForm onClose={() => setForm(false)} run={run} />}
   </>
 }
 
@@ -190,8 +191,7 @@ function BudgetReport({ id, onBack }: { id: string; onBack: () => void }) {
 }
 
 interface BLine { accountId: string; contractId: string; vehicleId: string; annual: string }
-function BudgetForm({ onClose }: { onClose: () => void }) {
-  const run = useRun()
+function BudgetForm({ onClose, run }: { onClose: () => void; run: ReturnType<typeof useRun> }) {
   const projects = useProjects()
   const vehicles = useVehicles()
   const years = useQuery({ queryKey: ['acct', 'periods'], queryFn: () => api<R[]>('/api/accounting/periods') })

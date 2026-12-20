@@ -3,7 +3,7 @@
 // cost centres by percent, foreign currency at a rate), and the chart of accounts as a tree with balances.
 import { useMemo, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { BookOpen, ListChecks, Plus, Trash2, Undo2, Split } from 'lucide-react'
 import { api } from '../api'
 import { Alert, Badge, Button, Card, Collapsible, DataTable, Drawer, Field, Modal, PageHeader, StatusTabs, Toolbar, SearchInput, useDebounced } from '../ds'
@@ -116,6 +116,7 @@ const blank = (): Line => ({ accountId: '', debit: '', credit: '', memo: '', con
 export function JournalForm() {
   const { id } = useParams()
   const nav = useNavigate()
+  const qc = useQueryClient()
   const st = useAcct()
   const projects = useProjects()
   const vehicles = useVehicles()
@@ -152,6 +153,7 @@ export function JournalForm() {
     }
     try {
       const r = id ? await putJson<R>(`/api/accounting/journal/${id}`, body) : await postJson<R>('/api/accounting/journal', body)
+      qc.invalidateQueries({ queryKey: ['acct'] })
       nav(`/accounting/journal/${r.id ?? id}`)
     } catch (e) { setErr((e as Error).message) } finally { setBusy(false) }
   }

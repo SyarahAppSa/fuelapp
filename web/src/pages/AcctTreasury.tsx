@@ -2,7 +2,7 @@
 // cheques (received post-dated, deposit, collect, bounce; issued and cleared); cash custody with settlement; bank facilities (docs/ACCOUNTING.md).
 import { useMemo, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeftRight, Banknote, FileText, HandCoins, Landmark, Plus, Printer, ReceiptText } from 'lucide-react'
 import { api } from '../api'
 import { Alert, Badge, Button, Card, DataTable, Drawer, Field, Modal, PageHeader, SearchInput, StatStrip, StatTile, StatusTabs, Tabs, Toolbar } from '../ds'
@@ -55,6 +55,7 @@ export default function AcctVouchers() {
 
 function VoucherForm({ kind, onClose }: { kind: '' | 'Receipt' | 'Payment' | 'Transfer'; onClose: () => void }) {
   const nav = useNavigate()
+  const qc = useQueryClient()
   const projects = useProjects()
   const [party, setParty] = useState({ kind: kind === 'Payment' ? 'Carrier' : 'Customer', id: '', name: '' })
   const [bank, setBank] = useState('')
@@ -92,6 +93,7 @@ function VoucherForm({ kind, onClose }: { kind: '' | 'Receipt' | 'Payment' | 'Tr
       }
       const path = kind === 'Receipt' ? 'receipts' : kind === 'Payment' ? 'payments' : 'transfers'
       const r = await postJson<R>(`/api/accounting/vouchers/${path}`, body)
+      qc.invalidateQueries()   // balances, statements and open documents changed
       onClose(); nav(`/accounting/vouchers/${r.id}`)
     } catch (x) { setErr((x as Error).message) } finally { setBusy(false) }
   }
@@ -230,7 +232,7 @@ export function AcctCheques() {
         </span> },
       ]} />
     </Card>
-    {form && <ChequeForm dir={dir} onClose={() => setForm(false)} />}
+    {form && <ChequeForm dir={dir} onClose={() => setForm(false)} run={run} />}
     {action && <ChequeAction {...action} onClose={() => setAction(null)} run={run} />}
   </>
 }
@@ -249,9 +251,8 @@ function ChequeAction({ id, kind, no, onClose, run }: { id: string; kind: string
   </Modal>
 }
 
-function ChequeForm({ dir, onClose }: { dir: string; onClose: () => void }) {
+function ChequeForm({ dir, onClose, run }: { dir: string; onClose: () => void; run: ReturnType<typeof useRun> }) {
   const nav = useNavigate()
-  const run = useRun()
   const [party, setParty] = useState({ kind: dir === 'Received' ? 'Customer' : 'Carrier', id: '', name: '' })
   const [f, setF] = useState({ chequeNo: '', bankName: '', amount: '', issueDate: today(), dueDate: today(), bank: '', memo: '' })
   const [clientId] = useState(newId)
@@ -286,6 +287,7 @@ function ChequeForm({ dir, onClose }: { dir: string; onClose: () => void }) {
 /* ---------------- cash custody ---------------- */
 
 export function AcctCashCustody() {
+  const run = useRun()
   const st = useAcct()
   const [params, setParams] = useSearchParams()
   const open = params.get('open')
@@ -295,6 +297,7 @@ export function AcctCashCustody() {
   return <>
     <PageHeader title="العهد النقدية" icon={HandCoins} subtitle="صرف العهدة للسائق أو الموظف، وتسويتها بإيصالات المصروفات (مع الضريبة والرحلة والشاحنة) وإرجاع المتبقي."
       actions={st.can.pay && <Button variant="primary" icon={Plus} onClick={() => setForm(true)}>صرف عهدة</Button>} />
+    {run.banner}
     <StatStrip label="العهد المفتوحة لكل حامل" min={170}>
       {((list.data?.holders ?? []) as R[]).map(h => <StatTile key={h.holder} label={h.holder} value={<Amt v={h.remaining} />} sub={`${h.count} عهدة · منذ ${h.oldest}`} />)}
     </StatStrip>
@@ -307,13 +310,12 @@ export function AcctCashCustody() {
         { key: 'st', header: 'الحالة', render: c => <span className="row" style={{ gap: 4 }}><StateBadge status={c.status === 'Open' ? 'Pending' : 'Settled'} label={c.statusLabel} />{c.status === 'Open' && c.ageDays > 30 && <Badge tone="warn">{c.ageDays} يوم</Badge>}</span> },
       ]} />
     </Card>
-    {form && <CustodyForm onClose={() => setForm(false)} />}
+    {form && <CustodyForm onClose={() => setForm(false)} run={run} />}
     {open && <CustodyDrawer id={open} onClose={() => setParams({})} />}
   </>
 }
 
-function CustodyForm({ onClose }: { onClose: () => void }) {
-  const run = useRun()
+function CustodyForm({ onClose, run }: { onClose: () => void; run: ReturnType<typeof useRun> }) {
   const projects = useProjects()
   const [holder, setHolder] = useState({ kind: 'Driver', id: '', name: '' })
   const [bank, setBank] = useState('')
@@ -399,6 +401,7 @@ function CustodyDrawer({ id, onClose }: { id: string; onClose: () => void }) {
 
 const FAC_KINDS: [string, string][] = [['Overdraft', 'حساب جاري مدين'], ['Loan', 'قرض'], ['Guarantee', 'خطاب ضمان'], ['LetterOfCredit', 'اعتماد مستندي'], ['CardLimit', 'حد بطاقة ائتمانية']]
 export function AcctFacilities() {
+  const run = useRun()
   const st = useAcct()
   const banks = useBanks()
   const [edit, setEdit] = useState<R | null>(null)
@@ -409,6 +412,7 @@ export function AcctFacilities() {
   return <>
     <PageHeader title="التسهيلات البنكية والبطاقات" icon={Landmark} subtitle="الحدود الممنوحة والمستخدم منها (من رصيد الحساب في الأستاذ) والمتاح وتاريخ الانتهاء."
       actions={st.can.close && <Button variant="primary" icon={Plus} onClick={() => setEdit({ kind: 'Overdraft', isActive: true })}>تسهيل</Button>} />
+    {run.banner}
     <StatStrip label="الإجمالي" min={150}>
       <StatTile label="الحدود" value={<Amt v={t.limit} zero="0.00" />} /><StatTile label="المستخدم" value={<Amt v={t.used} zero="0.00" />} />
       <StatTile label="المتاح" value={<Amt v={t.available} zero="0.00" />} />
@@ -425,12 +429,11 @@ export function AcctFacilities() {
     {cards.length > 0 && <Card flush title="البطاقات الائتمانية" sub="حسابات من نوع «بطاقة» في البنوك والصناديق.">
       <DataTable rows={cards} rowKey={b => b.id} columns={[{ key: 'n', header: 'البطاقة', sm: 'lead', render: b => b.name }, { key: 'b', header: 'الرصيد', num: true, render: b => <Amt v={b.balance} /> }]} />
     </Card>}
-    {edit && <FacilityForm f={edit} onClose={() => setEdit(null)} />}
+    {edit && <FacilityForm f={edit} onClose={() => setEdit(null)} run={run} />}
   </>
 }
 
-function FacilityForm({ f, onClose }: { f: R; onClose: () => void }) {
-  const run = useRun()
+function FacilityForm({ f, onClose, run }: { f: R; onClose: () => void; run: ReturnType<typeof useRun> }) {
   const [v, setV] = useState({ name: f.name ?? '', kind: f.kind ?? 'Overdraft', bankName: f.bankName ?? '', accountId: f.accountId ?? '', limit: String(f.limit ?? ''), rate: f.rate == null ? '' : String(f.rate),
     start: f.start ?? '', expiry: f.expiry ?? '', manualUsed: f.manualUsed == null ? '' : String(f.manualUsed), notes: f.notes ?? '', isActive: f.isActive ?? true })
   const set = (k: keyof typeof v) => (e: { target: { value: string } }) => setV({ ...v, [k]: e.target.value })

@@ -387,18 +387,22 @@ public class TripFinanceController(FuelUpDb db, ActorAccessor actor, ProfitServi
         var checks = new List<object>();
         void Check(string key, string label, bool ok, string detail, string? evidence = null) => checks.Add(new { key, label, ok, detail, evidence });
         Check("order", "طلب العميل", order != null, order is null ? "الرحلة بلا طلب" : $"الطلب {order.No} بكمية {order.Qty:#,0}", order is null ? null : $"/orders/{order.Id}");
-        Check("qty", "كمية التسليم", delivered > 0 && (order is null || Math.Abs(delivered - order.Qty) <= order.Qty * 0.005m),
-            $"مسلّم {delivered:#,0} لتر · محمّل {loaded:#,0}" + (order is null ? "" : $" · مطلوب {order.Qty:#,0}"),
+        // the delivered quantity: received at the stations, against the loaded quantity (0.5%) and within what the order asked for (all its trips)
+        var orderDelivered = order is null ? 0 : (await db.Trips.Where(x => x.OrderId == order.Id && x.Status != TripStatus.Cancelled).SelectMany(x => x.Deliveries).Select(d => d.Received ?? 0).ToListAsync()).Sum();
+        Check("qty", "كمية التسليم", delivered > 0 && (loaded == 0 || Math.Abs(loaded - delivered) <= loaded * 0.005m) && (order is null || orderDelivered <= order.Qty * 1.005m),
+            $"مسلّم {delivered:#,0} لتر · محمّل {loaded:#,0}" + (order is null ? "" : $" · الطلب {order.Qty:#,0} (مسلّم من كل رحلاته {orderDelivered:#,0})"),
             string.Join("، ", trip.Deliveries.Select(d => $"محطة {d.Seq}: {d.Site}" + (d.ReceiptNo is null ? "" : $" · سند {d.ReceiptNo}") + (d.TicketNo is null ? "" : $" · تذكرة {d.TicketNo}") + (d.MeterBefore is { } s && d.MeterAfter is { } e ? $" · العداد {s:#,0} → {e:#,0}" : ""))));
         Check("price", "السعر المعتمد", trip.Rate is > 0, trip.Rate is { } rt ? $"سعر الرحلة {rt:#,0.00}" : "لا سعر معتمد للرحلة");
-        var billedQty = invLines.Where(l => l.Status == InvoiceStatus.Issued).Sum(l => l.Qty);
+        // a trip line bills one trip (flat price) or the delivered litres; the trip is billed once
+        bool QtyOk(decimal q) => q == 1 || Math.Abs(q - delivered) < 0.5m;
+        var issuedTrip = invLines.Where(l => l.Status == InvoiceStatus.Issued && l.Kind == "Trip").ToList();
         if (invLines.Count > 0)
-            Check("invoice", "مطابقة الفاتورة", invLines.All(l => l.Rate == trip.Rate || l.Kind != "Trip") && (billedQty == 0 || Math.Abs(billedQty - delivered) < 0.5m),
-                string.Join("، ", invLines.Select(l => $"{l.No}: {l.Qty:#,0} × {l.Rate:#,0.00} = {l.Amount:#,0.00} ({(l.Status == InvoiceStatus.Issued ? "صادرة" : "مسودة")})")), $"/invoices/{invLines[0].Id}");
+            Check("invoice", "مطابقة الفاتورة", issuedTrip.Count <= 1 && invLines.Where(l => l.Kind == "Trip").All(l => QtyOk(l.Qty)),
+                string.Join("، ", invLines.Select(l => $"{l.No}: {l.Qty:#,0.##} × {l.Rate:#,0.00} = {l.Amount:#,0.00} ({(l.Status == InvoiceStatus.Issued ? "صادرة" : "مسودة")})")), $"/invoices/{invLines[0].Id}");
         // the certificate (مستخلص) when the trip is claimed in one: approved quantity against the delivered one
         var certLine = await db.Set<CertificateLine>().Where(l => l.TripId == id).Join(db.Set<ProgressCertificate>(), l => l.CertificateId, c => c.Id, (l, c) => new { c.Id, c.No, l.Qty, l.ApprovedQty, l.Amount, l.ApprovedAmount }).FirstOrDefaultAsync();
         if (certLine != null)
-            Check("certificate", "المستخلص", certLine.ApprovedQty is null || Math.Abs(certLine.ApprovedQty.Value - delivered) < 0.5m,
+            Check("certificate", "المستخلص", QtyOk(certLine.Qty) && (certLine.ApprovedQty is null || certLine.ApprovedQty == certLine.Qty),
                 $"{certLine.No}: مطالب {certLine.Qty:#,0} · معتمد {(certLine.ApprovedQty is { } aq ? aq.ToString("#,0") : "—")} · {certLine.ApprovedAmount ?? certLine.Amount:#,0.00}", $"/projects/certificates/{certLine.Id}");
         var corrections = await db.Set<TripCorrection>().Where(c => c.TripId == id).Select(c => new { c.Field, c.OldValue, c.NewValue, c.Reason, c.At }).ToListAsync();
         return Ok(new

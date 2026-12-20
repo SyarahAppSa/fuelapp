@@ -11,6 +11,7 @@ import { AccountSelect, Amt, DocLink, EntryLink, FileButton, NotSetUp, Period, S
 const KINDS: [Bank['kind'], string][] = [['Bank', 'بنك'], ['Cash', 'صندوق'], ['Card', 'بطاقة'], ['Cheques', 'حافظة شيكات']]
 
 export default function AcctBanks() {
+  const run = useRun()
   const st = useAcct()
   const banks = useBanks(!!st.data?.initialized)
   const [edit, setEdit] = useState<Partial<Bank> | null>(null)
@@ -20,6 +21,7 @@ export default function AcctBanks() {
     <PageHeader title="البنوك والصناديق" icon={Landmark} subtitle="كل حساب بنكي أو صندوق أو بطاقة مربوط بحسابه في دليل الحسابات؛ الرصيد من دفتر الأستاذ."
       actions={<>{st.can.close && <Button variant="primary" icon={Plus} onClick={() => setEdit({ kind: 'Bank', currency: 'SAR', isActive: true })}>حساب</Button>}
         <Button to="/accounting/vouchers?new=Transfer" icon={Receipt}>تحويل بين الحسابات</Button></>} />
+    {run.banner}
     <StatStrip label="الأرصدة" min={150}>
       {KINDS.map(([k, l]) => { const s = rows.filter(b => b.kind === k); return s.length ? <StatTile key={k} label={l} value={<Amt v={s.reduce((t, b) => t + b.balance, 0)} zero="0.00" />} sub={`${s.length} حساب`} /> : null })}
     </StatStrip>
@@ -36,12 +38,11 @@ export default function AcctBanks() {
         </span> },
       ]} />
     </Card>
-    {edit && <BankForm b={edit} onClose={() => setEdit(null)} />}
+    {edit && <BankForm b={edit} onClose={() => setEdit(null)} run={run} />}
   </>
 }
 
-function BankForm({ b, onClose }: { b: Partial<Bank>; onClose: () => void }) {
-  const run = useRun()
+function BankForm({ b, onClose, run }: { b: Partial<Bank>; onClose: () => void; run: ReturnType<typeof useRun> }) {
   const [v, setV] = useState({ name: b.name ?? '', kind: b.kind ?? 'Bank', bankName: b.bankName ?? '', iban: b.iban ?? '', accountId: b.accountId ?? '', currency: b.currency ?? 'SAR', isActive: b.isActive ?? true, isDefault: b.isDefault ?? false })
   return <Drawer open onClose={onClose} title={b.id ? b.name : 'حساب بنكي / صندوق'} footer={<><Button onClick={onClose}>إلغاء</Button><Button variant="primary" type="submit" form="acct-bank" loading={run.busy}>حفظ</Button></>}>
     <form id="acct-bank" className="acct-form-col" onSubmit={e => {
@@ -127,15 +128,14 @@ export function AcctReconciliation() {
         { key: 'm', header: 'البيان', render: b => b.memo }, { key: 'doc', header: 'المستند', render: b => b.docNo ? <DocLink link={b.link}>{b.docNo}</DocLink> : '—' },
         { key: 'a', header: 'المبلغ', num: true, render: b => <Amt v={b.amount} /> }]} />
     </Card>
-    {imp && <ImportStatement bankId={bankId} onClose={() => setImp(false)} />}
+    {imp && <ImportStatement bankId={bankId} onClose={() => setImp(false)} run={run} />}
     {match && <MatchModal line={match} book={(d?.book ?? []) as R[]} onClose={() => setMatch(null)} run={run} />}
     {book && <BookModal line={book} onClose={() => setBook(null)} run={run} />}
     <LockModal open={lock} bankId={bankId} onClose={() => setLock(false)} run={run} />
   </>
 }
 
-function ImportStatement({ bankId, onClose }: { bankId: string; onClose: () => void }) {
-  const run = useRun()
+function ImportStatement({ bankId, onClose, run }: { bankId: string; onClose: () => void; run: ReturnType<typeof useRun> }) {
   const [file, setFile] = useState<File | null>(null)
   const [m, setM] = useState({ headerRow: '1', dateCol: '1', descriptionCol: '2', refCol: '3', amountCol: '4', debitCol: '', creditCol: '', dateFormat: '', opening: '', closing: '' })
   const [prev, setPrev] = useState<R | null>(null)
@@ -259,7 +259,7 @@ export function AcctVat() {
           { key: 'l', header: 'الوصف', sm: 'lead', render: b => b.label },
           { key: 'a', header: 'المبلغ', num: true, render: b => b.amount ? <button className="linkbtn" data-box-amount={b.amount} onClick={() => setDrill(b.no)}><Amt v={b.amount} /></button> : <Amt v={b.amount} /> },
           { key: 'j', header: 'التعديل', num: true, render: b => <Amt v={b.adjustment} /> },
-          { key: 'v', header: 'الضريبة', num: true, render: b => b.vat ? <button className="linkbtn" data-box-vat={b.vat} onClick={() => setDrill(b.no)}><Amt v={b.vat} strong={b.no === 16} /></button> : <Amt v={b.vat} /> },
+          { key: 'v', header: 'الضريبة', num: true, render: b => <span data-vat={b.vat}>{b.vat && b.no !== 16 ? <button className="linkbtn" data-box-vat={b.vat} onClick={() => setDrill(b.no)}><Amt v={b.vat} /></button> : <Amt v={b.vat} strong={b.no === 16} />}</span> },
         ]} />
       </Card>
       {d && <Card title="المطابقة مع دفتر الأستاذ" data-vat-recon>
