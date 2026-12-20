@@ -5,7 +5,7 @@ import qrcode from 'qrcode-generator'
 import {
   Building, Camera, ChartColumn, CircleX, ClipboardList, Clock, Database, Eye, EyeOff, FileChartColumn, FileCheck, Gauge, IdCard, KeyRound, ListTodo, LoaderCircle,
   Lock, LogIn, Package, FileText, ReceiptText, FileSignature, Handshake, Wallet, Receipt, CircleDollarSign, ChartNoAxesCombined, PackageCheck, Scale, ShieldCheck, Siren, Truck, User, UserRoundCheck, Users as UsersIcon, Workflow, type LucideIcon,
-  ClipboardCheck, GitCompareArrows, HardHat, PauseCircle, Landmark, Boxes, Cog, FileSpreadsheet, LayoutGrid, Timer,
+  ClipboardCheck, GitCompareArrows, HardHat, PauseCircle, Landmark, Boxes, Cog, FileSpreadsheet, LayoutGrid, Timer, ShieldCheck as EInvoiceIcon,
 } from 'lucide-react'
 import { api, can, enrollMfa, login, moduleOn, verifyMfa, type LoginStep, type Me } from './api'
 import { Sidebar, Topbar, type NavItem } from './shell'
@@ -41,6 +41,7 @@ import Contracts from './pages/Contracts'
 import ContractView from './pages/ContractView'
 import Invoices, { InvoiceView } from './pages/Invoices'
 import AgingPage from './pages/Aging'
+import EInvoicingMonitor, { EInvoicingSettings } from './pages/EInvoicing'
 import Quotes, { QuoteNew, QuoteView } from './pages/Quotes'
 import Allowances from './pages/Allowances'
 import CarrierBills from './pages/CarrierBills'
@@ -206,6 +207,7 @@ function Layout() {
     { to: '/my-custody', label: 'عهدتي', icon: PackageCheck, group: 'الأسطول والعهد', show: !!me?.driverId },
     { to: '/invoices', label: 'الفواتير', icon: ReceiptText, group: 'المالية', show: can(me, 'Costs') },
     { to: '/aging', label: 'أعمار الديون', icon: Scale, group: 'المالية', show: can(me, 'Costs') },
+    { to: '/einvoicing', label: 'الفوترة الإلكترونية', icon: EInvoiceIcon, group: 'المالية', show: can(me, 'EInvoicing') },
     { to: '/allowances', label: 'ردود السائقين', icon: Wallet, group: 'المالية', show: can(me, 'Costs') && logi },
     { to: '/carrier-bills', label: 'فواتير الناقلين', icon: Receipt, group: 'المالية', show: can(me, 'Costs') && logi },
     { to: '/costs', label: 'تكاليف التشغيل', icon: CircleDollarSign, group: 'المالية', show: can(me, 'Costs') && logi },
@@ -289,6 +291,8 @@ function Layout() {
             <Route path="/invoices" element={<Invoices />} />
             <Route path="/invoices/:id" element={<InvoiceView />} />
             <Route path="/aging" element={<AgingPage />} />
+            <Route path="/einvoicing" element={can(me, 'EInvoicing') ? <EInvoicingMonitor /> : <Navigate to="/" replace />} />
+            <Route path="/einvoicing/settings" element={can(me, 'EInvoicing') ? <EInvoicingSettings /> : <Navigate to="/" replace />} />
             <Route path="/carriers" element={<Gate me={me} module="logistics"><Carriers /></Gate>} />
             <Route path="/allowances" element={<Gate me={me} module="logistics"><Allowances /></Gate>} />
             <Route path="/carrier-bills" element={<Gate me={me} module="logistics"><CarrierBills /></Gate>} />

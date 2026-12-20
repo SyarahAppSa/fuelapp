@@ -339,8 +339,9 @@ public class EInvoicingController(FuelUpDb db, ZatcaDb zdb, ActorAccessor actor,
     public async Task<IActionResult> Xml(Guid id, [FromQuery] bool cleared = true)
     {
         var a = await actor.GetAsync();
+        if (!a.Can(Section.EInvoicing) && !a.Can(Section.Costs)) throw new ForbiddenException();
         var d = await zdb.Documents.FirstOrDefaultAsync(x => x.Id == id) ?? throw new NotFoundException("المستند الإلكتروني");
-        if (!a.Can(Section.EInvoicing) && !(d.SourceKind == InvoiceEInvoicing.Kind && a.Can(Section.Costs))) throw new ForbiddenException();
+        if (!a.Can(Section.EInvoicing) && d.SourceKind != InvoiceEInvoicing.Kind) throw new ForbiddenException();   // Costs alone: the e-invoices of customer invoices only
         var xml = cleared && d.ClearedXml != null ? d.ClearedXml : d.Xml;
         audit.Write(a, "einvoicing", d.Id, "تنزيل XML الفاتورة الإلكترونية", $"{d.SourceNo} · {(xml == d.ClearedXml ? "النسخة المعتمدة من الهيئة" : "النسخة الموقعة")}");
         await db.SaveChangesAsync();
@@ -352,8 +353,9 @@ public class EInvoicingController(FuelUpDb db, ZatcaDb zdb, ActorAccessor actor,
     public async Task<IActionResult> Pdf(Guid id)
     {
         var a = await actor.GetAsync();
+        if (!a.Can(Section.EInvoicing) && !a.Can(Section.Costs)) throw new ForbiddenException();
         var d = await zdb.Documents.FirstOrDefaultAsync(x => x.Id == id) ?? throw new NotFoundException("المستند الإلكتروني");
-        if (!a.Can(Section.EInvoicing) && !(d.SourceKind == InvoiceEInvoicing.Kind && a.Can(Section.Costs))) throw new ForbiddenException();
+        if (!a.Can(Section.EInvoicing) && d.SourceKind != InvoiceEInvoicing.Kind) throw new ForbiddenException();   // Costs alone: the e-invoices of customer invoices only
         var co = await CompanyProfile.LoadAsync(db);
         var pdf = Render(ReadableDoc(d), co with { Name = ReadableInvoice.Parse(d.Xml).Seller.Name is { Length: > 0 } n ? n : co.Name });
         audit.Write(a, "einvoicing", d.Id, "تنزيل النسخة المقروءة للفاتورة الإلكترونية", d.SourceNo);
