@@ -52,6 +52,16 @@ public enum Section
     AcctPay,
     /// <summary>«إقفال الفترات»: Edit opens / soft-closes / closes periods and years and sets up accounting for the company.</summary>
     AcctClose,
+    // «التجارة والخدمات اللوجستية» (docs/TRADE.md): View reads, Edit records; approving (payment requests, invoices, closing complaints,
+    // activating storage contracts) needs the module's Edit AND «الاعتماد: تعديل».
+    /// <summary>«علاقات العملاء».</summary>
+    Crm,
+    /// <summary>«التخليص الجمركي».</summary>
+    Customs,
+    /// <summary>«الشحن الدولي».</summary>
+    Shipping,
+    /// <summary>«ساحات التخزين».</summary>
+    Yards,
 }
 
 public enum PermissionLevel { None = 0, View = 1, Edit = 2 }

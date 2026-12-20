@@ -3,15 +3,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Bell as BellIcon, ChevronDown, LogOut, Menu, Moon, PanelRightClose, PanelRightOpen, Search, ShieldCheck, Sun, Monitor, Truck, FileCheck, Package, Settings, HardHat, Handshake, Landmark, UsersRound, Calculator, type LucideIcon } from 'lucide-react'
+import { Bell as BellIcon, ChevronDown, LogOut, Menu, Moon, PanelRightClose, PanelRightOpen, Search, ShieldCheck, Sun, Monitor, Truck, FileCheck, Package, Settings, HardHat, Handshake, Landmark, UsersRound, Calculator, Ship, type LucideIcon } from 'lucide-react'
 import { api, ksa, logout, post, type Me } from './api'
 import { Avatar, useTheme, type ThemeChoice } from './ds'
 
 export interface NavItem { to: string; label: string; icon: LucideIcon; group: string; show: boolean; badge?: 'disruptions' | 'inbox' }
-export const NAV_GROUPS = ['يومي', 'التقارير', 'التشغيل', 'المبيعات والعقود', 'المشاريع', 'التوثيق والمطابقة', 'الأسطول والعهد', 'المالية', 'المحاسبة', 'الموارد البشرية', 'الموارد', 'الإدارة'] as const
+export const NAV_GROUPS = ['يومي', 'التقارير', 'التشغيل', 'المبيعات والعقود', 'المشاريع', 'التجارة واللوجستيات', 'التوثيق والمطابقة', 'الأسطول والعهد', 'المالية', 'المحاسبة', 'الموارد البشرية', 'الموارد', 'الإدارة'] as const
 /** A group with one visible link shows that link at the top level; larger groups fold under a header (one open at a time, the
  *  current page's group opens by itself) — the menu stays a short list of sections, like the CRM. */
-const GROUP_ICON: Partial<Record<string, LucideIcon>> = { 'المبيعات والعقود': Handshake, 'المشاريع': HardHat, 'المالية': Landmark, 'المحاسبة': Calculator, 'التشغيل': Truck, 'التوثيق والمطابقة': FileCheck, 'الأسطول والعهد': Package, 'الموارد البشرية': UsersRound, 'الإدارة': Settings }
+const GROUP_ICON: Partial<Record<string, LucideIcon>> = { 'المبيعات والعقود': Handshake, 'المشاريع': HardHat, 'المالية': Landmark, 'المحاسبة': Calculator, 'التشغيل': Truck, 'التوثيق والمطابقة': FileCheck, 'الأسطول والعهد': Package, 'الموارد البشرية': UsersRound, 'الإدارة': Settings, 'التجارة واللوجستيات': Ship }
 /** links whose sub-pages keep them active (/orders/123 keeps «طلبات العملاء» lit) */
 const PREFIX = ['/projects/certificates', '/projects/change-orders', '/projects/contracts', '/projects/cost-centers', '/custody', '/orders', '/documents', '/fill-reports', '/loading-docs', '/sites', '/quotes', '/contracts', '/invoices', '/accounting/journal', '/accounting/vouchers', '/accounting/notes']
 

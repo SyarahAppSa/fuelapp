@@ -478,6 +478,7 @@ public partial class FuelUpDb(DbContextOptions<FuelUpDb> options, TenantContext?
         b.Entity<BudgetLine>(e => { e.ToTable("budget_lines"); e.HasIndex(x => new { x.BudgetId, x.AccountId, x.ContractId, x.VehicleId }).IsUnique(); Json(e.Property(x => x.Months)); });
         b.Entity<CurrencyRate>(e => { e.ToTable("currency_rates"); e.HasIndex(x => new { x.CompanyId, x.Code, x.From }).IsUnique(); });
 
+        TradeModel.Configure(b);   // «التجارة والخدمات اللوجستية» tables (TradeModel.cs)
         foreach (var p in b.Model.GetEntityTypes().SelectMany(t => t.GetProperties()).Where(p => p.ClrType == typeof(decimal) || p.ClrType == typeof(decimal?)))
             p.SetColumnType("numeric(14,2)");
         b.Entity<JournalEntry>().Property(x => x.Rate).HasColumnType("numeric(18,6)");
@@ -504,6 +505,7 @@ public partial class FuelUpDb(DbContextOptions<FuelUpDb> options, TenantContext?
         b.Entity<CertificateLine>().Property(x => x.PrevProgress).HasColumnType("numeric(14,3)");
         b.Entity<CertificateLine>().Property(x => x.CumProgress).HasColumnType("numeric(14,3)");
         b.Entity<CertificateEvent>().Property(x => x.Qty).HasColumnType("numeric(14,3)");
+        TradeModel.Scales(b);
 
         ConfigureHr(b);   // «الموارد البشرية والرواتب» (FuelUpDb.Hr.cs)
 

@@ -22,7 +22,8 @@ const routes = ['/', '/dashboard', '/trips', '/reports/waiting', '/fill-report',
   '/loading-docs', '/orders', '/orders/import', '/dispatch', '/disruptions', '/sites', '/returnables', '/equipment', '/admin/modules',
   '/documents', '/assign', '/meters', '/master', '/users', '/custody', '/my-custody', '/projects/certificates',
   '/projects/change-orders', '/projects/downtime', '/projects/cost-centers', '/quotes', '/quotes/new', '/contracts', '/invoices',
-  '/aging', '/carriers', '/allowances', '/carrier-bills', '/costs', '/profit'];
+  '/aging', '/carriers', '/allowances', '/carrier-bills', '/costs', '/profit',
+  '/crm', '/crm/leads', '/crm/opportunities', '/crm/tickets', '/customs', '/customs/txns', '/customs/reports', '/shipping', '/shipping/shipments', '/shipping/reports', '/yards', '/yards/items', '/yards/billing', '/yards/reports'];
 // record pages: one of each, found through the API (skipped when the list is empty)
 const detail = [
   ['/trips/', await first('/api/trips', (j) => j?.items?.[0]?.trip?.id ?? j?.items?.[0]?.id)],
