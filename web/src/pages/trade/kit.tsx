@@ -390,13 +390,13 @@ export function EventsPage({ module, back }: { module: string; back: string }) {
 // ───────────── charges and files of a record ─────────────
 
 export interface Charge { id: string; side: 'Revenue' | 'Disbursement' | 'Cost'; sideLabel: string; name: string; qty: number; rate: number; currency?: string | null; fxRate?: number | null; amount: number; vatable: boolean; vendorName?: string | null; ref?: string | null; status: string; statusLabel: string; voidReason?: string | null; invoiceId?: string | null; invoiceNo?: string | null; paymentRequestId?: string | null }
-export interface Profit { revenue: number; cost: number; disbursements: number; recovered: number; unrecovered: number; profit: number; marginPct: number; invoiced: number; uninvoiced: number }
+export interface Profit { revenue: number; cost: number; disbursements: number; recovered: number; unrecovered: number; profit: number; marginPct: number | null; invoiced: number; uninvoiced: number }
 
 export function ProfitTiles({ p }: { p?: Profit | null }) {
   if (!p) return null
   return <StatStrip label="الربحية" min={130}>
     <StatTile label="الإيراد" value={money(p.revenue)} data-k="revenue" /><StatTile label="التكلفة" value={money(p.cost)} data-k="cost" />
-    <StatTile label="الربح" value={money(p.profit)} tone={p.profit < 0 ? 'crit' : 'ok'} sub={`${p.marginPct}%`} data-k="profit" />
+    <StatTile label="الربح" value={money(p.profit)} tone={p.profit < 0 ? 'crit' : 'ok'} sub={p.marginPct == null ? 'لا إيراد بعد' : `الهامش ${p.marginPct}%`} data-k="profit" />
     <StatTile label="مصروفات على حساب العميل" value={money(p.disbursements)} sub={p.unrecovered ? `غير مستردة ${money(p.unrecovered)}` : 'مستردة'} data-k="disb" />
     <StatTile label="غير مفوتر" value={money(p.uninvoiced)} tone={p.uninvoiced ? 'warn' : ''} data-k="uninvoiced" />
   </StatStrip>

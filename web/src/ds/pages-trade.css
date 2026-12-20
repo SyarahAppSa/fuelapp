@@ -62,3 +62,9 @@
 .trade-wide td, .trade-wide th { max-width: 320px; overflow-wrap: anywhere }
 .ds-stack:has(> [data-section]) { min-width: 0 }
 [data-section] { min-width: 0; max-width: 100% }
+
+/* long descriptions (storage periods, container lists) wrap inside the stacked phone rows instead of running past the card */
+:is([data-page^="crm"], [data-page^="customs"], [data-page^="shipping"], [data-page^="yards"], [data-page^="trade"]) .ds-table td { overflow-wrap: anywhere; min-width: 0 }
+/* billing and invoice lines: the description is the point of the row, so it wraps instead of being cut */
+:is([data-page="yards-billing"], [data-page="trade-invoice"]) .ds-cell-m { white-space: normal; overflow-wrap: anywhere }
+:is([data-page="yards-billing"], [data-page="trade-invoice"]) .ds-cell { --cell-max: 100% }
