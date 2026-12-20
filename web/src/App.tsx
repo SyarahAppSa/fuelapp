@@ -6,6 +6,7 @@ import {
   Building, Camera, ChartColumn, CircleX, ClipboardList, Clock, Database, Eye, EyeOff, FileChartColumn, FileCheck, Gauge, IdCard, KeyRound, ListTodo, LoaderCircle,
   Lock, LogIn, Package, FileText, ReceiptText, FileSignature, Handshake, Wallet, Receipt, CircleDollarSign, ChartNoAxesCombined, PackageCheck, Scale, ShieldCheck, Siren, Truck, User, UserRoundCheck, Users as UsersIcon, Workflow, type LucideIcon,
   ClipboardCheck, GitCompareArrows, HardHat, PauseCircle, Landmark, Boxes, Cog, FileSpreadsheet, LayoutGrid, Timer,
+  Contact, Container, Ship, Warehouse,
 } from 'lucide-react'
 import { api, can, enrollMfa, login, moduleOn, verifyMfa, type LoginStep, type Me } from './api'
 import { Sidebar, Topbar, type NavItem } from './shell'
@@ -57,6 +58,11 @@ import DriverFile from './pages/DriverFile'
 import { Gate } from './sitegaps'
 import { CertificatesList, CertificateView, ChangeOrderForm, ChangeOrderView, ChangeOrdersList } from './pages/Projects'
 import { CostCenterView, CostCenters, Downtime } from './pages/ProjectOps'
+import Crm from './pages/trade/Crm'
+import Customs from './pages/trade/Customs'
+import Shipping from './pages/trade/Shipping'
+import Yards from './pages/trade/Yards'
+import { TradeInvoiceView } from './pages/trade/kit'
 
 export function useMe() {
   return useQuery({ queryKey: ['me'], queryFn: () => api<Me>('/api/me'), staleTime: 60_000, retry: false })
@@ -210,6 +216,10 @@ function Layout() {
     { to: '/carrier-bills', label: 'فواتير الناقلين', icon: Receipt, group: 'المالية', show: can(me, 'Costs') && logi },
     { to: '/costs', label: 'تكاليف التشغيل', icon: CircleDollarSign, group: 'المالية', show: can(me, 'Costs') && logi },
     { to: '/profit', label: 'الربحية', icon: ChartNoAxesCombined, group: 'المالية', show: can(me, 'Costs') && logi },
+    { to: '/crm', label: 'علاقات العملاء', icon: Contact, group: 'التجارة واللوجستيات', show: can(me, 'Crm') && moduleOn(me, 'crm') },
+    { to: '/customs', label: 'التخليص الجمركي', icon: Container, group: 'التجارة واللوجستيات', show: can(me, 'Customs') && moduleOn(me, 'customs') },
+    { to: '/shipping', label: 'الشحن الدولي', icon: Ship, group: 'التجارة واللوجستيات', show: can(me, 'Shipping') && moduleOn(me, 'shipping') },
+    { to: '/yards', label: 'ساحات التخزين', icon: Warehouse, group: 'التجارة واللوجستيات', show: can(me, 'Yards') && moduleOn(me, 'yards') },
     { to: '/attendance', label: 'الحضور والانصراف', icon: Clock, group: 'الموارد', show: true },
     { to: '/dashboard', label: 'لوحة التحكم', icon: ChartColumn, group: 'التقارير', show: can(me, 'Ops') },
     { to: '/reports/waiting', label: 'الانتظار عند البوابات', icon: Timer, group: 'التقارير', show: can(me, 'Ops') && logi },
@@ -294,6 +304,11 @@ function Layout() {
             <Route path="/carrier-bills" element={<Gate me={me} module="logistics"><CarrierBills /></Gate>} />
             <Route path="/costs" element={<Gate me={me} module="logistics"><Costs /></Gate>} />
             <Route path="/profit" element={<Gate me={me} module="logistics"><Profit /></Gate>} />
+            <Route path="/crm/*" element={<Gate me={me} module="crm"><Crm me={me} /></Gate>} />
+            <Route path="/customs/*" element={<Gate me={me} module="customs"><Customs me={me} /></Gate>} />
+            <Route path="/shipping/*" element={<Gate me={me} module="shipping"><Shipping me={me} /></Gate>} />
+            <Route path="/yards/*" element={<Gate me={me} module="yards"><Yards me={me} /></Gate>} />
+            <Route path="/trade/invoices/:id" element={<Gate me={me} module={['customs', 'shipping', 'yards', 'crm']}><TradeInvoiceView /></Gate>} />
           </Routes>
         </main>
       </div>

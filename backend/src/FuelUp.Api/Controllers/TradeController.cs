@@ -42,6 +42,15 @@ public class TradeController(FuelUpDb db, ActorAccessor actor, AuditWriter audit
         return a;
     }
 
+    /// <summary>Before a record is looked up by id: the account reads (or edits) at least one of the modules (billing ones, or CRM too), so a refusal
+    /// never depends on whether the id exists.</summary>
+    private async Task<Actor> AnyAsync(PermissionLevel level, bool withCrm = false)
+    {
+        var a = await actor.GetAsync(); var on = await OnAsync();
+        if (!(withCrm ? Billing.Append(Modules.Crm) : Billing).Any(m => on.GetValueOrDefault(m, true) && a.Can(TradeAccess.SectionOf(m), level))) throw new ForbiddenException();
+        return a;
+    }
+
     /// <summary>Customers for the pickers of the trade screens (any trade module the account reads), without the master-data right.</summary>
     [HttpGet("customers")]
     public async Task<IActionResult> Customers()
@@ -49,6 +58,16 @@ public class TradeController(FuelUpDb db, ActorAccessor actor, AuditWriter audit
         var a = await actor.GetAsync(); var on = await OnAsync();
         if (!Billing.Append(Modules.Crm).Any(m => on.GetValueOrDefault(m, true) && a.Can(TradeAccess.SectionOf(m)))) throw new ForbiddenException();
         return Ok(await db.Customers.OrderBy(c => c.Name).Take(ExportMode.Cap(HttpContext, 5000)).Select(c => new { c.Id, c.Name, c.Site, c.Code }).ToListAsync());
+    }
+
+    /// <summary>Office users (owner / assignee pickers of CRM activities, opportunities and complaints): active, not drivers nor portal accounts.</summary>
+    [HttpGet("users")]
+    public async Task<IActionResult> Users()
+    {
+        var a = await actor.GetAsync(); var on = await OnAsync();
+        if (!Billing.Append(Modules.Crm).Any(m => on.GetValueOrDefault(m, true) && a.Can(TradeAccess.SectionOf(m)))) throw new ForbiddenException();
+        Role[] office = [Role.Admin, Role.OpsSupervisor, Role.Storekeeper, Role.Viewer, Role.Custom];
+        return Ok(await db.Users.Where(u => u.IsActive && office.Contains(u.Role)).OrderBy(u => u.DisplayName).Select(u => new { u.Id, u.DisplayName }).ToListAsync());
     }
 
     // ── lookups ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -161,6 +180,7 @@ public class TradeController(FuelUpDb db, ActorAccessor actor, AuditWriter audit
     [HttpGet("invoices/{id:guid}")]
     public async Task<IActionResult> Invoice(Guid id)
     {
+        await AnyAsync(PermissionLevel.View);
         var inv = await db.Set<TradeInvoice>().FirstOrDefaultAsync(x => x.Id == id) ?? throw new NotFoundException("الفاتورة");
         var a = await ModuleAsync(inv.Module, PermissionLevel.View);
         return Ok(await DetailAsync(a, inv));
@@ -192,7 +212,7 @@ public class TradeController(FuelUpDb db, ActorAccessor actor, AuditWriter audit
     [HttpPost("invoices/{id:guid}/issue")]
     public async Task<IActionResult> Issue(Guid id)
     {
-        var a = await actor.GetAsync();
+        var a = await AnyAsync(PermissionLevel.Edit);
         await using var tx = db.IsPostgres ? await db.Database.BeginTransactionAsync() : null;
         if (db.IsPostgres) await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM trade_invoices WHERE id = {id} FOR UPDATE");
         var inv = await db.Set<TradeInvoice>().FirstOrDefaultAsync(x => x.Id == id) ?? throw new NotFoundException("الفاتورة");
@@ -206,7 +226,7 @@ public class TradeController(FuelUpDb db, ActorAccessor actor, AuditWriter audit
     [HttpPost("invoices/{id:guid}/cancel")]
     public async Task<IActionResult> Cancel(Guid id, CancelInput i)
     {
-        var a = await actor.GetAsync();
+        var a = await AnyAsync(PermissionLevel.Edit);
         await using var tx = db.IsPostgres ? await db.Database.BeginTransactionAsync() : null;
         if (db.IsPostgres) await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM trade_invoices WHERE id = {id} FOR UPDATE");
         var inv = await db.Set<TradeInvoice>().FirstOrDefaultAsync(x => x.Id == id) ?? throw new NotFoundException("الفاتورة");
@@ -221,7 +241,7 @@ public class TradeController(FuelUpDb db, ActorAccessor actor, AuditWriter audit
     [HttpPost("invoices/{id:guid}/receipts")]
     public async Task<IActionResult> Collect(Guid id, ReceiptInput i)
     {
-        var a = await actor.GetAsync();
+        var a = await AnyAsync(PermissionLevel.Edit);
         var mod = await db.Set<TradeInvoice>().Where(x => x.Id == id).Select(x => x.Module).FirstOrDefaultAsync() ?? throw new NotFoundException("الفاتورة");
         await ModuleGate.RequireAsync(db, mod);
         var (r, repeated) = await invoices.CollectAsync(a, id, i.Amount, i.Date, i.Method, i.Ref, i.ClientId);
@@ -233,6 +253,7 @@ public class TradeController(FuelUpDb db, ActorAccessor actor, AuditWriter audit
     [HttpGet("invoices/{id:guid}/pdf")]
     public async Task<IActionResult> Pdf(Guid id)
     {
+        await AnyAsync(PermissionLevel.View);
         var inv = await db.Set<TradeInvoice>().FirstOrDefaultAsync(x => x.Id == id) ?? throw new NotFoundException("الفاتورة");
         var a = await ModuleAsync(inv.Module, PermissionLevel.View);
         var co = await CompanyProfile.LoadAsync(db);
@@ -342,6 +363,7 @@ public class TradeController(FuelUpDb db, ActorAccessor actor, AuditWriter audit
     [HttpGet("files/{id:guid}")]
     public async Task<IActionResult> Download(Guid id)
     {
+        await AnyAsync(PermissionLevel.View, withCrm: true);
         var att = await db.Attachments.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && x.OwnerType.StartsWith("trade:")) ?? throw new NotFoundException("الملف");
         var module = OwnerModule.GetValueOrDefault(att.OwnerType[6..]) ?? throw new NotFoundException("الملف");
         await ModuleAsync(module, PermissionLevel.View);
