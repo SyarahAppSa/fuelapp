@@ -1131,7 +1131,9 @@ public class PurchasingController(FuelUpDb db, ActorAccessor actor, AuditWriter 
             var (po, lines, matched, sub, vat) = await EvaluateAsync(i, true);
             if (await db.InvoiceMatches.FirstOrDefaultAsync(m => m.SupplierId == po.SupplierId && m.SupplierInvoiceNo == no) is { } dup)
             {
-                if (dup.PurchaseOrderId == po.Id && dup.ExternalRef == Clean(i.ExternalRef)) return Ok(dup);   // a retried call
+                var same = dup.PurchaseOrderId == po.Id && dup.Lines.Count == i.Lines.Count
+                    && i.Lines.All(l => dup.Lines.Any(d => d.PoLineNo == l.PoLineNo && d.InvoiceQty == l.Qty && d.InvoicePrice == l.UnitPrice));
+                if (same) return Ok(dup);   // a retried call (same invoice, same lines): recorded once
                 throw new DomainException($"فاتورة المورد رقم {no} مسجّلة من قبل.");
             }
             var reason = Clean(i.OverrideReason);
