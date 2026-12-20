@@ -64,6 +64,9 @@ builder.Services.AddScoped<PaymentService>();
 builder.Services.AddScoped<ContractService>();
 builder.Services.AddScoped<IContractSignature, ManualContractSignature>();   // e-signature hook: manual until a provider is connected (ContractSupport.cs)
 builder.Services.AddScoped<ProfitService>();
+builder.Services.AddScoped<PostingEngine>();
+builder.Services.AddScoped<IPostingService>(sp => sp.GetRequiredService<PostingEngine>());   // the posting seam for other modules (docs/ACCOUNTING.md)
+builder.Services.AddScoped<IEInvoiceSubmitter, NoEInvoiceSubmitter>();   // ZATCA connector (FuelUp.Zatca) replaces it
 builder.Services.AddScoped<ReconciliationBuilder>();
 builder.Services.AddScoped<DisruptionService>();
 builder.Services.AddScoped<SiteOverviewBuilder>();

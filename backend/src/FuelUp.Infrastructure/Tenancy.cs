@@ -59,7 +59,9 @@ public static class DbHardening
     private static readonly string[] PreTenantTables = ["users", "user_sessions", "refresh_tokens"];
     private static readonly string[] AppendOnly = ["audit", "meter_readings", "part_movements", "fleet_document_versions", "document_alerts", "tank_movements", "invoice_lines", "certificate_events", "contract_events"];
     // contract_items: an unused item can be deleted; certificate_lines: a line not sent yet can be removed (frees the trip for another certificate).
-    private static readonly string[] AppDeletes = ["user_permissions", "contract_items", "certificate_lines"];
+    // journal_lines: the lines of a DRAFT entry are replaced when it is edited (a trigger refuses it once posted); bank_matches: a match is undone
+    // before its bank line is reconciled (a trigger refuses it after).
+    private static readonly string[] AppDeletes = ["user_permissions", "contract_items", "certificate_lines", "journal_lines", "bank_matches"];
 
     public static async Task ApplyAsync(FuelUpDb db, string? appRole, CancellationToken ct = default)
     {
@@ -109,6 +111,76 @@ public static class DbHardening
             END $f$;
             DROP TRIGGER IF EXISTS invoice_issued ON invoices;
             CREATE TRIGGER invoice_issued BEFORE UPDATE OR DELETE ON invoices FOR EACH ROW EXECUTE FUNCTION fu_invoice_issued();
+            """;
+        // «المحاسبة»: a posted entry and its lines never change and are never deleted (corrections are reversal entries); an issued credit / debit
+        // note never changes; a reconciled bank line and its matches stay; a filed VAT return stays.
+        sql += """
+
+            CREATE OR REPLACE FUNCTION fu_journal_posted() RETURNS trigger LANGUAGE plpgsql AS $f$
+            BEGIN
+              IF TG_OP = 'DELETE' OR OLD.status = 'Posted' THEN
+                RAISE EXCEPTION 'posted journal entry % cannot change', OLD.no USING ERRCODE = '42501';
+              END IF;
+              RETURN NEW;
+            END $f$;
+            DROP TRIGGER IF EXISTS journal_posted ON journal_entries;
+            CREATE TRIGGER journal_posted BEFORE UPDATE OR DELETE ON journal_entries FOR EACH ROW EXECUTE FUNCTION fu_journal_posted();
+
+            CREATE OR REPLACE FUNCTION fu_journal_line_posted() RETURNS trigger LANGUAGE plpgsql AS $f$
+            BEGIN
+              IF EXISTS (SELECT 1 FROM journal_entries e WHERE e.id = OLD.entry_id AND e.status = 'Posted') THEN
+                RAISE EXCEPTION 'lines of a posted journal entry cannot change' USING ERRCODE = '42501';
+              END IF;
+              IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+              RETURN NEW;
+            END $f$;
+            DROP TRIGGER IF EXISTS journal_line_posted ON journal_lines;
+            CREATE TRIGGER journal_line_posted BEFORE UPDATE OR DELETE ON journal_lines FOR EACH ROW EXECUTE FUNCTION fu_journal_line_posted();
+            DROP TRIGGER IF EXISTS append_only_truncate ON journal_lines;
+            CREATE TRIGGER append_only_truncate BEFORE TRUNCATE ON journal_lines FOR EACH STATEMENT EXECUTE FUNCTION fu_append_only();
+            DROP TRIGGER IF EXISTS append_only_truncate ON journal_entries;
+            CREATE TRIGGER append_only_truncate BEFORE TRUNCATE ON journal_entries FOR EACH STATEMENT EXECUTE FUNCTION fu_append_only();
+
+            CREATE OR REPLACE FUNCTION fu_note_issued() RETURNS trigger LANGUAGE plpgsql AS $f$
+            BEGIN
+              IF TG_OP = 'DELETE' OR OLD.status = 'Issued' THEN
+                RAISE EXCEPTION 'issued note % cannot change', OLD.no USING ERRCODE = '42501';
+              END IF;
+              RETURN NEW;
+            END $f$;
+            DROP TRIGGER IF EXISTS note_issued ON customer_notes;
+            CREATE TRIGGER note_issued BEFORE UPDATE OR DELETE ON customer_notes FOR EACH ROW EXECUTE FUNCTION fu_note_issued();
+
+            CREATE OR REPLACE FUNCTION fu_bank_line_reconciled() RETURNS trigger LANGUAGE plpgsql AS $f$
+            BEGIN
+              IF TG_OP = 'DELETE' OR OLD.reconciled THEN
+                RAISE EXCEPTION 'reconciled bank line cannot change' USING ERRCODE = '42501';
+              END IF;
+              RETURN NEW;
+            END $f$;
+            DROP TRIGGER IF EXISTS bank_line_reconciled ON bank_statement_lines;
+            CREATE TRIGGER bank_line_reconciled BEFORE UPDATE OR DELETE ON bank_statement_lines FOR EACH ROW EXECUTE FUNCTION fu_bank_line_reconciled();
+
+            CREATE OR REPLACE FUNCTION fu_bank_match_locked() RETURNS trigger LANGUAGE plpgsql AS $f$
+            BEGIN
+              IF EXISTS (SELECT 1 FROM bank_statement_lines l WHERE l.id = OLD.statement_line_id AND l.reconciled) THEN
+                RAISE EXCEPTION 'match of a reconciled bank line cannot change' USING ERRCODE = '42501';
+              END IF;
+              IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+              RETURN NEW;
+            END $f$;
+            DROP TRIGGER IF EXISTS bank_match_locked ON bank_matches;
+            CREATE TRIGGER bank_match_locked BEFORE UPDATE OR DELETE ON bank_matches FOR EACH ROW EXECUTE FUNCTION fu_bank_match_locked();
+
+            CREATE OR REPLACE FUNCTION fu_vat_filed() RETURNS trigger LANGUAGE plpgsql AS $f$
+            BEGIN
+              IF TG_OP = 'DELETE' OR OLD.status = 'Filed' THEN
+                RAISE EXCEPTION 'filed VAT return cannot change' USING ERRCODE = '42501';
+              END IF;
+              RETURN NEW;
+            END $f$;
+            DROP TRIGGER IF EXISTS vat_filed ON vat_returns;
+            CREATE TRIGGER vat_filed BEFORE UPDATE OR DELETE ON vat_returns FOR EACH ROW EXECUTE FUNCTION fu_vat_filed();
             """;
         await db.Database.ExecuteSqlRawAsync(sql, ct);
 

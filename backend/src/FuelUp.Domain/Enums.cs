@@ -30,6 +30,18 @@ public enum Section
     Sites,
     /// <summary>«المبيعات والعقود»: carriers, contracts, tariffs and quotes.</summary>
     Sales,
+    /// <summary>«المحاسبة والمالية» (docs/ACCOUNTING.md): View reads the books and reports; Edit prepares drafts (entries, vouchers, notes, imports, chart, mappings).</summary>
+    Accounting,
+    /// <summary>«مراجعة القيود»: Edit reviews submitted manual entries.</summary>
+    AcctReview,
+    /// <summary>«اعتماد القيود والمستندات المالية»: Edit approves entries, payment vouchers, credit / debit notes, expenses and the VAT return.</summary>
+    AcctApprove,
+    /// <summary>«ترحيل القيود»: Edit posts approved entries, opening balances and reversals, and locks reconciled bank lines.</summary>
+    AcctPost,
+    /// <summary>«السداد والتحصيل»: Edit records receipts and pays approved payment vouchers and transfers.</summary>
+    AcctPay,
+    /// <summary>«إقفال الفترات»: Edit opens / soft-closes / closes periods and years and sets up accounting for the company.</summary>
+    AcctClose,
 }
 
 public enum PermissionLevel { None = 0, View = 1, Edit = 2 }

@@ -13,7 +13,7 @@ namespace FuelUp.Api.Controllers;
 // Due date of a carrier bill = its own due date (bill date + the carrier's payment days unless entered).
 
 /// <summary>A customer invoice with its money state: collected, outstanding, due date, days overdue and aging bucket.</summary>
-public record InvoiceRow(Invoice Inv, string? OrderNo, string? ContractNo, decimal Collected, decimal Outstanding, DateOnly? Due, int DaysOverdue, int Bucket, string State)
+public record InvoiceRow(Invoice Inv, string? OrderNo, string? ContractNo, decimal Collected, decimal Outstanding, DateOnly? Due, int DaysOverdue, int Bucket, string State, decimal Notes = 0)
 {
     public bool Overdue => State is "open" or "partial" && DaysOverdue > 0;
 }
@@ -28,6 +28,8 @@ public static class InvoiceBook
         var rows = await q.OrderByDescending(i => i.IssuedAt ?? i.CreatedAt).Take(take).ToListAsync(ct);
         var ids = rows.Select(r => r.Id).ToList();
         var paid = await db.Payments.Where(p => p.Kind == "invoice" && ids.Contains(p.DocId)).GroupBy(p => p.DocId).Select(g => new { g.Key, s = g.Sum(p => p.Amount) }).ToDictionaryAsync(x => x.Key, x => x.s, ct);
+        // «إشعار دائن / مدين» (المحاسبة): an issued credit note lowers what the customer owes on its invoice, a debit note raises it
+        var notes = await NotesAsync(db, ids, ct);
         var oids = rows.Where(r => r.OrderId != null).Select(r => r.OrderId!.Value).Distinct().ToList();
         var orders = await db.Orders.Where(o => oids.Contains(o.Id)).Select(o => new { o.Id, o.No, o.ContractId }).ToDictionaryAsync(o => o.Id, ct);
         var cids = rows.Select(r => r.ContractId ?? (r.OrderId is { } ro ? orders.GetValueOrDefault(ro)?.ContractId : null)).Where(x => x != null).Select(x => x!.Value).Distinct().ToList();
@@ -37,16 +39,22 @@ public static class InvoiceBook
         {
             var col = paid.GetValueOrDefault(i.Id);
             var issued = i.Status == InvoiceStatus.Issued;
-            var outstanding = issued ? Math.Max(0, i.Total - col) : 0;
+            var adj = notes.GetValueOrDefault(i.Id);
+            var outstanding = issued ? Math.Max(0, i.Total + adj - col) : 0;
             var due = DueOf(i);
             var days = due is { } d && outstanding > 0 ? Math.Max(0, Aging.DaysPast(d, today)) : 0;
             var state = !issued ? "draft" : outstanding <= 0 ? "paid" : col > 0 ? "partial" : "open";
             var ord = i.OrderId is { } io ? orders.GetValueOrDefault(io) : null;
             var cid = i.ContractId ?? ord?.ContractId;
             return new InvoiceRow(i, ord?.No, cid is { } k ? contracts.GetValueOrDefault(k) : null, col, outstanding, due, days,
-                due is { } dd ? Aging.Bucket(dd, today) : 0, state);
+                due is { } dd ? Aging.Bucket(dd, today) : 0, state, adj);
         }).ToList();
     }
+
+    /// <summary>Net of issued debit notes − credit notes per invoice.</summary>
+    public static async Task<Dictionary<Guid, decimal>> NotesAsync(FuelUpDb db, List<Guid> ids, CancellationToken ct = default) =>
+        (await db.CustomerNotes.Where(n => n.Status == NoteStatus.Issued && ids.Contains(n.InvoiceId)).Select(n => new { n.InvoiceId, v = n.Kind == NoteKind.Debit ? n.Total : -n.Total }).ToListAsync(ct))
+        .GroupBy(x => x.InvoiceId).ToDictionary(g => g.Key, g => g.Sum(x => x.v));
 
     public static string StateLabel(string s) => s switch { "draft" => "مسودة", "open" => "صادرة — غير محصلة", "partial" => "محصلة جزئيًا", "paid" => "محصلة بالكامل", _ => s };
 
@@ -55,7 +63,7 @@ public static class InvoiceBook
         r.Inv.Id, r.Inv.No, r.Inv.OrderId, orderNo = r.OrderNo, r.Inv.CertificateId, r.Inv.CustomerId, r.Inv.CustomerName, contractId = r.Inv.ContractId, contractNo = r.ContractNo,
         status = r.Inv.Status, state = r.State, stateLabel = StateLabel(r.State), r.Inv.Currency, r.Inv.Subtotal, r.Inv.Vat, r.Inv.Total, collected = r.Collected, outstanding = r.Outstanding,
         r.Inv.CreatedAt, r.Inv.IssuedAt, issueDate = r.Inv.IssueDate ?? (r.Inv.IssuedAt is { } t ? Ksa.Day(t) : (DateOnly?)null), r.Inv.PaymentDays, dueDate = r.Due,
-        daysOverdue = r.DaysOverdue, overdue = r.Overdue, bucket = Aging.Buckets[r.Bucket], lines = r.Inv.Lines.Count,
+        daysOverdue = r.DaysOverdue, overdue = r.Overdue, bucket = Aging.Buckets[r.Bucket], lines = r.Inv.Lines.Count, notes = r.Notes,
     };
 
     public static object Totals(List<InvoiceRow> rows) => new
