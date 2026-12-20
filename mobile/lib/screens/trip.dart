@@ -1,7 +1,16 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../api.dart';
+import '../ops/direct_fuel_screen.dart';
+import '../ops/ops_outbox.dart';
+import '../ops/ops_widgets.dart';
+import '../ops/recipient_screen.dart';
+import '../ops/stage_screen.dart';
+import '../ops/trip_ops.dart';
+import '../ops/waiting_screen.dart';
 import '../theme.dart';
 
 /// One trip, step by step. Each step is a server call; the server enforces the order
@@ -25,7 +34,11 @@ class _TripScreenState extends State<TripScreen> {
   final _f = <String, TextEditingController>{};
   bool _sealsOk = true;
   bool _moreStops = false;
+  bool _direct = false;
   String? _vehicleId;
+  /// The trip page (gates, stops, stages, what this driver may do); null when it cannot be read (offline, or the trip moved on).
+  TripOps? _ops;
+  String? _notice;
 
   TextEditingController c(String k) => _f.putIfAbsent(k, TextEditingController.new);
   num? n(String k) => parseNum(c(k).text);
@@ -33,10 +46,31 @@ class _TripScreenState extends State<TripScreen> {
   @override
   void initState() {
     super.initState();
+    OpsOutbox.instance.addListener(_outboxChanged);
+    OpsOutbox.instance.load().then((_) => OpsOutbox.instance.sync());
     _reload();
   }
 
+  @override
+  void dispose() {
+    OpsOutbox.instance.removeListener(_outboxChanged);
+    super.dispose();
+  }
+
+  void _outboxChanged() { if (mounted) setState(() {}); }
+
+  Future<TripOps?> _reloadOps() async {
+    try {
+      final d = TripOps((await Api.instance.get('/api/trips/${widget.tripId}/detail') as Map).cast<String, dynamic>());
+      if (mounted) setState(() => _ops = d);
+      return d;
+    } catch (_) {
+      return null;   // offline, or the trip now belongs to the next stage's driver
+    }
+  }
+
   Future<void> _reload() async {
+    unawaited(_reloadOps());
     final r = await Api.instance.get('/api/trips/${widget.tripId}') as Map<String, dynamic>;
     Map<String, dynamic>? report;
     try {
@@ -71,6 +105,7 @@ class _TripScreenState extends State<TripScreen> {
       }
       _photos.clear();
       setState(() => _t = TripView(res));
+      unawaited(_reloadOps());
     } catch (e) {
       setState(() => _error = e.toString());
     } finally {
@@ -101,12 +136,14 @@ class _TripScreenState extends State<TripScreen> {
                 _header(t),
                 const SizedBox(height: 12),
                 if (_error != null) _errorBox(_error!),
+                if (_notice != null) messageBox(_notice!, error: false, onClose: () => setState(() => _notice = null)),
                 if (_report == null && t.isOpen)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 12),
                     child: Text('الطريقة المعتمدة: وثّق هذا الطلب من تبويب «تقرير التعبئة»؛ مراحله تسجّل التحميل والوصول والتسليم هنا تلقائيًا.', style: Theme.of(context).textTheme.bodySmall),
                   ),
                 ..._step(t),
+                ..._opsPanel(t),
               ]),
             ),
     );
@@ -196,7 +233,121 @@ class _TripScreenState extends State<TripScreen> {
         Text('تقرير التعبئة ${_report?['no'] ?? ''} · ${_report?['stagesDone'] ?? 0} من 4 مراحل', style: Theme.of(context).textTheme.bodySmall),
       ];
 
+  Future<void> _open(Widget screen) async {
+    final msg = await Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => screen));
+    if (!mounted) return;
+    if (msg != null) setState(() => _notice = msg);
+    await _reload();
+  }
+
+  Future<void> _openStage({Map<String, dynamic>? pendingAck}) => _open(StageScreen(ops: _ops, me: widget.me, pendingAck: pendingAck));
+
+  Future<void> _quick(Future<OpsResult> Function() action, String sent) async {
+    setState(() { _busy = true; _error = null; _notice = null; });
+    final r = await action();
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      if (r.outcome == OpsOutcome.refused) {
+        _error = r.error;
+      } else {
+        _notice = outcomeText(r, sent: sent);
+      }
+    });
+    await _reloadOps();
+  }
+
+  /// «إجراءات التشغيل»: gate times and waiting, recipient confirmation, direct fueling and stage hand-overs, each shown only when the trip
+  /// is at a point where the server accepts it and this account is the trip's driver. Writes go through the phone's outbox.
+  List<Widget> _opsPanel(TripView t) {
+    final ops = _ops;
+    final queued = OpsOutbox.instance.pendingFor(t.id);
+    final failed = OpsOutbox.instance.errors[t.id];
+    final out = <Widget>[];
+    if (failed != null) out.add(messageBox(failed, onClose: () => OpsOutbox.instance.dismissError(t.id)));
+    if (queued.isNotEmpty) {
+      out.add(Card(
+        color: Brand.warn.withValues(alpha: .08),
+        child: ListTile(
+          leading: const Icon(Icons.cloud_upload_outlined, color: Brand.warn),
+          title: Text('${queued.length} إجراء محفوظ على الجهاز بانتظار الإرسال'),
+          subtitle: Text(queued.map((j) => j.label).where((l) => l.isNotEmpty).toSet().join('، ')),
+          trailing: TextButton(onPressed: () async { await OpsOutbox.instance.sync(); await _reloadOps(); }, child: const Text('إرسال الآن')),
+        ),
+      ));
+    }
+    if (ops == null || !ops.canDrive) return out;
+    bool queuedKind(String k) => queued.any((j) => j.kind == k);
+    final tiles = <Widget>[
+      if (ops.canStationArrival && !queuedKind('station-arrival'))
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+          child: FilledButton.tonalIcon(
+            onPressed: _busy ? null : () => _quick(() => recordStationArrival(t.id), 'سُجّل الوصول لموقع التحميل (الانتظار يُحسب من الآن).'),
+            icon: const Icon(Icons.login), label: const Text('وصلت لموقع التحميل'),
+          ),
+        ),
+      if (ops.canSiteDeparture && !queuedKind('site-departure'))
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+          child: FilledButton.tonalIcon(
+            onPressed: _busy ? null : () => _quick(() => recordSiteDeparture(t.id, ops.currentStop!['seq'] as int), 'سُجّلت المغادرة من موقع العميل.'),
+            icon: const Icon(Icons.logout), label: const Text('غادرت موقع العميل'),
+          ),
+        ),
+      if (ops.gates.isNotEmpty)
+        _opsTile(Icons.timer_outlined, 'أوقات البوابة والانتظار', _waitingSummary(ops), () => _open(WaitingScreen(ops: ops, reload: _reloadOps))),
+      if (ops.canRecipient && !queuedKind('recipient'))
+        _opsTile(Icons.draw_outlined, 'تأكيد المستلم', 'المحطة ${ops.currentStop!['seq']}: توقيع المستلم أو رمز لمرة واحدة', () => _open(RecipientScreen(ops: ops))),
+      if (ops.currentStop?['recipient'] is Map)
+        _opsTile(Icons.verified_outlined, 'تم تأكيد المستلم', '${(ops.currentStop!['recipient'] as Map)['name']} · ${(ops.currentStop!['recipient'] as Map)['method'] == 'Code' ? 'رمز لمرة واحدة' : 'توقيع'}', null),
+      if (ops.canDirectFuel)
+        _opsTile(Icons.precision_manufacturing_outlined, 'تزويد مباشر لمعدة',
+            ops.currentStop!['target'] == 'equipment' ? 'المحطة ${ops.currentStop!['seq']}: «${ops.currentStop!['equipment']}»' : 'مسح QR المعدة وعدادها بدل خزان الموقع',
+            () => _open(DirectFuelScreen(ops: ops))),
+      if (ops.staged)
+        _opsTile(Icons.swap_horiz, 'التسليم بين المراحل',
+            ops.handOverTo != null ? 'سلّم الحمولة للمرحلة ${ops.handOverTo!['seq']} (${ops.handOverTo!['carrierName']}) عند «${ops.handOverTo!['from']}»' : 'المرحلة ${ops.currentStage?['seq']} من ${ops.stages.length} · ${ops.currentStage?['carrierName'] ?? ''}',
+            () => _openStage()),
+    ];
+    if (tiles.isEmpty) return out;
+    return [
+      ...out,
+      const SizedBox(height: 12),
+      Card(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          const Padding(padding: EdgeInsets.fromLTRB(16, 14, 16, 6), child: Text('إجراءات التشغيل', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800))),
+          ...tiles,
+        ]),
+      ),
+    ];
+  }
+
+  Widget _opsTile(IconData icon, String title, String subtitle, VoidCallback? onTap) => ListTile(
+        leading: Icon(icon, color: onTap == null ? Brand.ok : Brand.brand),
+        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
+        subtitle: Text(subtitle),
+        trailing: onTap == null ? null : const Icon(Icons.chevron_left),
+        onTap: onTap,
+      );
+
+  String _waitingSummary(TripOps ops) {
+    final g = ops.gates.lastWhere((g) => g['arrived'] != null, orElse: () => ops.gates.first);
+    final arrived = parseTime(g['arrived']);
+    if (arrived == null) return ops.hasWaitingTariff ? 'المجاني ${minutesText(ops.freeMinutes ?? 0)} عند كل بوابة، ثم قد تُحتسب رسوم انتظار حسب العقد' : 'سجّل الوصول للبوابة ليُحسب الانتظار';
+    final m = (g['minutes'] as int?) ?? (g['start'] == null ? DateTime.now().difference(arrived).inMinutes : null);
+    return '${g['label']}: ${m == null ? 'من ${clock(arrived)}' : minutesText(m)}${g['start'] == null && m != null ? ' (جارٍ)' : ''}';
+  }
+
   List<Widget> _step(TripView t) {
+    final stageAck = TripOps.pendingStageAckFor(t, widget.me.driverId);
+    if (stageAck != null) {
+      return [
+        _title('استلام الحمولة من المرحلة السابقة'),
+        Text('سُلّمت إليك حمولة هذه الرحلة (${fmt((stageAck['qty'] ?? stageAck['remaining']) as num?)} لتر). تحقق من الكمية والأختام ثم أكّد الاستلام أو اعترض.'),
+        _submit('استلام الحمولة', () => _openStage(pendingAck: stageAck)),
+      ];
+    }
     final pending = _pendingHandover(t);
     if (pending != null) return _ackStep(pending);
     if (_report != null) return _reportDriven(t);
@@ -267,6 +418,18 @@ class _TripScreenState extends State<TripScreen> {
           _field('left', 'المتبقي في الخزان (لتر)'),
           _field('returned', 'المُعاد (لتر)'),
           SwitchListTile(value: _moreStops, onChanged: (v) => setState(() => _moreStops = v), title: const Text('توجد نقاط تسليم أخرى')),
+          SwitchListTile(
+            value: _direct,
+            onChanged: (v) => setState(() => _direct = v),
+            title: const Text('تزويد مباشر لمعدة (بدل خزان الموقع)'),
+            subtitle: const Text('الكمية أعلاه تُحسب في استهلاك المعدة ولا تدخل رصيد الخزان'),
+          ),
+          if (_direct) ...[
+            EquipmentField(controller: c('eq'), onScanned: () => setState(() {})),
+            const SizedBox(height: 4),
+            _field('eqMeter', 'عداد المعدة (ساعات أو كم)'),
+            _field('eqOperator', 'اسم المشغّل (اختياري)', number: false),
+          ],
           _photoBtn('unload-meter-before'),
           _photoBtn('unload-meter-after'),
           _photoBtn('receipt'),
@@ -280,6 +443,11 @@ class _TripScreenState extends State<TripScreen> {
               'returned': n('returned') ?? 0,
               'hasMoreStops': _moreStops,
               'capturedAt': DateTime.now().toUtc().toIso8601String(),
+              if (_direct) ...{
+                'equipment': equipmentKey(c('eq').text).isEmpty ? null : equipmentKey(c('eq').text),
+                'equipmentMeter': n('eqMeter'),
+                'operator': c('eqOperator').text.trim().isEmpty ? null : c('eqOperator').text.trim(),
+              },
             }, photos: ['unload-meter-before', 'unload-meter-after', 'receipt']);
           }),
         ];

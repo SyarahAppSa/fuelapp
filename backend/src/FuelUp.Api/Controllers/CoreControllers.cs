@@ -316,7 +316,7 @@ public class AttachmentsController(FuelUpDb db, ActorAccessor actor, FileStore s
 {
     public const long MaxBytes = 10 * 1024 * 1024;
     private static readonly HashSet<string> Kinds = ["load-doc", "meter-start", "meter-end", "seals", "unload-meter-before", "unload-meter-after", "receipt", "baseline", "other",
-        "part-photo", "invoice", "receipt-voucher", "work-order", "handover", "inspection", "document"];
+        "part-photo", "invoice", "receipt-voucher", "work-order", "handover", "inspection", "document", "equipment-meter"];
 
     /// <summary>
     /// Upload one photo or PDF for an operation. The server checks: the caller may act on that operation, size ≤ 10 MB,

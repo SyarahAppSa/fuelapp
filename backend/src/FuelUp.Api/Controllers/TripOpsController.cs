@@ -141,7 +141,7 @@ public class TripOpsController(FuelUpDb db, ActorAccessor actor, TripService svc
     {
         "load-doc" => "صورة سند التحميل", "meter-start" => "عداد بداية التعبئة", "meter-end" => "عداد نهاية التعبئة", "seals" => "الأختام",
         "unload-meter-before" => "العداد قبل التفريغ", "unload-meter-after" => "العداد بعد التفريغ", "receipt" => "صورة سند الاستلام", "signature" => "توقيع المستلم",
-        "handover" => "صورة التسليم", "baseline" => "القراءة التأسيسية", _ => "مرفق",
+        "handover" => "صورة التسليم", "baseline" => "القراءة التأسيسية", "equipment-meter" => "عداد المعدة (تزويد مباشر)", _ => "مرفق",
     };
 
     private static List<object> Timeline(Trip t, Func<Guid?, string?> user, Func<Guid?, string?> driver, FillReport? report)
@@ -319,7 +319,8 @@ public class TripOpsController(FuelUpDb db, ActorAccessor actor, TripService svc
     [HttpDelete("{id:guid}/stages/{sid:guid}"), Module(Modules.Logistics)]
     public async Task<IActionResult> DeleteStage(Guid id, Guid sid) { await stages.DeleteAsync(await actor.GetAsync(), id, sid); return NoContent(); }
 
-    /// <summary>The load passes from the previous stage to this one: who holds it, when, quantity, note (photos: attachments of owner «handover»).</summary>
+    /// <summary>The load passes from the previous stage to this one: who holds it, when, quantity, note (photos: attachments of owner «handover»).
+    /// Operations, or the trip's current driver (the one handing the load over, from the driver app).</summary>
     [HttpPost("{id:guid}/stages/{sid:guid}/handover"), Module(Modules.Logistics)]
     public async Task<IActionResult> StageHandover(Guid id, Guid sid, StageHandoverInput i) => Ok(await stages.HandoverAsync(await actor.GetAsync(), id, sid, i));
 
@@ -350,10 +351,13 @@ public class TripStageService(FuelUpDb db, AuditWriter audit)
         s.Id, s.TripId, s.Seq, s.CarrierId, s.CarrierName, s.VehicleId, s.Plate, s.DriverId, s.DriverName, s.From, s.To, s.Cost, s.CostSource, status = s.Status, s.StartedAt, s.EndedAt, s.Note,
     };
 
-    private async Task<Trip> TripAsync(Actor a, Guid id)
+    /// <param name="driverOfTrip">The hand-over may also be recorded by the trip's current driver (he holds the load at the stage point), from the driver app.</param>
+    private async Task<Trip> TripAsync(Actor a, Guid id, bool driverOfTrip = false)
     {
-        a.Require(Section.Ops, PermissionLevel.Edit);
+        if (!driverOfTrip) a.Require(Section.Ops, PermissionLevel.Edit);
+        else if (!a.Can(Section.Ops, PermissionLevel.Edit)) a.Require(Section.Driver, PermissionLevel.Edit);
         var t = await db.Trips.Include(x => x.Loading).Include(x => x.Stages).Include(x => x.Handovers).FirstOrDefaultAsync(x => x.Id == id) ?? throw new NotFoundException("الرحلة");
+        if (driverOfTrip && !a.Can(Section.Ops, PermissionLevel.Edit)) TripService.RequireDriverOf(a, t);
         if (t.Status is TripStatus.Approved or TripStatus.Cancelled) throw new DomainException($"الرحلة {t.No} «{TripWorkflow.Label(t.Status)}»: مراحلها لا تتغير.");
         return t;
     }
@@ -449,7 +453,7 @@ public class TripStageService(FuelUpDb db, AuditWriter audit)
 
     public async Task<object> HandoverAsync(Actor a, Guid id, Guid sid, StageHandoverInput i)
     {
-        var t = await TripAsync(a, id);
+        var t = await TripAsync(a, id, driverOfTrip: true);
         var to = t.Stages.FirstOrDefault(x => x.Id == sid) ?? throw new NotFoundException("المرحلة");
         var from = t.Stages.Where(x => x.Seq < to.Seq).OrderByDescending(x => x.Seq).FirstOrDefault() ?? throw new DomainException("المرحلة الأولى تبدأ بالتحميل، لا بالتسليم.");
         if (t.Loading is null) throw new DomainException("لم تُحمَّل الرحلة بعد؛ التسليم بين المراحل بعد التحميل.");

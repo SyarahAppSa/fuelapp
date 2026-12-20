@@ -223,7 +223,7 @@ const M = [
   ['edit', 'POST', `/api/trips/${tripOther.id}/stages`, (p) => E(p, 'Ops'), { from: 'من', to: 'إلى' }, 'approved trip → 400'],
   ['edit', 'PUT', `/api/trips/${tripOther.id}/stages/${X}`, (p) => E(p, 'Ops'), { from: 'من', to: 'إلى' }, 'approved trip → 400'],
   ['edit', 'DELETE', `/api/trips/${tripOther.id}/stages/${X}`, (p) => E(p, 'Ops'), undefined, 'approved trip → 400'],
-  ['edit', 'POST', `/api/trips/${tripOther.id}/stages/${X}/handover`, (p) => E(p, 'Ops'), { note: 'اختبار المصفوفة' }, 'approved trip → 400'],
+  ['edit', 'POST', `/api/trips/${tripOther.id}/stages/${X}/handover`, (p, m) => E(p, 'Ops') || driverStep(p, m), { note: 'اختبار المصفوفة' }, 'approved trip → 400 (operations, or the trip\'s own driver from the app)'],
   ['edit', 'POST', `/api/trips/${tripOther.id}/handovers/${X}/ack`, (p) => E(p, 'Ops') || E(p, 'Driver'), { confirmed: true }, 'random hand-over → 404'],
   ['view', 'GET', '/api/reports/waiting', (p) => V(p, 'Ops')], ['export', 'GET', '/api/reports/waiting?format=xlsx', (p) => V(p, 'Ops') && E(p, 'Export')],
   // fleet readiness: read by dispatch, assignment and the office truck file; changes by assignment (statuses, leaves) and master data (limits)

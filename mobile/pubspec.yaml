@@ -18,6 +18,7 @@ dependencies:
   image: ^4.13.1
   image_picker: ^1.1.2
   intl: any
+  mobile_scanner: ^7.5.1
   path_provider: ^2.1.6
 
 dev_dependencies:

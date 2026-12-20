@@ -4,6 +4,7 @@ import '../api.dart';
 import '../theme.dart';
 import '../fill/fill_screen.dart';
 import '../fill/outbox.dart';
+import '../ops/ops_outbox.dart';
 import 'login.dart';
 import 'trip.dart';
 
@@ -25,6 +26,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    OpsOutbox.instance.load().then((_) => OpsOutbox.instance.sync());
     _load();
   }
 
@@ -51,11 +53,15 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _signOut() async {
     await FillOutbox.instance.sync();
-    if (FillOutbox.instance.pending > 0 && mounted) {
-      final go = await showDialog<bool>(context: context, builder: (_) => AlertDialog(title: const Text('تقارير لم تُرسل بعد'), content: Text('على الجهاز ${FillOutbox.instance.pending} عنصر بانتظار المزامنة. الخروج يحذفها.'), actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('بقاء')), TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('خروج وحذف'))]));
+    await OpsOutbox.instance.load();
+    await OpsOutbox.instance.sync();
+    final waiting = FillOutbox.instance.pending + OpsOutbox.instance.pending;
+    if (waiting > 0 && mounted) {
+      final go = await showDialog<bool>(context: context, builder: (_) => AlertDialog(title: const Text('عناصر لم تُرسل بعد'), content: Text('على الجهاز $waiting عنصر بانتظار المزامنة. الخروج يحذفها.'), actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('بقاء')), TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('خروج وحذف'))]));
       if (go != true) return;
     }
     await FillOutbox.instance.clear();
+    await OpsOutbox.instance.clear();
     await Api.instance.logout();
     if (!mounted) return;
     Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const LoginScreen()), (_) => false);

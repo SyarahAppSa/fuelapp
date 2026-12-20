@@ -63,6 +63,17 @@ class ApiException implements Exception {
   String toString() => message;
 }
 
+/// The server's field validation (ASP.NET model state) answers in English: name the fields in Arabic instead.
+const _fieldNames = {
+  'name': 'اسم المستلم', 'phone': 'رقم الجوال', 'code': 'رمز التسليم', 'signature': 'التوقيع', 'method': 'طريقة التأكيد',
+  'equipment': 'المعدة', 'equipmentmeter': 'عداد المعدة', 'operator': 'اسم المشغّل', 'qty': 'الكمية', 'receivedqty': 'الكمية المستلمة',
+  'note': 'الملاحظة', 'holder': 'من بيده الحمولة', 'at': 'الوقت',
+};
+String validationMessage(Iterable<String> fields) {
+  final names = fields.map((f) => _fieldNames[f.split('.').last.replaceAll(RegExp(r'^\$'), '').toLowerCase()] ?? f).toSet();
+  return 'تحقق من البيانات المدخلة: ${names.join('، ')}.';
+}
+
 class MfaChallenge {
   MfaChallenge(this.token);
   final String token;
@@ -151,7 +162,11 @@ class Api {
   dynamic _decode(http.Response r) {
     final body = r.body.isEmpty ? null : jsonDecode(utf8.decode(r.bodyBytes));
     if (r.statusCode >= 400) {
-      final msg = body is Map && body['error'] != null ? body['error'] as String : 'تعذر تنفيذ الطلب (${r.statusCode})';
+      final msg = body is Map && body['error'] != null
+          ? body['error'] as String
+          : body is Map && body['errors'] is Map
+              ? validationMessage((body['errors'] as Map).keys.cast<String>())
+              : 'تعذر تنفيذ الطلب (${r.statusCode})';
       throw ApiException(r.statusCode, msg);
     }
     return body;
@@ -160,6 +175,24 @@ class Api {
   Future<dynamic> get(String path) => _send(() => http.get(Uri.parse('$apiBase$path'), headers: _headers));
   Future<dynamic> post(String path, [Object? body]) =>
       _send(() => http.post(Uri.parse('$apiBase$path'), headers: _headers, body: jsonEncode(body ?? {})));
+  Future<dynamic> put(String path, [Object? body]) =>
+      _send(() => http.put(Uri.parse('$apiBase$path'), headers: _headers, body: jsonEncode(body ?? {})));
+
+  /// Uploads a photo kept on the phone (bytes) and attached to an operation (trip or hand-over).
+  Future<Map<String, dynamic>> uploadBytes(Uint8List bytes, {required String ownerType, required String ownerId, required String kind, required DateTime capturedAt}) async {
+    Future<http.Response> call() async {
+      final req = http.MultipartRequest('POST', Uri.parse('$apiBase/api/attachments'))
+        ..headers['Authorization'] = 'Bearer $_access'
+        ..fields['ownerType'] = ownerType
+        ..fields['ownerId'] = ownerId
+        ..fields['kind'] = kind
+        ..fields['capturedAt'] = capturedAt.toUtc().toIso8601String()
+        ..files.add(http.MultipartFile.fromBytes('file', bytes, filename: 'photo.jpg', contentType: MediaType('image', 'jpeg')));
+      return http.Response.fromStream(await req.send().timeout(const Duration(seconds: 60)));
+    }
+
+    return await _send(call) as Map<String, dynamic>;
+  }
 
   /// Uploads a camera photo attached to an operation. The capture time is sent so the
   /// server can flag pictures picked from the gallery long after they were taken.

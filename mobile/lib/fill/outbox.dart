@@ -118,8 +118,12 @@ class DeviceStore {
   static Directory? _dir;
   static bool get persistent => !kIsWeb;
 
+  /// Widget tests: keep everything in memory (no platform folder to ask for).
+  @visibleForTesting
+  static bool memoryOnly = false;
+
   static Future<Directory?> _root() async {
-    if (kIsWeb) return null;
+    if (kIsWeb || memoryOnly) return null;
     if (_dir != null) return _dir;
     try {
       final d = Directory('${(await getApplicationDocumentsDirectory()).path}/fill_reports');
