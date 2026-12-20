@@ -12,7 +12,7 @@ import { PortalScopeFields } from '../portal/UserScope'
 import { isPortalRole } from '../portal/common'
 
 type Level = 'None' | 'View' | 'Edit'
-interface UserRow { id: string; username: string; displayName: string; role: string; driverId?: string; carrierId?: string; siteIds?: string[]; isActive: boolean; mfaEnabled: boolean; lastLoginAt?: string; permissions: { section: string; level: Level }[] }
+interface UserRow { id: string; username: string; displayName: string; role: string; driverId?: string; carrierId?: string; siteIds?: string[]; contractIds?: string[]; isActive: boolean; mfaEnabled: boolean; lastLoginAt?: string; permissions: { section: string; level: Level }[] }
 
 const sections: [string, string][] = [['Ops', 'التشغيل والرحلات'], ['Moves', 'تقارير الحركة'], ['Approve', 'الاعتماد'], ['Assign', 'الإسناد'], ['Meters', 'العدادات'], ['Tracking', 'التتبع'],
   ['Custody', 'العهد وقطع الغيار'], ['VehicleFile', 'ملف المركبة'], ['Costs', 'التكاليف'], ['Master', 'البيانات الأساسية'], ['Users', 'المستخدمون'], ['Driver', 'تطبيق السائق'], ['Export', 'التصدير'], ['Attendance', 'الحضور والانصراف (للمشرفين)'], ['FillReports', 'تقارير التعبئة (مراجعة واعتماد)'], ['Documents', 'وثائق المركبات والسائقين'], ['Sites', 'المواقع والخزانات'], ['Sales', 'المبيعات والعقود']]
@@ -27,7 +27,7 @@ const groups: [string, [string, string][]][] = [
   ['المبيعات والمال', [['Sales', 'المبيعات والعقود'], ['Custody', 'العهد'], ['Costs', 'التكاليف'], ['Export', 'التصدير']]],
   ['الإدارة', [['Master', 'البيانات الأساسية'], ['Users', 'المستخدمون'], ['Attendance', 'الحضور']]],
 ]
-const roles: [string, string][] = [['Admin', 'مدير المنظومة'], ['OpsSupervisor', 'مشرف تشغيل'], ['Storekeeper', 'أمين مستودع'], ['Driver', 'سائق'], ['Viewer', 'اطلاع فقط'], ['Custom', 'مخصص'], ['Carrier', 'ناقل (بوابة)'], ['Contractor', 'مقاول (بوابة)']]
+const roles: [string, string][] = [['Admin', 'مدير المنظومة'], ['OpsSupervisor', 'مشرف تشغيل'], ['Storekeeper', 'أمين مستودع'], ['Driver', 'سائق'], ['Viewer', 'اطلاع فقط'], ['Custom', 'مخصص'], ['Carrier', 'ناقل (بوابة)'], ['Contractor', 'مقاول (بوابة)'], ['Consultant', 'استشاري (بوابة)']]
 const roleName = (r: string) => roles.find(x => x[0] === r)?.[1] ?? r
 const LEVELS: [Level, string][] = [['None', 'بدون'], ['View', 'اطلاع'], ['Edit', 'تعديل']]
 const levelOf = (u: UserRow, s: string): Level => u.permissions.find(p => p.section === s)?.level ?? 'None'
@@ -52,26 +52,26 @@ export default function Users() {
   const dq = useDebounced(q, 250)
   const [status, setStatus] = useState('')
   const [roleFilter, setRoleFilter] = useState('')
-  // portal accounts (ناقل / مقاول): no permission grid, bound to a carrier or to sites instead
+  // portal accounts (ناقل / مقاول / استشاري): no permission grid, bound to a carrier, to sites or to project contracts instead
   const [newRole, setNewRole] = useState('Driver')
-  const [scope, setScope] = useState<{ carrierId: string; siteIds: string[] }>({ carrierId: '', siteIds: [] })
-  const scopeBody = (role: string) => role === 'Carrier' ? { carrierId: scope.carrierId || null, levels: {} } : role === 'Contractor' ? { siteIds: scope.siteIds, levels: {} } : {}
+  const [scope, setScope] = useState<{ carrierId: string; siteIds: string[]; contractIds: string[] }>({ carrierId: '', siteIds: [], contractIds: [] })
+  const scopeBody = (role: string) => role === 'Carrier' ? { carrierId: scope.carrierId || null, levels: {} } : role === 'Contractor' ? { siteIds: scope.siteIds, levels: {} } : role === 'Consultant' ? { contractIds: scope.contractIds, levels: {} } : {}
 
   function create(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const form = e.currentTarget
     const b = formData(form)
     const portal = isPortalRole(String(b.role))
-    if (portal) { delete b.driverId; delete b.carrierId; delete b.siteIds }
+    if (portal) { delete b.driverId; delete b.carrierId; delete b.siteIds; delete b.contractIds }
     act.run(async () => {
       await post('/api/users', { ...b, levels: b.role === 'Custom' ? {} : undefined, ...scopeBody(String(b.role)) })
-      form.reset(); setNewRole('Driver'); setScope({ carrierId: '', siteIds: [] })
+      form.reset(); setNewRole('Driver'); setScope({ carrierId: '', siteIds: [], contractIds: [] })
     }, portal ? 'أُنشئ حساب البوابة. سيُطلب منه تفعيل التحقق بخطوتين عند أول دخول.' : 'أُنشئ المستخدم. عند أول دخول لحسابات الإدارة سيُطلب تفعيل التحقق بخطوتين.')
   }
   function startEdit(u: UserRow) {
     setEditing(u)
     setLevels(Object.fromEntries(sections.map(([s]) => [s, levelOf(u, s)])))
-    setScope({ carrierId: u.carrierId ?? '', siteIds: u.siteIds ?? [] })
+    setScope({ carrierId: u.carrierId ?? '', siteIds: u.siteIds ?? [], contractIds: u.contractIds ?? [] })
   }
   function save() {
     if (!editing) return
@@ -94,7 +94,7 @@ export default function Users() {
       return <div className="perm-sum" title={u.permissions.map(p => `${secName(p.section)}: ${p.level === 'Edit' ? 'تعديل' : 'اطلاع'}`).join(' · ')}>
         {ed.length > 0 && <span className="perm-line"><span className="perm-mark edit"><Pencil size={12} aria-hidden /></span><span className="perm-txt">{brief(ed)}</span></span>}
         {vw.length > 0 && <span className="perm-line sub"><span className="perm-mark view"><Eye size={12} aria-hidden /></span><span className="perm-txt">{brief(vw)}</span></span>}
-        {ed.length + vw.length === 0 && <span className="sub">{u.role === 'Carrier' ? 'بوابة الناقل' : u.role === 'Contractor' ? `بوابة المقاول · ${u.siteIds?.length ?? 0} موقع` : 'بدون صلاحيات'}</span>}
+        {ed.length + vw.length === 0 && <span className="sub">{u.role === 'Carrier' ? 'بوابة الناقل' : u.role === 'Contractor' ? `بوابة المقاول · ${u.siteIds?.length ?? 0} موقع` : u.role === 'Consultant' ? `بوابة الاستشاري · ${u.contractIds?.length ?? 0} عقد` : 'بدون صلاحيات'}</span>}
       </div> } },
     { key: 's', header: 'الحالة', sm: 'full', render: u => <StatusCell chip={u.isActive ? <Badge tone="ok" dot>نشط</Badge> : <Badge tone="muted" dot>معطّل</Badge>}
       reasons={[u.mfaEnabled ? 'التحقق بخطوتين مفعّل' : u.role === 'Driver' ? null : 'التحقق بخطوتين غير مفعّل']} tone={!u.mfaEnabled && u.role !== 'Driver' ? 'warn' : 'muted'} /> },
@@ -112,7 +112,7 @@ export default function Users() {
         <Field label="الدور *"><select name="role" required value={newRole} onChange={e => setNewRole(e.target.value)}>{roles.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
         {!isPortalRole(newRole) && <Field label="ربط بسائق"><select name="driverId"><option value="">—</option>{drivers.data?.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select></Field>}
       </div>
-      {isPortalRole(newRole) && <PortalScopeFields role={newRole} carrierId={scope.carrierId} siteIds={scope.siteIds} onCarrier={id => setScope({ ...scope, carrierId: id })} onSites={ids => setScope({ ...scope, siteIds: ids })} />}
+      {isPortalRole(newRole) && <PortalScopeFields role={newRole} carrierId={scope.carrierId} siteIds={scope.siteIds} onCarrier={id => setScope({ ...scope, carrierId: id })} onSites={ids => setScope({ ...scope, siteIds: ids })} contractIds={scope.contractIds} onContracts={ids => setScope({ ...scope, contractIds: ids })} />}
       <Button type="submit" variant="primary" icon={Plus} loading={act.busy}>إنشاء مستخدم</Button>
     </form>
   </SideCard>
@@ -179,7 +179,7 @@ export default function Users() {
             <span className="perm-who-n sub"><span className="perm-mark edit"><Pencil size={12} aria-hidden /></span><b className="num">{Object.values(levels).filter(l => l === 'Edit').length}</b> تعديل · <span className="perm-mark view"><Eye size={12} aria-hidden /></span><b className="num">{Object.values(levels).filter(l => l === 'View').length}</b> اطلاع</span></div>
           {isPortalRole(editing.role) ? <>
             <div className="sub" style={{ margin: '12px 0' }}>حساب بوابة: لا يحمل صلاحيات المكتب، ويرى ما يخص {editing.role === 'Carrier' ? 'الناقل المرتبط به' : 'المواقع المرتبطة به'} فقط.</div>
-            <PortalScopeFields role={editing.role} carrierId={scope.carrierId} siteIds={scope.siteIds} onCarrier={id => setScope({ ...scope, carrierId: id })} onSites={ids => setScope({ ...scope, siteIds: ids })} />
+            <PortalScopeFields role={editing.role} carrierId={scope.carrierId} siteIds={scope.siteIds} onCarrier={id => setScope({ ...scope, carrierId: id })} onSites={ids => setScope({ ...scope, siteIds: ids })} contractIds={scope.contractIds} onContracts={ids => setScope({ ...scope, contractIds: ids })} />
           </> : groups.map(([g, ss]) => (
             <section key={g} className="perm-group">
               <div className="perm-group-h"><h3>{g}</h3>

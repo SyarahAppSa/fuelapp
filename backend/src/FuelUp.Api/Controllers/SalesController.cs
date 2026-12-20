@@ -15,7 +15,17 @@ public record CarrierInput([Required, StringLength(150)] string Name, [StringLen
     [StringLength(1000)] string? Notes = null, bool IsActive = true);
 public record CarrierFleetInput([MaxLength(200)] List<Guid>? VehicleIds, [MaxLength(200)] List<Guid>? DriverIds);
 public record ContractInput(Guid CustomerId, [Required, StringLength(150)] string Title, DateOnly From, DateOnly? To, [Range(0, 365)] int PaymentDays, ContractStatus Status,
-    [StringLength(1000)] string? SupportTerms, [StringLength(1000)] string? Notes);
+    [StringLength(1000)] string? SupportTerms, [StringLength(1000)] string? Notes,
+    /// <summary>«باقة»: N trips or N litres for a period at a price (BundleUnit null = none).</summary>
+    BundleUnit? BundleUnit = null, [Range(typeof(decimal), "0", "100000000")] decimal? BundleQty = null, DateOnly? BundleFrom = null, DateOnly? BundleTo = null,
+    [Range(typeof(decimal), "0", "1000000000")] decimal? BundlePrice = null,
+    /// <summary>«حجز سعة أسبوعية»: trips per week, split between the customer's sites.</summary>
+    [Range(0, 10000)] int? WeeklyTrips = null, [MaxLength(50)] List<AllocationInput>? Allocations = null,
+    /// <summary>«تعرفة الانتظار»: free minutes at each gate, then a rate per hour for the customer (and optionally the carrier).</summary>
+    [Range(0, 1440)] int? WaitFreeMinutes = null, [Range(typeof(decimal), "0", "100000")] decimal? WaitRatePerHour = null, [Range(typeof(decimal), "0", "100000")] decimal? WaitCarrierRatePerHour = null);
+public record AllocationInput(Guid SiteId, [Range(1, 10000)] int TripsPerWeek);
+public record ContractStep([StringLength(500)] string? Note, [StringLength(150)] string? Recipient = null, [StringLength(150)] string? SignedBy = null,
+    [StringLength(100)] string? SignedByTitle = null, DateOnly? SignedOn = null, Guid? AttachmentId = null);
 public record TariffInput(TariffSide Side, Guid? ContractId, Guid? CustomerId, Guid? CarrierId, Guid? StationId, [StringLength(40)] string? Product, [StringLength(40)] string? VehicleKind,
     RateBasis Basis, [Range(typeof(decimal), "0.0001", "1000000")] decimal Rate, [Range(typeof(decimal), "0", "1000000")] decimal? MinCharge, DateOnly From, DateOnly? To, [StringLength(300)] string? Note);
 public record TariffEndInput(DateOnly To);
@@ -71,8 +81,8 @@ public class CarriersController(FuelUpDb db, ActorAccessor actor, AuditWriter au
         }));
     }
 
-    [HttpPost] public Task<IActionResult> Add(CarrierInput i) => Save(null, i);
-    [HttpPut("{id:guid}")] public Task<IActionResult> Update(Guid id, CarrierInput i) => Save(id, i);
+    [HttpPost, Module(Modules.Logistics)] public Task<IActionResult> Add(CarrierInput i) => Save(null, i);
+    [HttpPut("{id:guid}"), Module(Modules.Logistics)] public Task<IActionResult> Update(Guid id, CarrierInput i) => Save(id, i);
 
     private async Task<IActionResult> Save(Guid? id, CarrierInput i)
     {
@@ -90,7 +100,7 @@ public class CarriersController(FuelUpDb db, ActorAccessor actor, AuditWriter au
     }
 
     /// <summary>Links trucks and drivers to the carrier (they become its fleet: its trips are carrier trips).</summary>
-    [HttpPut("{id:guid}/fleet")]
+    [HttpPut("{id:guid}/fleet"), Module(Modules.Logistics)]
     public async Task<IActionResult> Fleet(Guid id, CarrierFleetInput i)
     {
         var a = await actor.GetAsync(); a.Require(Section.Master, PermissionLevel.Edit);
@@ -108,9 +118,10 @@ public class CarriersController(FuelUpDb db, ActorAccessor actor, AuditWriter au
     private static string? T(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 }
 
-[ApiController, Route("api/contracts")]
-public class ContractsController(FuelUpDb db, ActorAccessor actor, AuditWriter audit) : ControllerBase
+[ApiController, Route("api/contracts"), Module(Modules.Logistics, Modules.Projects)]
+public class ContractsController(FuelUpDb db, ActorAccessor actor, ContractService svc) : ControllerBase
 {
+    /// <summary>Contracts with the version in force, the version in the approval flow (if any), tariff / item counts and the contracting modes.</summary>
     [HttpGet]
     public async Task<IActionResult> List([FromQuery] Guid? customerId)
     {
@@ -120,9 +131,17 @@ public class ContractsController(FuelUpDb db, ActorAccessor actor, AuditWriter a
         var rows = await q.OrderByDescending(x => x.CreatedAt).ToListAsync();
         var ids = rows.Select(r => r.Id).ToList();
         var lines = await db.Tariffs.Where(t => t.ContractId != null && ids.Contains(t.ContractId.Value) && t.IsActive).GroupBy(t => t.ContractId!.Value).Select(g => new { g.Key, n = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.n);
+        var items = await db.ContractItems.Where(i => ids.Contains(i.ContractId)).GroupBy(i => i.ContractId).Select(g => new { g.Key, n = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.n);
+        var open = (await db.ContractVersions.Where(v => ids.Contains(v.ContractId)).Select(v => new { v.ContractId, v.No, v.Status }).ToListAsync())
+            .Where(v => ContractRules.IsOpen(v.Status)).ToDictionary(v => v.ContractId);
         var today = Today();
-        return Ok(rows.Select(r => new { r.Id, r.No, r.CustomerId, r.CustomerName, r.Title, r.From, r.To, r.PaymentDays, status = r.Status, statusLabel = LogisticsLabels.Contract(r.Status),
-            r.SupportTerms, r.Notes, r.CreatedAt, tariffs = lines.GetValueOrDefault(r.Id), inForce = InForce(r, today) }));
+        return Ok(rows.Select(r => new
+        {
+            r.Id, r.No, r.CustomerId, r.CustomerName, r.Title, r.From, r.To, r.PaymentDays, status = r.Status, statusLabel = LogisticsLabels.Contract(r.Status),
+            r.SupportTerms, r.Notes, r.CreatedAt, tariffs = lines.GetValueOrDefault(r.Id), items = items.GetValueOrDefault(r.Id), inForce = InForce(r, today),
+            version = r.CurrentVersion, openVersion = open.GetValueOrDefault(r.Id) is { } o ? new { no = o.No, status = o.Status, statusLabel = ContractRules.Label(o.Status) } : null,
+            r.BundleUnit, r.BundleQty, r.BundleFrom, r.BundleTo, r.BundlePrice, r.WeeklyTrips, r.Allocations, r.WaitFreeMinutes, r.WaitRatePerHour, r.WaitCarrierRatePerHour,
+        }));
     }
 
     internal static bool InForce(Contract c, DateOnly on) => c.Status == ContractStatus.Active && c.From <= on && (c.To is null || c.To >= on);
@@ -133,21 +152,17 @@ public class ContractsController(FuelUpDb db, ActorAccessor actor, AuditWriter a
 
     private async Task<IActionResult> Save(Guid? id, ContractInput i)
     {
-        var a = await actor.GetAsync(); a.Require(Section.Sales, PermissionLevel.Edit);
-        if (i.To is { } to && to < i.From) throw new DomainException("تاريخ نهاية العقد قبل بدايته.");
-        var cust = await db.Customers.FirstOrDefaultAsync(x => x.Id == i.CustomerId) ?? throw new NotFoundException("العميل");
-        var c = id is { } x ? await db.Contracts.FirstOrDefaultAsync(c => c.Id == x) ?? throw new NotFoundException("العقد") : new Contract { No = await DocNumbers.NextAsync(db, "CT"), CreatedBy = a.UserId };
-        var before = id is null ? null : LogisticsLabels.Contract(c.Status);
-        (c.CustomerId, c.CustomerName, c.Title, c.From, c.To, c.PaymentDays, c.Status, c.SupportTerms, c.Notes) =
-            (cust.Id, cust.Name, i.Title.Trim(), i.From, i.To, i.PaymentDays, i.Status, i.SupportTerms?.Trim(), i.Notes?.Trim());
-        if (id is null) db.Contracts.Add(c);
-        audit.Write(a, "contract", c.Id, id is null ? "إنشاء عقد" : "تعديل العقد", $"{c.No} · {c.CustomerName} · {LogisticsLabels.Contract(c.Status)}" + (before != null && before != LogisticsLabels.Contract(c.Status) ? $" (كان {before})" : ""));
-        await db.SaveChangesAsync();
-        return Ok(c);
+        var (c, draft, msg) = await svc.SaveAsync(await actor.GetAsync(), id, i);
+        return Ok(new
+        {
+            c.Id, c.No, c.CustomerId, c.CustomerName, c.Title, c.From, c.To, c.PaymentDays, c.Status, statusLabel = LogisticsLabels.Contract(c.Status), c.SupportTerms, c.Notes, c.CreatedAt, c.CreatedBy,
+            version = c.CurrentVersion, draftVersion = draft is null ? null : new { no = draft.No, status = draft.Status, statusLabel = ContractRules.Label(draft.Status) }, message = msg,
+            c.BundleUnit, c.BundleQty, c.BundleFrom, c.BundleTo, c.BundlePrice, c.WeeklyTrips, c.Allocations, c.WaitFreeMinutes, c.WaitRatePerHour, c.WaitCarrierRatePerHour,
+        });
     }
 }
 
-[ApiController, Route("api/tariffs")]
+[ApiController, Route("api/tariffs"), Module(Modules.Logistics)]
 public class TariffsController(FuelUpDb db, ActorAccessor actor, AuditWriter audit) : ControllerBase
 {
     [HttpGet]
@@ -262,8 +277,8 @@ public static class Pricing
     }
 }
 
-[ApiController, Route("api/quotes")]
-public class QuotesController(FuelUpDb db, ActorAccessor actor, AuditWriter audit, OrderService orders) : ControllerBase
+[ApiController, Route("api/quotes"), Module(Modules.Logistics)]
+public class QuotesController(FuelUpDb db, ActorAccessor actor, AuditWriter audit, OrderService orders, ContractService contracts) : ControllerBase
 {
     [HttpGet]
     public async Task<IActionResult> List([FromQuery] QuoteStatus? status, [FromQuery] Guid? customerId)
@@ -285,7 +300,9 @@ public class QuotesController(FuelUpDb db, ActorAccessor actor, AuditWriter audi
         var history = await db.Audit.Where(x => x.Entity == "quote" && x.EntityId == id).OrderBy(x => x.At).ToListAsync();
         var uids = history.Select(h => h.UserId).Distinct().ToList();
         var names = await db.Users.Where(u => uids.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.DisplayName);
-        return Ok(new { quote = (await Views([q]))[0], history = history.Select(h => new { h.At, h.Action, h.Detail, by = h.UserId is { } u ? names.GetValueOrDefault(u) : null }) });
+        // «تنبيه الباقة»: converting this quote would exceed its contract's bundle (shown before approving / converting; never blocks)
+        var bundle = q.Status is QuoteStatus.Draft or QuoteStatus.Approved ? await contracts.BundleWarningAsync(q.ContractId, q.EstTrips, q.Qty) : null;
+        return Ok(new { quote = (await Views([q]))[0], bundleWarning = bundle, history = history.Select(h => new { h.At, h.Action, h.Detail, by = h.UserId is { } u ? names.GetValueOrDefault(u) : null }) });
     }
 
     private async Task ExpireAsync()
@@ -441,6 +458,7 @@ public class QuotesController(FuelUpDb db, ActorAccessor actor, AuditWriter audi
         if (q.Status == QuoteStatus.Converted) throw new DomainException("حُوِّل هذا العرض إلى طلب من قبل.");
         if (q.Status != QuoteStatus.Approved) throw new DomainException("اعتمد العرض قبل تحويله إلى طلب.");
         var contractNo = q.ContractId is { } cid ? await db.Contracts.Where(c => c.Id == cid).Select(c => c.No).FirstOrDefaultAsync() : null;
+        var bundleWarning = await contracts.BundleWarningAsync(q.ContractId, q.EstTrips, q.Qty);
         var tariff = q.TariffId is { } tid ? await db.Tariffs.FirstOrDefaultAsync(t => t.Id == tid) : null;
         var note = $"من عرض السعر {q.No}" + (contractNo is null ? "" : $" · العقد {contractNo}") + (tariff is null ? $" · سعر يدوي: {q.ManualReason}" : $" · التعرفة {TariffMatch.Describe(tariff)}");
         // one order per delivery site (or one order for the quote's customer); each carries the quote's price and pricing trail
@@ -459,9 +477,11 @@ public class QuotesController(FuelUpDb db, ActorAccessor actor, AuditWriter audi
         if (q.Sites.Count > 0) q.Sites = q.Sites.Select(s => new QuoteSite { SiteId = s.SiteId, SiteName = s.SiteName, Address = s.Address, Qty = s.Qty, OrderId = s.OrderId }).ToList();   // new list → EF sees the change
         (q.Status, q.OrderId, q.ConvertedAt) = (QuoteStatus.Converted, made[0].Id, DateTimeOffset.UtcNow);
         audit.Write(a, "quote", q.Id, "تحويل العرض إلى طلب", string.Join("، ", made.Select(o => $"{o.No} ({o.CustomerName} · {o.QtyRequested:#,0} لتر)")));
+        if (bundleWarning != null) audit.Write(a, "quote", q.Id, "تنبيه تجاوز الباقة", bundleWarning);
         await db.SaveChangesAsync();
         if (tx != null) await tx.CommitAsync();
-        return Ok(new { orderId = made[0].Id, orderNo = made[0].No, orders = made.Select(o => new { orderId = o.Id, orderNo = o.No, o.CustomerId, o.CustomerName, qty = o.QtyRequested }), quote = (await Views([q]))[0] });
+        return Ok(new { orderId = made[0].Id, orderNo = made[0].No, orders = made.Select(o => new { orderId = o.Id, orderNo = o.No, o.CustomerId, o.CustomerName, qty = o.QtyRequested }), quote = (await Views([q]))[0],
+            warnings = bundleWarning is null ? Array.Empty<string>() : [bundleWarning] });
     }
 }
 

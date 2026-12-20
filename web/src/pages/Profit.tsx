@@ -54,7 +54,7 @@ export default function Profit() {
   const scope = `${from} — ${to}${plate ? ` · ${plate}` : ''}`
 
   const tripCols: Column<TripRow>[] = [
-    { key: 'no', header: 'الرحلة', sm: 'lead', render: r => <CellText main={<Link to={`/trips?open=${r.tripId}`} className="num" data-trip={r.tripNo}>{r.tripNo}</Link>} sub={r.date} subNum /> },
+    { key: 'no', header: 'الرحلة', sm: 'lead', render: r => <CellText main={<Link to={`/trips/${r.tripId}`} className="num" data-trip={r.tripNo}>{r.tripNo}</Link>} sub={r.date} subNum /> },
     { key: 'w', header: 'الشاحنة / العميل', render: r => <CellText main={<span className="num">{r.plate || '—'}</span>} sub={[r.customer, r.carrier ?? undefined].filter(Boolean).join(' · ')} /> },
     { key: 'q', header: 'الكمية', num: true, sm: 'hide', render: r => fmt(r.qty) },
     { key: 'rev', header: 'الإيراد', num: true, render: r => <Fig f={r.revenue} strong /> },

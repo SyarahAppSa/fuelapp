@@ -1,12 +1,12 @@
-// Shared bits of the carrier / contractor portal: number formats, the period filter (KSA days, kept in the URL), the Excel button.
+// Shared bits of the carrier / contractor / consultant portal: number formats, the period filter (KSA days, kept in the URL), the Excel button.
 import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { FileSpreadsheet } from 'lucide-react'
 import { download } from '../api'
 import { Button, DateFilter, useToast } from '../ds'
 
-export const PORTAL_ROLES = ['Carrier', 'Contractor'] as const
-export const isPortalRole = (role?: string) => role === 'Carrier' || role === 'Contractor'
+export const PORTAL_ROLES = ['Carrier', 'Contractor', 'Consultant'] as const
+export const isPortalRole = (role?: string) => role === 'Carrier' || role === 'Contractor' || role === 'Consultant'
 
 export const money = (v?: number | null) => v == null ? '—' : v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 export const liters = (v?: number | null) => v == null ? '—' : v.toLocaleString('en-US', { maximumFractionDigits: 0 })

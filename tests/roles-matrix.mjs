@@ -1,18 +1,21 @@
 // Roles, sections and company isolation: a server-side permission matrix.
-// For every API endpoint (all 275, enumerated from the controllers) it states which accounts may view / edit / export,
+// For every API endpoint (all 354, enumerated from the controllers) it states which accounts may view / edit / export,
 // calls it as each role and compares what the server actually allows with what the role's sections allow.
 // Then company B («الخليج») tries every list / detail / export / attachment endpoint of company A, including by id.
 // Prints both tables and fails on any violation.
 //
-// Run on a fresh database with the demo seed AND the sample data (Seed__Sample=true Seed__SamplePassword=…):
+// Run on a fresh database with the demo seed AND the sample data (Seed__Sample=true Seed__SamplePassword=…; the sample loads in the
+// background after /health answers: wait for «Sample loading documentation» in the API log):
 //   API=http://127.0.0.1:5104 node tests/roles-matrix.mjs
 // Accounts: admin, supervisor (OpsSupervisor), driver1, gulf.admin (demo seed); the test creates a storekeeper, a viewer
 // («اطلاع فقط»), a fill-report reviewer (Custom: FillReports=Edit only) and the two portal accounts: a Carrier (bound to a new
-// carrier) and a Contractor (bound to one site). Portal accounts hold no office section: every office endpoint refuses them,
-// and /api/portal/carrier/* is the carrier's only, /api/portal/sites|deliveries|site-costs|certificates the contractor's only.
+// carrier), a Contractor (bound to one site) and a Consultant «استشاري» (bound to one project contract). Portal accounts hold no office
+// section: every office endpoint refuses them, and /api/portal/carrier/* is the carrier's only, /api/portal/sites|deliveries|site-costs|
+// certificates the contractor's only, /api/portal/consultant/* the consultant's only.
 import { readdirSync, readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { call as rawCall, login, B } from './fuauth.mjs';
+import { writeXlsx } from './xlsx-write.mjs';
 
 async function call(...a) { for (let i = 0; ; i++) { const r = await rawCall(...a); if (r.s !== 429 || i > 30) return r; await new Promise(res => setTimeout(res, 3000)); } }
 let fails = 0;
@@ -113,13 +116,34 @@ const quote = (await P('/api/quotes', { customerId: site.id, type: 'Transport', 
 const bill = (await P('/api/carrier-bills', { carrierId: carrierA.id, supplierInvoiceNo: `MX-${tag}`, date: today, vatRate: 0.15, lines: [{ description: 'بند المصفوفة', amount: 100 }] })).j;
 const cost = (await P('/api/costs', { kind: 'Toll', vehicleId: vehicles[0].id, amount: 10, vendor: 'طريق المصفوفة', note: 'اختبار المصفوفة' })).j;
 const item = (await P(`/api/contracts/${contract.id}/items`, { code: '1.1', description: 'نقل ديزل (بند المصفوفة)', unit: 'Lump', unitPrice: 1000, qty: 1, siteId: site.id, product: 'ديزل' })).j;
-const co = (await P('/api/change-orders', { kind: 'Scope', orderId: order.id, contractItemId: item.id, originalValue: 'النطاق الأصلي', newValue: 'النطاق المعدل', priceImpact: 500, reason: 'اختبار المصفوفة' })).j;
+const coR = await P('/api/change-orders', { kind: 'Scope', orderId: order.id, contractItemId: item.id, originalValue: 'النطاق الأصلي', newValue: 'النطاق المعدل', priceImpact: 500, reason: 'اختبار المصفوفة' }); const co = coR.j; if (!co?.id) console.log('INFO change order:', coR.s, JSON.stringify(coR.j), order.no, order.status);
 await P(`/api/change-orders/${co.id}/submit`, {}); await P(`/api/change-orders/${co.id}/approve`, { note: 'معتمد' });
 const certDetail = (await P('/api/certificates', { contractId: contract.id, periodFrom: day(-1), periodTo: day(1), notes: 'مستخلص المصفوفة' })).j, cert = certDetail.certificate;   // the approved change order becomes its line
 let invoice = (await G(admin, '/api/invoices')).j[0];   // none in the sample data: draft one from an order with approved trips not invoiced yet
 for (const o of orders) { if (invoice) break; const r = await P(`/api/orders/${o.id}/invoice`, {}); if (r.s === 200) invoice = r.j; }
+// «نواقص المواقع»: a returnables batch, an equipment entry and an order-import batch of company A
+const rtA = (await P('/api/returnables/batches', { customerId: site.id, kind: 'Ibc', qty: 2, dueBack: day(7) })).j.batch;
+const eqA = (await P('/api/equipment', { code: `MX-${tag}`.toUpperCase(), name: `معدة المصفوفة ${tag}`, type: 'مولد', customerId: site.id, meterType: 'Hours' })).j;
+const xlsxRows = (rows) => writeXlsx([['الموقع', 'المنتج', 'الكمية', 'التاريخ المطلوب', 'رقم أمر الشراء', 'ملاحظات'], ...rows]);
+async function uploadXlsx(t, path, buf) {
+  for (let i = 0; ; i++) {
+    const f = new FormData(); f.append('file', new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), 'orders.xlsx');
+    const r = await fetch(B + path, { method: 'POST', headers: { authorization: 'Bearer ' + t }, body: f });
+    const txt = await r.text(); let j; try { j = JSON.parse(txt) } catch { j = txt }
+    if (r.status !== 429 || i > 30) return { s: r.status, j };
+    await new Promise(res => setTimeout(res, 3000));
+  }
+}
+const impA = (await uploadXlsx(admin, '/api/order-imports', xlsxRows([[site.name, 'ديزل', 1000, day(3), `PO-MX-${tag}`, '']]))).j;
+ok(rtA?.id && eqA?.id && impA?.id, `company A: returnables batch ${rtA?.code}, equipment ${eqA?.code} and import batch ${impA?.no} ready`);
 ok(contract?.id && tariff?.id && quote?.id && bill?.id && cost?.id && item?.id && co?.id && cert?.id && invoice?.id,
   `company A: contract ${contract?.no}, tariff, quote ${quote?.no}, carrier bill ${bill?.no}, cost, contract item, change order ${co?.no}, certificate ${cert?.no} and invoice ${invoice?.no} ready`);
+// the consultant portal account, bound to the matrix contract (it needs the contract, so it joins the accounts here)
+tok.consultant = await mk(`consultant.${tag}`, 'Consultant', null, 'Consultant-Matrix-Pass-26', { contractIds: [contract.id] });
+ROLES.push('consultant');
+{ const m = await G(tok.consultant, '/api/me'); me.consultant = m.j; ok(m.s === 200 && m.j.role === 'Consultant' && Object.values(m.j.permissions).every(l => l === 'None'), 'consultant signed in (two-step verification) and holds no office section'); }
+const downtime = (await P('/api/downtime', { contractId: contract.id, start: new Date(Date.now() - 3 * 3600e3).toISOString(), end: new Date(Date.now() - 3600e3).toISOString(), subject: 'Team', subjectName: 'فريق المصفوفة', reason: 'Weather', estimatedCost: 10 })).j;
+ok(downtime?.id, `downtime ${downtime?.no} recorded for ${contract.no}`);
 
 // ── 3. the matrix ─────────────────────────────────────────────────────────────────────────────────────────────────
 // rule(p, m): may this account do it? p = its section levels from /api/me, m = /api/me. V/E = at least View / Edit.
@@ -133,7 +157,8 @@ const docsView = (p, m) => V(p, 'Documents') || V(p, 'Ops') || V(p, 'Master') ||
 const ownDriver = (driverId) => (p, m) => E(p, 'Driver') && m.driverId === driverId;
 const projRead = (p) => V(p, 'Sales') || V(p, 'Approve');   // ProjectAccess.Read
 const coEdit = (p) => E(p, 'Sales') || E(p, 'Ops');   // ChangeOrdersController.RequireEdit
-const isCarrier = (m) => m.role === 'Carrier', isContractor = (m) => m.role === 'Contractor';
+const isCarrier = (m) => m.role === 'Carrier', isContractor = (m) => m.role === 'Contractor', isConsultant = (m) => m.role === 'Consultant';
+const dtRead = (p) => V(p, 'Sales') || V(p, 'Approve') || V(p, 'Ops'), dtEdit = (p) => E(p, 'Sales') || E(p, 'Ops');   // DowntimeAccess
 const driverStep = (p, m) => E(p, 'Driver') && (m.driverId === tripOther.driverId || E(p, 'Ops'));
 const okBody = {
   attendanceFix: { checkInAt: new Date(Date.now() - 9 * 3600e3).toISOString(), checkOutAt: new Date(Date.now() - 8 * 3600e3).toISOString(), reason: 'اختبار مصفوفة الصلاحيات' },
@@ -185,6 +210,21 @@ const M = [
   ['edit', 'POST', `/api/trips/${tripOther.id}/corrections`, (p, m) => E(p, 'Ops') || (E(p, 'Driver') && m.driverId === tripOther.driverId), { field: 'qty', newValue: '1', reason: 'اختبار المصفوفة' }],
   ['edit', 'POST', `/api/trips/${tripOther.id}/corrections/${X}/decide`, (p) => E(p, 'Approve'), { approve: false }],
   ['edit', 'POST', `/api/trips/${tripOther.id}/close-stale`, (p) => E(p, 'Ops'), { reason: 'اختبار المصفوفة' }, 'not a stale trip → 400 for Ops:Edit'],
+  // trip page, gate times, recipient, direct fueling, stages (tripOther is approved: every allowed write stops at a 400, nothing changes)
+  ['view', 'GET', `/api/trips/${tripOther.id}/detail`, (p, m) => V(p, 'Ops') || (!!m.driverId && m.driverId === tripOther.driverId)],
+  ['edit', 'POST', `/api/trips/${tripOther.id}/station-arrival`, driverStep, {}, 'approved trip → 400 for its driver / Ops'],
+  ['edit', 'POST', `/api/trips/${tripOther.id}/site-departure`, driverStep, {}, 'approved trip → 400'],
+  ['edit', 'PUT', `/api/trips/${tripOther.id}/times`, (p) => E(p, 'Ops'), { point: 'stationArrival', at: new Date(Date.now() - 3600e3).toISOString(), source: 'Manual', reason: 'اختبار المصفوفة' }, 'approved trip → 400'],
+  ['edit', 'POST', `/api/trips/${X}/waiting/propose`, (p) => E(p, 'Ops'), {}, 'random trip → 404'],
+  ['edit', 'POST', `/api/trips/${tripOther.id}/recipient/code`, driverStep, {}, 'approved trip → 400'],
+  ['edit', 'POST', `/api/trips/${tripOther.id}/recipient`, driverStep, { name: 'مستلم المصفوفة', method: 'Code', code: '123456' }, 'approved trip → 400'],
+  ['edit', 'PUT', `/api/trips/${tripOther.id}/stops/1/equipment`, driverStep, { equipment: 'معدة المصفوفة' }, 'approved trip → 400'],
+  ['edit', 'POST', `/api/trips/${tripOther.id}/stages`, (p) => E(p, 'Ops'), { from: 'من', to: 'إلى' }, 'approved trip → 400'],
+  ['edit', 'PUT', `/api/trips/${tripOther.id}/stages/${X}`, (p) => E(p, 'Ops'), { from: 'من', to: 'إلى' }, 'approved trip → 400'],
+  ['edit', 'DELETE', `/api/trips/${tripOther.id}/stages/${X}`, (p) => E(p, 'Ops'), undefined, 'approved trip → 400'],
+  ['edit', 'POST', `/api/trips/${tripOther.id}/stages/${X}/handover`, (p) => E(p, 'Ops'), { note: 'اختبار المصفوفة' }, 'approved trip → 400'],
+  ['edit', 'POST', `/api/trips/${tripOther.id}/handovers/${X}/ack`, (p) => E(p, 'Ops') || E(p, 'Driver'), { confirmed: true }, 'random hand-over → 404'],
+  ['view', 'GET', '/api/reports/waiting', (p) => V(p, 'Ops')], ['export', 'GET', '/api/reports/waiting?format=xlsx', (p) => V(p, 'Ops') && E(p, 'Export')],
   // fleet readiness: read by dispatch, assignment and the office truck file; changes by assignment (statuses, leaves) and master data (limits)
   ['view', 'GET', `/api/readiness/check?vehicleId=${vehicles[0].id}`, (p) => V(p, 'Ops')],
   ['view', 'GET', '/api/readiness/limits', readinessRead],
@@ -314,6 +354,20 @@ const M = [
   ['view', 'GET', '/api/contracts', (p) => V(p, 'Sales')],
   ['edit', 'POST', '/api/contracts', (p) => E(p, 'Sales'), { customerId: X, title: 'عقد', from: today, paymentDays: 30, status: 'Draft' }],
   ['edit', 'PUT', `/api/contracts/${X}`, (p) => E(p, 'Sales'), { customerId: X, title: 'عقد', from: today, paymentDays: 30, status: 'Draft' }],
+  // contract detail, versions, approval and signing (docs/LOGISTICS.md «العقد: الإصدارات والاعتماد والتوقيع»): Sales; the flow steps Sales: Edit
+  // (the approver must be another user than the author: checked in finance-gaps.mjs); bundle check also for Ops (order conversion)
+  ['view', 'GET', `/api/contracts/${contract.id}`, (p) => V(p, 'Sales')], ['view', 'GET', `/api/contracts/${contract.id}/usage`, (p) => V(p, 'Sales')],
+  ['view', 'GET', `/api/contracts/${contract.id}/bundle-check?trips=1`, (p) => V(p, 'Sales') || V(p, 'Ops')],
+  ['view', 'GET', `/api/contracts/${contract.id}/files/${X}`, (p) => V(p, 'Sales')],
+  ...['versions', 'submit', 'approve', 'return', 'send', 'sign'].map(x => ['edit', 'POST', `/api/contracts/${X}/${x}`, (p) => E(p, 'Sales'), { note: 'اختبار المصفوفة' }]),
+  ['edit', 'POST', `/api/contracts/${X}/versions/1/files`, (p) => E(p, 'Sales'), 'CO-FILE', 'attach to a contract version (random id → 404)'],
+  // invoices register and aging (Costs: View; Excel also Export: Edit)
+  ['view', 'GET', '/api/invoices/register', (p) => V(p, 'Costs')],
+  ['export', 'GET', '/api/invoices/register?format=xlsx', (p) => V(p, 'Costs') && E(p, 'Export')],
+  ['view', 'GET', '/api/reports/receivables-aging', (p) => V(p, 'Costs')],
+  ['export', 'GET', '/api/reports/receivables-aging?format=xlsx', (p) => V(p, 'Costs') && E(p, 'Export')],
+  ['view', 'GET', '/api/reports/payables-aging', (p) => V(p, 'Costs')],
+  ['export', 'GET', '/api/reports/payables-aging?format=xlsx', (p) => V(p, 'Costs') && E(p, 'Export')],
   ['view', 'GET', '/api/tariffs', (p) => V(p, 'Sales')],
   ['view', 'GET', `/api/tariffs/lookup?side=Sell&customerId=${site.id}&product=${encodeURIComponent('ديزل')}`, (p) => V(p, 'Sales') || V(p, 'Costs')],
   ['edit', 'POST', '/api/tariffs', (p) => E(p, 'Sales'), { side: 'Sell', customerId: X, product: 'ديزل', basis: 'PerTrip', rate: 1, from: today }],
@@ -365,18 +419,64 @@ const M = [
   ...['collect', 'lines', 'submit'].map(x => ['edit', 'POST', `/api/certificates/${X}/${x}`, (p) => E(p, 'Sales'), {}]),
   ['edit', 'DELETE', `/api/certificates/${X}/lines/${X}`, (p) => E(p, 'Sales')],
   ['edit', 'POST', `/api/certificates/${X}/decide`, (p) => E(p, 'Approve'), { lines: [{ lineId: X, approve: true }] }],
+  ['edit', 'POST', `/api/certificates/${X}/progress`, (p) => E(p, 'Sales'), { contractItemId: X, cumulative: 10 }],
+  ['export', 'GET', `/api/certificates/${cert.id}/export`, (p) => projRead(p) && E(p, 'Export')],
+  ['edit', 'POST', `/api/certificates/${X}/invoice`, (p) => E(p, 'Costs'), {}],
+  // «سجل التوقف» (DowntimeAccess) and «مركز تكلفة المشروع» (Costs)
+  ['view', 'GET', '/api/downtime', dtRead], ['view', 'GET', `/api/downtime/${downtime.id}`, dtRead],
+  ['edit', 'POST', '/api/downtime', dtEdit, { contractId: X, start: new Date().toISOString(), subject: 'Team', subjectName: 'اختبار', reason: 'Weather', estimatedCost: 0 }],
+  ['edit', 'PUT', `/api/downtime/${X}`, dtEdit, { contractId: X, start: new Date().toISOString(), subject: 'Team', subjectName: 'اختبار', reason: 'Weather', estimatedCost: 0 }],
+  ['edit', 'POST', `/api/downtime/${X}/files`, dtEdit, 'CO-FILE', 'attach to a stop (random id → 404)'],
+  ['view', 'GET', `/api/downtime/${downtime.id}/files/${X}`, dtRead],
+  ['view', 'GET', '/api/downtime/report', dtRead], ['export', 'GET', '/api/downtime/report?format=xlsx', (p) => dtRead(p) && E(p, 'Export')],
+  ['view', 'GET', '/api/projects/cost-centers', (p) => V(p, 'Costs')], ['view', 'GET', `/api/projects/${contract.id}/cost-center`, (p) => V(p, 'Costs')],
+  ['export', 'GET', `/api/projects/${contract.id}/cost-center?format=xlsx`, (p) => V(p, 'Costs') && E(p, 'Export')],
   // «البوابة»: /api/portal/carrier/* for the carrier account only, sites / deliveries / site costs / certificates for the contractor only
-  ['view', 'GET', '/api/portal/me', (p, m) => isCarrier(m) || isContractor(m)],
+  ['view', 'GET', '/api/portal/me', (p, m) => isCarrier(m) || isContractor(m) || isConsultant(m)],
   ['view', 'GET', '/api/portal/carrier/orders', (p, m) => isCarrier(m)],
   ['edit', 'POST', `/api/portal/carrier/orders/${X}/respond`, (p, m) => isCarrier(m), { accept: true }, 'only orders given to its carrier (random id → 404)'],
   ['view', 'GET', '/api/portal/carrier/trips', (p, m) => isCarrier(m)], ['export', 'GET', '/api/portal/carrier/trips?format=xlsx', (p, m) => isCarrier(m)],
   ['view', 'GET', '/api/portal/carrier/bills', (p, m) => isCarrier(m)],
+  ['view', 'GET', '/api/portal/carrier/handovers', (p, m) => isCarrier(m)],
+  ['edit', 'POST', `/api/portal/carrier/handovers/${X}/ack`, (p, m) => isCarrier(m), { confirmed: true }, 'only hand-overs to its own stage (random id → 404)'],
+  ['view', 'GET', '/api/portal/deliveries/codes', (p, m) => isContractor(m)],
+  ['view', 'GET', `/api/portal/deliveries/${tripOther.id}/signature`, (p, m) => isContractor(m), undefined, 'only deliveries to its sites with a signature (else 404)'],
   ['view', 'GET', '/api/portal/sites', (p, m) => isContractor(m)],
   ['view', 'GET', `/api/portal/sites/${portalSite.id}/consumption`, (p, m) => isContractor(m)],
   ['view', 'GET', '/api/portal/deliveries', (p, m) => isContractor(m)],
   ['view', 'GET', '/api/portal/site-costs', (p, m) => isContractor(m)], ['export', 'GET', '/api/portal/site-costs?format=xlsx', (p, m) => isContractor(m)],
   ['view', 'GET', '/api/portal/certificates', (p, m) => isContractor(m)],
   ['view', 'GET', `/api/portal/certificates/${cert.id}`, (p, m) => isContractor(m), undefined, 'a certificate not sent for review is not the contractor\'s (404)'],
+  ['export', 'GET', `/api/portal/certificates/${cert.id}/export`, (p, m) => isContractor(m), undefined, 'only its own certificates sent for review (404)'],
+  // «بوابة الاستشاري»: certificates and change orders of the consultant's contracts only
+  ['view', 'GET', '/api/portal/consultant/certificates', (p, m) => isConsultant(m)],
+  ['view', 'GET', `/api/portal/consultant/certificates/${cert.id}`, (p, m) => isConsultant(m), undefined, 'a certificate not sent for review is not shown (404)'],
+  ['edit', 'POST', `/api/portal/consultant/certificates/${X}/decide`, (p, m) => isConsultant(m), { lines: [{ lineId: X, approve: true }] }],
+  ['export', 'GET', `/api/portal/consultant/certificates/${cert.id}/export`, (p, m) => isConsultant(m), undefined, '404 until sent for review'],
+  ['view', 'GET', '/api/portal/consultant/change-orders', (p, m) => isConsultant(m)],
+  ['view', 'GET', `/api/portal/consultant/change-orders/${co.id}`, (p, m) => isConsultant(m)],
+  ['edit', 'POST', `/api/portal/consultant/change-orders/${X}/approve`, (p, m) => isConsultant(m), {}], ['edit', 'POST', `/api/portal/consultant/change-orders/${X}/reject`, (p, m) => isConsultant(m), { note: 'اختبار' }],
+  ['view', 'GET', `/api/portal/consultant/change-orders/${co.id}/files/${X}`, (p, m) => isConsultant(m)],
+  // «نواقص المواقع» (docs/LOGISTICS.md): module toggles, site codes, order import (Ops), returnables and the equipment register (Sites)
+  ['view', 'GET', '/api/settings/modules', office],
+  ['edit', 'PUT', '/api/settings/modules', (p) => E(p, 'Users'), { modules: {}, reason: 'اختبار المصفوفة' }, 'no module in the body: nothing changes'],
+  ['edit', 'PUT', `/api/master/customers/${X}/code`, (p) => E(p, 'Master'), { code: 'MX' }],
+  ['view', 'GET', '/api/order-imports', (p) => V(p, 'Ops')], ['view', 'GET', '/api/order-imports/template', (p) => V(p, 'Ops')],
+  ['view', 'GET', `/api/order-imports/${impA.id}`, (p) => V(p, 'Ops')],
+  ['edit', 'POST', '/api/order-imports', (p) => E(p, 'Ops'), 'IMPORT-XLSX', 'a file with the header only (allowed → 400, nothing created)'],
+  ['edit', 'PUT', `/api/order-imports/${X}/rows`, (p) => E(p, 'Ops'), { rows: [] }], ['edit', 'POST', `/api/order-imports/${X}/confirm`, (p) => E(p, 'Ops'), {}],
+  ['view', 'GET', '/api/returnables', (p) => V(p, 'Sites')], ['view', 'GET', `/api/returnables/sites/${site.id}`, (p) => V(p, 'Sites')],
+  ['view', 'GET', `/api/returnables/batches/${rtA.id}`, (p) => V(p, 'Sites')], ['view', 'GET', `/api/returnables/scan?code=${rtA.code}`, (p) => V(p, 'Sites')],
+  ['edit', 'POST', '/api/returnables/batches', (p) => E(p, 'Sites'), { customerId: X, kind: 'Pallet', qty: 1 }],
+  ['edit', 'POST', `/api/returnables/batches/${X}/movements`, (p) => E(p, 'Sites'), { type: 'Returned', qty: 1 }],
+  ['edit', 'POST', `/api/returnables/batches/${X}/charge`, (p) => E(p, 'Ops'), {}, 'the return charge is a trip charge (Ops:Edit)'],
+  ['view', 'GET', '/api/equipment', (p) => V(p, 'Sites')], ['view', 'GET', `/api/equipment/${eqA.id}`, (p) => V(p, 'Sites')],
+  ['view', 'GET', `/api/equipment/scan?code=${eqA.code}`, (p) => V(p, 'Sites')], ['view', 'GET', '/api/equipment/transfers', (p) => V(p, 'Sites')],
+  ['edit', 'POST', '/api/equipment', (p) => E(p, 'Sites'), { code: `MP-${tag}`, name: `مسبار ${tag}`, type: 'مولد', customerId: X, meterType: 'Hours' }, 'unknown site → nothing created'],
+  ['edit', 'PUT', `/api/equipment/${X}`, (p) => E(p, 'Sites'), { code: 'MP', name: 'مسبار', type: 'مولد', meterType: 'Hours' }],
+  ['edit', 'POST', `/api/equipment/${X}/transfer`, (p) => E(p, 'Sites'), { toCustomerId: X }],
+  ['edit', 'POST', `/api/equipment/transfers/${X}/return`, (p) => E(p, 'Sites'), {}],
+  ['view', 'GET', '/api/portal/returnables', (p, m) => isContractor(m)],
   // users and security log
   ['view', 'GET', '/api/users', (p) => V(p, 'Users')], ['view', 'GET', '/api/security/events', (p) => V(p, 'Users')],
   ['edit', 'POST', '/api/users', (p) => E(p, 'Users'), { username: 'matrix.probe', displayName: 'xx', password: 'short', role: 'Viewer' }],
@@ -397,7 +497,7 @@ const ELSEWHERE = {
 const norm = (method, path) => `${method} ${path.split('?')[0].replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, '{id}')}`;
 const pattern = (e) => e.replace(/\{[a-zA-Z]+\}/g, '{id}');
 const covered = new Set([...M.map(([, m, p]) => norm(m, p)), ...Object.keys(ELSEWHERE)]);
-const keyMap = { '/api/custody/reports/custody': '/api/custody/reports/{id}', '/api/custody/reports/issues': '/api/custody/reports/{id}', '/api/custody/reports/costs': '/api/custody/reports/{id}', '/api/fill-reports/{id}/stages/pre-fill': '/api/fill-reports/{id}/stages/{id}' };
+const keyMap = { '/api/custody/reports/custody': '/api/custody/reports/{id}', '/api/custody/reports/issues': '/api/custody/reports/{id}', '/api/custody/reports/costs': '/api/custody/reports/{id}', '/api/fill-reports/{id}/stages/pre-fill': '/api/fill-reports/{id}/stages/{id}', '/api/contracts/{id}/versions/1/files': '/api/contracts/{id}/versions/{no:int}/files', '/api/trips/{id}/stops/1/equipment': '/api/trips/{id}/stops/{id}/equipment' };
 for (const k of [...covered]) { const [m, p] = k.split(' '); if (keyMap[p]) covered.add(`${m} ${keyMap[p]}`); }
 const missing = codeEndpoints.map(pattern).filter(e => !covered.has(e));
 ok(codeEndpoints.length >= 160 && missing.length === 0, `all ${codeEndpoints.length} endpoints of the controllers are in the matrix` + (missing.length ? ` — missing: ${missing.join(', ')}` : ''));
@@ -412,6 +512,7 @@ async function send1(t, method, path, body) {
     const f = new FormData(); f.append('file', new Blob([Buffer.from('%PDF-1.4\n%%EOF\n')], { type: 'application/pdf' }), 'po.pdf'); f.append('code', 'customer-po');
     return { s: (await fetch(B + path, { method, headers: { authorization: 'Bearer ' + t }, body: f })).status };
   }
+  if (body === 'IMPORT-XLSX') return { s: (await uploadXlsx(t, path, xlsxRows([]))).s };
   if (body === 'CO-FILE') {
     const f = new FormData(); f.append('file', new Blob([Buffer.from('%PDF-1.4\n%%EOF\n')], { type: 'application/pdf' }), 'approval.pdf'); f.append('kind', 'approval');
     return { s: (await fetch(B + path, { method, headers: { authorization: 'Bearer ' + t }, body: f })).status };
@@ -504,7 +605,7 @@ const A = {
   trip: tripOther.id, order: order.id, fr: frApproved.id, part: partScrapped.id, wo: woClosed.id, tr: trDone.id, doc: doc.id, docVer: docDetail.currentVersionId,
   att: attRec.id, meter: meters[0].id, vehicle: vehicles[0].id, customer: customers[0].id, user: users.find(u => u.username === 'supervisor').id,
   wh: warehouses[0]?.id, emp: employees[0]?.id, cat: catalog[0]?.id, attFill, attWo, attDoc,
-  carrier: carrierA.id, contract: contract.id, tariff: tariff.id, quote: quote.id, bill: bill.id, cost: cost.id, item: item.id, co: co.id, cert: cert.id, certLine: certDetail.groups?.[0]?.lines?.[0]?.id ?? X,
+  carrier: carrierA.id, contract: contract.id, tariff: tariff.id, quote: quote.id, bill: bill.id, cost: cost.id, item: item.id, co: co.id, cert: cert.id, downtime: downtime.id, certLine: certDetail.groups?.[0]?.lines?.[0]?.id ?? X,
 };
 const iso = [
   ['GET', `/api/trips/${A.trip}`], ['GET', `/api/attachments/by-owner/${A.trip}?ownerType=trip`], ['GET', `/api/orders/${A.order}`], ['GET', `/api/orders/${A.order}/linkable`],
@@ -536,6 +637,9 @@ const iso = [
   ['POST', `/api/sites/${site.id}/tanks`, { name: 'غزو', product: 'ديزل', capacity: 100, safetyLevel: 0, dailyUsage: 0 }],
   ['PUT', `/api/trips/${A.trip}/tank`, { tankId: null }], ['PUT', `/api/orders/${A.order}/tank`, { tankId: null }],
   ['POST', '/api/charges', { tripId: A.trip, kind: 'Other', amount: 1, note: 'غزو بين الشركات' }], ['POST', `/api/orders/${A.order}/invoice`, {}],
+  // trip page, gate times, stages and waiting of company A by id
+  ['GET', `/api/trips/${A.trip}/detail`], ['PUT', `/api/trips/${A.trip}/times`, { point: 'stationArrival', at: new Date(Date.now() - 3600e3).toISOString(), source: 'Manual', reason: 'غزو بين الشركات' }],
+  ['POST', `/api/trips/${A.trip}/waiting/propose`, {}], ['POST', `/api/trips/${A.trip}/stages`, { from: 'غزو', to: 'غزو' }],
   // sales, finance, profit and projects of company A by id
   ['GET', `/api/sites/${site.id}/consumption`], ['GET', `/api/quotes/${A.quote}`], ['GET', `/api/carrier-bills/${A.bill}`], ['GET', `/api/change-orders/${A.co}`],
   ['GET', `/api/certificates/${A.cert}`], ['GET', `/api/contracts/${A.contract}/items`], ['GET', `/api/contracts/${A.contract}/items/lookups`],
@@ -543,6 +647,9 @@ const iso = [
   ['PUT', `/api/carriers/${A.carrier}`, { name: 'غزو', approved: true }], ['PUT', `/api/carriers/${A.carrier}/fleet`, { vehicleIds: [], driverIds: [] }],
   ['PUT', `/api/contracts/${A.contract}`, { customerId: A.customer, title: 'غزو', from: today, paymentDays: 0, status: 'Ended' }],
   ['POST', '/api/contracts', { customerId: A.customer, title: 'غزو بين الشركات', from: today, paymentDays: 30, status: 'Active' }],
+  ['GET', `/api/contracts/${A.contract}`], ['GET', `/api/contracts/${A.contract}/usage`], ['GET', `/api/contracts/${A.contract}/bundle-check?trips=1`],
+  ['POST', `/api/contracts/${A.contract}/versions`, { note: 'غزو' }], ['POST', `/api/contracts/${A.contract}/submit`, {}], ['POST', `/api/contracts/${A.contract}/approve`, {}],
+  ['POST', `/api/contracts/${A.contract}/sign`, { signedBy: 'غزو', signedOn: today }], ['POST', `/api/contracts/${A.contract}/versions/1/files`, 'CO-FILE'],
   ['POST', `/api/tariffs/${A.tariff}/end`, { to: today }],
   ['POST', '/api/tariffs', { side: 'Buy', carrierId: A.carrier, product: 'ديزل', basis: 'PerTrip', rate: 1, from: today }],
   ['POST', '/api/tariffs', { side: 'Sell', contractId: A.contract, product: 'ديزل', basis: 'PerTrip', rate: 1, from: today }],
@@ -563,6 +670,18 @@ const iso = [
   ['POST', '/api/certificates', { contractId: A.contract, periodFrom: day(-1), periodTo: day(1) }],
   ['POST', `/api/certificates/${A.cert}/collect`, {}], ['POST', `/api/certificates/${A.cert}/submit`, {}], ['DELETE', `/api/certificates/${A.cert}/lines/${A.certLine}`],
   ['POST', `/api/certificates/${A.cert}/decide`, { lines: [{ lineId: A.certLine, approve: true }] }],
+  ['POST', `/api/certificates/${A.cert}/progress`, { contractItemId: A.item, cumulative: 10 }], ['GET', `/api/certificates/${A.cert}/export`], ['POST', `/api/certificates/${A.cert}/invoice`, {}],
+  ['GET', `/api/downtime/${A.downtime}`], ['PUT', `/api/downtime/${A.downtime}`, { contractId: A.contract, start: new Date(Date.now() - 3600e3).toISOString(), subject: 'Team', subjectName: 'غزو', reason: 'Weather', estimatedCost: 0 }],
+  ['POST', '/api/downtime', { contractId: A.contract, start: new Date(Date.now() - 3600e3).toISOString(), subject: 'Team', subjectName: 'غزو', reason: 'Weather', estimatedCost: 0 }],
+  ['POST', `/api/downtime/${A.downtime}/files`, 'CO-FILE'], ['GET', `/api/projects/${A.contract}/cost-center`],
+  // «نواقص المواقع» of company A by id / code
+  ['GET', `/api/order-imports/${impA.id}`], ['PUT', `/api/order-imports/${impA.id}/rows`, { rows: [{ row: 2, skip: true }] }], ['POST', `/api/order-imports/${impA.id}/confirm`, {}],
+  ['GET', `/api/returnables/batches/${rtA.id}`], ['GET', `/api/returnables/sites/${site.id}`], ['GET', `/api/returnables/scan?code=${rtA.code}`],
+  ['POST', `/api/returnables/batches/${rtA.id}/movements`, { type: 'Returned', qty: 1 }], ['POST', `/api/returnables/batches/${rtA.id}/charge`, { amount: 1 }],
+  ['POST', '/api/returnables/batches', { customerId: site.id, kind: 'Pallet', qty: 1 }],
+  ['GET', `/api/equipment/${eqA.id}`], ['GET', `/api/equipment/scan?code=${eqA.code}`], ['PUT', `/api/equipment/${eqA.id}`, { code: eqA.code, name: 'غزو', type: 'مولد', meterType: 'Hours' }],
+  ['POST', `/api/equipment/${eqA.id}/transfer`, { toCustomerId: site.id }], ['POST', '/api/equipment', { code: `GZ-${tag}`, name: `غزو ${tag}`, type: 'مولد', customerId: site.id, meterType: 'Hours' }],
+  ['PUT', `/api/master/customers/${A.customer}/code`, { code: 'GZ' }],
 ];
 const isoRows = [];
 for (const [m, p, b] of iso) {
@@ -576,24 +695,26 @@ for (const [m, p, b] of iso) {
 // lists and exports of company B must not contain a single id or name of company A
 const aIds = new Set([...trips.map(t => t.id), ...orders.map(o => o.id), ...frs.map(r => r.id), ...parts.map(x => x.id), ...wos.map(w => w.id), ...docs.map(d => d.id),
   ...vehicles.map(v => v.id), ...customers.map(c => c.id), ...users.map(u => u.id), ...transfers.map(t => t.id), ...att.map(a => a.id), ...warehouses.map(w => w.id), ...catalog.map(c => c.id), ...sites.flatMap(x => x.tanks.map(t => t.id)),
-  carrierA.id, contract.id, tariff.id, quote.id, bill.id, cost.id, item.id, co.id, cert.id, invoice.id]);
+  carrierA.id, contract.id, tariff.id, quote.id, bill.id, cost.id, item.id, co.id, cert.id, invoice.id, downtime.id, rtA.id, eqA.id, impA.id]);
 const lists = ['/api/trips?size=100', '/api/orders?size=100', '/api/dispatch', '/api/fill-reports', '/api/fill-reports/loading', '/api/custody/parts', '/api/custody/workorders', '/api/custody/transfers',
   '/api/custody/warehouses', '/api/custody/catalog', '/api/custody/vehicles', '/api/custody/holders', '/api/documents', '/api/documents/expiring', '/api/attendance', '/api/master/vehicles',
   '/api/master/customers', '/api/master/drivers', '/api/master/meters', '/api/users', '/api/assignments/vehicles', '/api/sites', '/api/charges', '/api/invoices', '/api/reports/fill-operations', '/api/notifications', '/api/security/events', '/api/dashboard/summary',
   '/api/custody/reports/custody', '/api/custody/reports/issues', `/api/documents?ownerId=${A.vehicle}`, `/api/custody/workorders?vehicleId=${A.vehicle}`, `/api/custody/parts?vehicleId=${A.vehicle}`,
   `/api/attendance?userId=${A.user}`, '/api/work/inbox', '/api/work/readiness', `/api/search?q=${encodeURIComponent(customers[0].name.slice(0, 6))}`, `/api/search?q=${encodeURIComponent(vehicles[0].plate)}`, `/api/reports/fill-operations?driverId=${trips[0].driverId}`, `/api/trips?driverId=${trips[0].driverId}`,
   '/api/carriers', '/api/contracts', '/api/tariffs', '/api/quotes', '/api/allowances', '/api/carrier-bills', '/api/costs', '/api/change-orders', '/api/certificates',
-  '/api/reports/trip-profit', '/api/reports/truck-profit', `/api/costs?vehicleId=${A.vehicle}`, `/api/change-orders?contractId=${A.contract}`, `/api/certificates?contractId=${A.contract}`,
+  '/api/reports/trip-profit', '/api/reports/truck-profit', '/api/invoices/register', '/api/reports/receivables-aging', '/api/reports/payables-aging', `/api/invoices/register?customerId=${A.customer}`, `/api/costs?vehicleId=${A.vehicle}`, `/api/change-orders?contractId=${A.contract}`, `/api/certificates?contractId=${A.contract}`,
   `/api/tariffs/lookup?side=Sell&customerId=${A.customer}&product=${encodeURIComponent('ديزل')}`, `/api/carrier-bills/unbilled?carrierId=${A.carrier}`,
   `/api/quotes/carrier-options?customerId=${A.customer}&qty=1000`, `/api/reports/trip-profit?customerId=${A.customer}`, `/api/reports/truck-profit?vehicleId=${A.vehicle}`,
-  `/api/invoices/${invoice.id}/collections`];
+  `/api/invoices/${invoice.id}/collections`, '/api/downtime', `/api/downtime?contractId=${A.contract}`, '/api/downtime/report', '/api/projects/cost-centers',
+  '/api/order-imports', '/api/returnables', '/api/returnables?overdue=true', '/api/equipment', '/api/equipment/transfers',
+  '/api/reports/waiting', `/api/reports/waiting?customerId=${A.customer}`];
 for (const p of lists) {
   const r = await call(gulf, 'GET', p);
   const leak = [...JSON.stringify(r.j).matchAll(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g)].map(x => x[0]).filter(id => aIds.has(id));
   isoRows.push(['GET', p + ' (list)', r.s, leak.length]);
 }
 for (const p of ['/api/reports/fill-operations?format=xlsx', '/api/documents?format=xlsx', '/api/attendance?format=xlsx', '/api/fill-reports/loading?format=xlsx', '/api/custody/reports/custody?format=xlsx',
-  '/api/reports/trip-profit?format=xlsx', '/api/reports/truck-profit?format=xlsx']) {
+  '/api/reports/trip-profit?format=xlsx', '/api/reports/truck-profit?format=xlsx', '/api/invoices/register?format=xlsx', '/api/reports/receivables-aging?format=xlsx', '/api/reports/payables-aging?format=xlsx', '/api/reports/waiting?format=xlsx']) {
   let r; for (let i = 0; i < 30; i++) { r = await fetch(B + p, { headers: { authorization: 'Bearer ' + gulf } }); if (r.status !== 429) break; await r.arrayBuffer(); await new Promise(res => setTimeout(res, 3000)); }
   const buf = Buffer.from(await r.arrayBuffer());
   // the workbook is zipped: company A's distinctive names must not be inside (checked on the uncompressed shared strings via a crude scan of every stored entry)
@@ -633,6 +754,10 @@ const coAfter = (await G(admin, `/api/change-orders/${A.co}`)).j.changeOrder, ce
 const itemsAfter = (await G(admin, `/api/contracts/${A.contract}/items`)).j.items;
 ok(coAfter.status === 'Approved' && coAfter.newValue === co.newValue && itemsAfter.some(x => x.id === A.item && x.description === item.description)
   && certAfter.certificate.status === cert.status && JSON.stringify(certAfter.groups) === JSON.stringify(certDetail.groups), "company A's change order, contract item and certificate unchanged");
+const dtAfter = (await G(admin, `/api/downtime/${A.downtime}`)).j.entry;
+ok(dtAfter.subjectName === downtime.subjectName && dtAfter.estimatedCost === downtime.estimatedCost && !(await G(admin, `/api/downtime?contractId=${A.contract}`)).j.some(x => x.subjectName === 'غزو'), "company A's downtime log unchanged");
+const cAfter = (await G(admin, `/api/contracts/${A.contract}`)).j;
+ok(cAfter.versions.length === 1 && cAfter.versions[0].status === 'Signed' && !cAfter.openVersion && cAfter.contract.title === contract.title, "company A's contract: no new version, nothing submitted or signed by company B");
 ok(tankAfter.name === tank.name && tankAfter.balance === tank.balance && !(await G(admin, `/api/sites/${site.id}/tanks`)).j.some(t => t.name === 'غزو'), "company A's tank, its balance and its site unchanged");
 
 console.log(fails ? `\n${fails} check(s) failed` : '\nall checks passed');

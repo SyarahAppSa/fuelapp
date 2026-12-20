@@ -66,11 +66,14 @@ public class FuelUpDb(DbContextOptions<FuelUpDb> options, TenantContext? tenant 
     public DbSet<SiteTank> SiteTanks => Set<SiteTank>();
     public DbSet<TankMovement> TankMovements => Set<TankMovement>();
     public DbSet<TripCharge> TripCharges => Set<TripCharge>();
+    public DbSet<TripStage> TripStages => Set<TripStage>();
     public DbSet<Invoice> Invoices => Set<Invoice>();
     public DbSet<InvoiceLine> InvoiceLines => Set<InvoiceLine>();
     public DbSet<InvoiceCounter> InvoiceCounters => Set<InvoiceCounter>();
     public DbSet<Carrier> Carriers => Set<Carrier>();
     public DbSet<Contract> Contracts => Set<Contract>();
+    public DbSet<ContractVersion> ContractVersions => Set<ContractVersion>();
+    public DbSet<ContractEvent> ContractEvents => Set<ContractEvent>();
     public DbSet<Tariff> Tariffs => Set<Tariff>();
     public DbSet<Quote> Quotes => Set<Quote>();
     public DbSet<DriverAllowance> DriverAllowances => Set<DriverAllowance>();
@@ -84,6 +87,12 @@ public class FuelUpDb(DbContextOptions<FuelUpDb> options, TenantContext? tenant 
     public DbSet<ProgressCertificate> Certificates => Set<ProgressCertificate>();
     public DbSet<CertificateLine> CertificateLines => Set<CertificateLine>();
     public DbSet<CertificateEvent> CertificateEvents => Set<CertificateEvent>();
+    public DbSet<DowntimeEntry> Downtime => Set<DowntimeEntry>();
+    public DbSet<OrderImportBatch> OrderImports => Set<OrderImportBatch>();
+    public DbSet<ReturnableBatch> ReturnableBatches => Set<ReturnableBatch>();
+    public DbSet<ReturnableMovement> ReturnableMovements => Set<ReturnableMovement>();
+    public DbSet<Equipment> EquipmentRegister => Set<Equipment>();
+    public DbSet<EquipmentTransfer> EquipmentTransfers => Set<EquipmentTransfer>();
 
     public bool IsPostgres => Database.ProviderName == "Npgsql.EntityFrameworkCore.PostgreSQL";
 
@@ -95,6 +104,7 @@ public class FuelUpDb(DbContextOptions<FuelUpDb> options, TenantContext? tenant 
             e.HasMany(x => x.Permissions).WithOne().HasForeignKey(p => p.UserId);
             e.Property(x => x.Role).HasConversion<string>();
             Json(e.Property(x => x.SiteIds));
+            Json(e.Property(x => x.ContractIds));
             Json(e.Property(x => x.RecoveryCodeHashes));
         });
         b.Entity<UserSession>(e => { e.ToTable("user_sessions"); e.HasIndex(x => x.UserId); });
@@ -127,10 +137,18 @@ public class FuelUpDb(DbContextOptions<FuelUpDb> options, TenantContext? tenant 
             e.HasMany(x => x.Deliveries).WithOne().HasForeignKey(d => d.TripId);
             e.HasMany(x => x.Handovers).WithOne().HasForeignKey(h => h.TripId);
             e.HasMany(x => x.Corrections).WithOne().HasForeignKey(c => c.TripId);
+            e.HasMany(x => x.Stages).WithOne().HasForeignKey(s => s.TripId);
+            e.Property(x => x.DepartedSource).HasConversion<string>(); e.Property(x => x.StationArrivedSource).HasConversion<string>(); e.Property(x => x.LoadStartSource).HasConversion<string>();
         });
         b.Entity<TripLoading>(e => { e.HasKey(x => x.TripId); e.HasIndex(x => x.DocNo); });
-        b.Entity<TripDelivery>(e => { e.HasIndex(x => new { x.TripId, x.Seq }).IsUnique(); e.HasIndex(x => x.ReceiptNo); e.Ignore(x => x.MeterQty); });
-        b.Entity<TripHandover>().Property(x => x.Ack).HasConversion<string>();
+        b.Entity<TripDelivery>(e =>
+        {
+            e.HasIndex(x => new { x.TripId, x.Seq }).IsUnique(); e.HasIndex(x => x.ReceiptNo); e.Ignore(x => x.MeterQty);
+            e.Property(x => x.ArrivedSource).HasConversion<string>(); e.Property(x => x.UnloadStartSource).HasConversion<string>(); e.Property(x => x.DepartedSource).HasConversion<string>();
+            e.Property(x => x.RecipientMethod).HasConversion<string>();
+        });
+        b.Entity<TripHandover>(e => { e.Property(x => x.Ack).HasConversion<string>(); e.Property(x => x.Kind).HasConversion<string>(); e.HasIndex(x => x.ToCarrierId); });
+        b.Entity<TripStage>(e => { e.ToTable("trip_stages"); e.HasIndex(x => new { x.TripId, x.Seq }).IsUnique(); e.HasIndex(x => x.CarrierId); e.Property(x => x.Status).HasConversion<string>(); });
         b.Entity<TripCorrection>().Property(x => x.State).HasConversion<string>();
 
         // append-only meter ledger, ordered per meter
@@ -240,6 +258,8 @@ public class FuelUpDb(DbContextOptions<FuelUpDb> options, TenantContext? tenant 
             e.ToTable("invoices");
             e.HasIndex(x => new { x.CompanyId, x.No }).IsUnique();
             e.HasIndex(x => x.OrderId);
+            e.HasIndex(x => x.CertificateId).IsUnique().HasFilter("certificate_id IS NOT NULL").HasDatabaseName("ux_invoices_certificate");   // a certificate is invoiced once
+            e.HasIndex(x => x.CustomerId);
             e.Property(x => x.Status).HasConversion<string>();
             e.HasMany(x => x.Lines).WithOne().HasForeignKey(l => l.InvoiceId);
         });
@@ -250,12 +270,25 @@ public class FuelUpDb(DbContextOptions<FuelUpDb> options, TenantContext? tenant 
             // a trip and a charge are invoiced once
             e.HasIndex(x => x.TripId).IsUnique().HasFilter("kind = 'Trip'").HasDatabaseName("ux_invoice_lines_trip");
             e.HasIndex(x => x.ChargeId).IsUnique().HasFilter("charge_id IS NOT NULL").HasDatabaseName("ux_invoice_lines_charge");
+            e.HasIndex(x => x.CertificateLineId).IsUnique().HasFilter("certificate_line_id IS NOT NULL").HasDatabaseName("ux_invoice_lines_certificate_line");
         });
         b.Entity<InvoiceCounter>(e => { e.ToTable("invoice_counters"); e.HasKey(x => new { x.CompanyId, x.Period }); e.Property(x => x.Period).HasMaxLength(4); });
 
         // ── النقليات: carriers, contracts, tariffs, quotes, driver allowances, carrier bills, operating costs, payments ──
         b.Entity<Carrier>(e => { e.ToTable("carriers"); e.HasIndex(x => new { x.CompanyId, x.Name }).IsUnique(); Json(e.Property(x => x.Services)); });
-        b.Entity<Contract>(e => { e.ToTable("contracts"); e.HasIndex(x => new { x.CompanyId, x.No }).IsUnique(); e.HasIndex(x => x.CustomerId); e.Property(x => x.Status).HasConversion<string>(); });
+        b.Entity<Contract>(e =>
+        {
+            e.ToTable("contracts"); e.HasIndex(x => new { x.CompanyId, x.No }).IsUnique(); e.HasIndex(x => x.CustomerId); e.Property(x => x.Status).HasConversion<string>();
+            e.Property(x => x.BundleUnit).HasConversion<string>(); Json(e.Property(x => x.Allocations));
+        });
+        b.Entity<ContractVersion>(e =>
+        {
+            e.ToTable("contract_versions"); e.HasIndex(x => new { x.ContractId, x.No }).IsUnique(); e.Property(x => x.Status).HasConversion<string>();
+            Json(e.Property(x => x.Terms)); Json(e.Property(x => x.Tariffs));
+            // at most one version of a contract in the approval flow at a time
+            e.HasIndex(x => x.ContractId).IsUnique().HasFilter("status IN ('Draft','Submitted','Approved','Sent')").HasDatabaseName("ux_contract_versions_open");
+        });
+        b.Entity<ContractEvent>(e => { e.ToTable("contract_events"); e.HasIndex(x => new { x.ContractId, x.At }); });
         b.Entity<Tariff>(e =>
         {
             e.ToTable("tariffs"); e.HasIndex(x => new { x.Side, x.CustomerId }); e.HasIndex(x => x.CarrierId); e.HasIndex(x => x.ContractId);
@@ -275,7 +308,13 @@ public class FuelUpDb(DbContextOptions<FuelUpDb> options, TenantContext? tenant 
             e.HasIndex(x => new { x.CompanyId, x.PartyName, x.SupplierInvoiceNo }).IsUnique();   // the same supplier invoice is never entered twice
             e.Property(x => x.Status).HasConversion<string>(); e.HasMany(x => x.Lines).WithOne().HasForeignKey(l => l.BillId);
         });
-        b.Entity<CarrierBillLine>(e => { e.ToTable("carrier_bill_lines"); e.HasIndex(x => x.TripId).IsUnique().HasFilter("trip_id IS NOT NULL").HasDatabaseName("ux_carrier_bill_lines_trip"); });
+        b.Entity<CarrierBillLine>(e =>
+        {
+            e.ToTable("carrier_bill_lines");
+            // a whole trip is billed once; a staged trip is billed per stage, each stage once (by its own carrier)
+            e.HasIndex(x => x.TripId).IsUnique().HasFilter("trip_id IS NOT NULL AND stage_id IS NULL").HasDatabaseName("ux_carrier_bill_lines_trip");
+            e.HasIndex(x => x.StageId).IsUnique().HasFilter("stage_id IS NOT NULL").HasDatabaseName("ux_carrier_bill_lines_stage");
+        });
         b.Entity<OperatingCost>(e =>
         {
             e.ToTable("operating_costs"); e.HasIndex(x => new { x.VehicleId, x.At }); e.HasIndex(x => x.TripId); e.Property(x => x.Kind).HasConversion<string>();
@@ -307,7 +346,44 @@ public class FuelUpDb(DbContextOptions<FuelUpDb> options, TenantContext? tenant 
             e.HasIndex(x => x.ChangeOrderId).IsUnique().HasFilter("change_order_id IS NOT NULL").HasDatabaseName("ux_certificate_lines_change_order");
         });
         b.Entity<CertificateEvent>(e => { e.ToTable("certificate_events"); e.HasIndex(x => new { x.CertificateId, x.At }); });
+        b.Entity<DowntimeEntry>(e =>
+        {
+            e.ToTable("downtime_entries"); e.HasIndex(x => new { x.CompanyId, x.No }).IsUnique(); e.HasIndex(x => new { x.ContractId, x.Start }); e.HasIndex(x => x.TripId);
+            e.Property(x => x.Subject).HasConversion<string>(); e.Property(x => x.Reason).HasConversion<string>();
+        });
         b.Entity<CustomerOrder>().HasIndex(x => x.ContractId);
+
+        // ── نواقص المواقع: modules, order import, returnables, equipment register ──
+        b.Entity<Company>(e => Json(e.Property(x => x.DisabledModules)));   // the migration fills existing companies with [] (every module on)
+        b.Entity<Customer>().HasIndex(x => new { x.CompanyId, x.Code }).IsUnique().HasFilter("code IS NOT NULL");
+        // one order per imported row, ever: confirming a batch twice (or twice at once) cannot create a second order
+        b.Entity<CustomerOrder>().HasIndex(x => new { x.ImportBatchId, x.ImportRow }).IsUnique().HasFilter("import_batch_id IS NOT NULL");
+        b.Entity<OrderImportBatch>(e =>
+        {
+            e.ToTable("order_import_batches"); e.HasIndex(x => new { x.CompanyId, x.No }).IsUnique();
+            e.Property(x => x.Status).HasConversion<string>(); e.Property(x => x.Type).HasConversion<string>(); e.Property(x => x.Priority).HasConversion<string>();
+            Json(e.Property(x => x.Rows));
+        });
+        b.Entity<ReturnableBatch>(e =>
+        {
+            e.ToTable("returnable_batches"); e.HasIndex(x => new { x.CompanyId, x.Code }).IsUnique(); e.HasIndex(x => x.CustomerId); e.HasIndex(x => x.TripId);
+            e.Property(x => x.Kind).HasConversion<string>();
+        });
+        b.Entity<ReturnableMovement>(e =>
+        {
+            e.ToTable("returnable_movements"); e.HasIndex(x => new { x.BatchId, x.At }); e.HasIndex(x => new { x.CustomerId, x.Kind }); e.HasIndex(x => x.TripId);
+            e.Property(x => x.Kind).HasConversion<string>(); e.Property(x => x.Type).HasConversion<string>();
+            e.ToTable(t => t.HasCheckConstraint("ck_returnable_movements_qty", "qty > 0"));
+        });
+        b.Entity<Equipment>(e =>
+        {
+            e.ToTable("equipment"); e.HasIndex(x => new { x.CompanyId, x.Code }).IsUnique(); e.HasIndex(x => new { x.CompanyId, x.Name }).IsUnique(); e.HasIndex(x => x.CustomerId);
+            e.Property(x => x.MeterType).HasConversion<string>();
+        });
+        b.Entity<EquipmentTransfer>(e => { e.ToTable("equipment_transfers"); e.HasIndex(x => new { x.EquipmentId, x.At }); e.HasIndex(x => x.ToCustomerId); });
+        b.Entity<TankMovement>().HasIndex(x => x.EquipmentId);
+        b.Entity<TripCharge>().HasIndex(x => x.ReturnableBatchId);
+        b.Entity<TankMovement>().HasIndex(x => x.Equipment);
 
         foreach (var p in b.Model.GetEntityTypes().SelectMany(t => t.GetProperties()).Where(p => p.ClrType == typeof(decimal) || p.ClrType == typeof(decimal?)))
             p.SetColumnType("numeric(14,2)");
@@ -324,6 +400,8 @@ public class FuelUpDb(DbContextOptions<FuelUpDb> options, TenantContext? tenant 
         b.Entity<CertificateLine>().Property(x => x.UnitPrice).HasColumnType("numeric(14,4)");
         b.Entity<CertificateLine>().Property(x => x.Qty).HasColumnType("numeric(14,3)");
         b.Entity<CertificateLine>().Property(x => x.ApprovedQty).HasColumnType("numeric(14,3)");
+        b.Entity<CertificateLine>().Property(x => x.PrevProgress).HasColumnType("numeric(14,3)");
+        b.Entity<CertificateLine>().Property(x => x.CumProgress).HasColumnType("numeric(14,3)");
         b.Entity<CertificateEvent>().Property(x => x.Qty).HasColumnType("numeric(14,3)");
 
         // PostgreSQL «timestamptz» accepts only UTC offsets from Npgsql: a time sent by the dashboard as Saudi local time (+03:00, e.g. an ETA or a delivery

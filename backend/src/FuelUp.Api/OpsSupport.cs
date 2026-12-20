@@ -16,7 +16,8 @@ public record TankInput([Required, StringLength(100, MinimumLength = 1)] string 
 /// <summary>Kind: Issue (صرف), Transfer (تحويل to <see cref="ToTankId"/>), Count (جرد: <see cref="Qty"/> is the measured quantity).</summary>
 public record MovementInput([Required, RegularExpression("^(Issue|Transfer|Count)$")] string Kind, [Range(typeof(decimal), "0", "10000000")] decimal Qty,
     Guid? ToTankId, DateTimeOffset? At, [StringLength(60)] string? Ref, [StringLength(500)] string? Note,
-    [StringLength(80)] string? Equipment = null, [Range(typeof(decimal), "0", "100000000")] decimal? EquipmentMeter = null, [StringLength(100)] string? ReceivedBy = null);
+    [StringLength(80)] string? Equipment = null, [Range(typeof(decimal), "0", "100000000")] decimal? EquipmentMeter = null, [StringLength(100)] string? ReceivedBy = null,
+    Guid? EquipmentId = null);
 public record SetTankInput(Guid? TankId);
 public record ChargeInput(Guid TripId, [Required, RegularExpression("^(Waiting|Toll|Return|Other)$")] string Kind, [Range(typeof(decimal), "0.01", "1000000")] decimal Amount,
     [Required, StringLength(500, MinimumLength = 3)] string Note);
@@ -83,16 +84,24 @@ public class InvoiceService(FuelUpDb db, AuditWriter audit)
         if (o.TransportRatePerLiter is null) throw new DomainException("حدّد أجرة النقل للتر في الطلب قبل إنشاء الفاتورة.");
         if (o.Type == OrderType.TransportAndSupply && o.FuelPricePerLiter is null) throw new DomainException("حدّد سعر الوقود للتر في طلب «نقل وتوريد» قبل إنشاء الفاتورة.");
         var company = await CompanySettings.GetAsync(db, ct);
-        var invoicedTrips = db.InvoiceLines.Where(l => l.Kind == "Trip").Select(l => l.TripId);
+        var invoicedTrips = db.InvoiceLines.Where(l => l.Kind == "Trip" && l.TripId != null).Select(l => l.TripId!.Value);
+        // a trip put in a progress certificate («مستخلص») is billed through that certificate's invoice, never here (docs/PROJECTS.md)
+        var certifiedTrips = db.CertificateLines.Where(l => l.TripId != null).Select(l => l.TripId!.Value);
         var trips = await db.Trips.Include(t => t.Deliveries)
-            .Where(t => t.OrderId == orderId && t.Status == TripStatus.Approved && !invoicedTrips.Contains(t.Id)).OrderBy(t => t.ApprovedAt).ToListAsync(ct);
+            .Where(t => t.OrderId == orderId && t.Status == TripStatus.Approved && !invoicedTrips.Contains(t.Id) && !certifiedTrips.Contains(t.Id)).OrderBy(t => t.ApprovedAt).ToListAsync(ct);
         trips = trips.Where(t => OrderRules.Receipt(t) is > 0).ToList();
         var orderTrips = await db.Trips.Where(t => t.OrderId == orderId && t.Status == TripStatus.Approved).Select(t => new { t.Id, t.No }).ToDictionaryAsync(t => t.Id, t => t.No, ct);
         var tripIds = orderTrips.Keys.ToList();
         var invoicedCharges = db.InvoiceLines.Where(l => l.ChargeId != null).Select(l => l.ChargeId!.Value);
         var charges = await db.TripCharges.Where(c => tripIds.Contains(c.TripId) && c.Status == ApprovalState.Approved && !invoicedCharges.Contains(c.Id))
             .OrderBy(c => c.CreatedAt).ToListAsync(ct);
-        if (trips.Count == 0 && charges.Count == 0) throw new DomainException("لا توجد رحلات معتمدة أو رسوم معتمدة غير مفوترة في هذا الطلب.");
+        if (trips.Count == 0 && charges.Count == 0)
+        {
+            var inCert = await db.Trips.Where(t => t.OrderId == orderId && t.Status == TripStatus.Approved && !invoicedTrips.Contains(t.Id) && certifiedTrips.Contains(t.Id)).CountAsync(ct);
+            throw new DomainException(inCert > 0
+                ? $"رحلات هذا الطلب المعتمدة غير المفوترة ({inCert}) مدرجة في مستخلص؛ تُفوتر من المستخلص بعد اعتماده، لا من الطلب."
+                : "لا توجد رحلات معتمدة أو رسوم معتمدة غير مفوترة في هذا الطلب.");
+        }
 
         var unit = CompanySettings.UnitLabel(company.VolumeUnit);
         var price = InvoiceMath.UnitPrice(o.Type, o.TransportRatePerLiter, o.FuelPricePerLiter);
@@ -100,6 +109,7 @@ public class InvoiceService(FuelUpDb db, AuditWriter audit)
         var inv = new Invoice
         {
             No = await NextNoAsync(company, ct), OrderId = o.Id, CustomerId = o.CustomerId, CustomerName = o.CustomerName, Currency = company.Currency, VatRate = company.VatRate, CreatedBy = a.UserId,
+            ContractId = o.ContractId,
         };
         var n = 0;
         foreach (var t in trips)
@@ -137,19 +147,87 @@ public class InvoiceService(FuelUpDb db, AuditWriter audit)
         var inv = await db.Invoices.Include(x => x.Lines).FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw new NotFoundException("الفاتورة");
         if (inv.Status == InvoiceStatus.Issued) throw new DomainException($"الفاتورة {inv.No} صادرة ولا تُعدَّل.");
         inv.Status = InvoiceStatus.Issued; inv.IssuedAt = DateTimeOffset.UtcNow; inv.IssuedBy = a.UserId;
-        audit.Write(a, "invoice", inv.Id, "إصدار الفاتورة", $"{inv.No} · {inv.Total.ToString("#,0.00", CultureInfo.InvariantCulture)} {inv.Currency}");
-        audit.Write(a, "order", inv.OrderId, "إصدار الفاتورة", inv.No);
+        // «تاريخ الاستحقاق»: issue day (KSA) + the payment days of the contract (the order's, or the certificate's); no contract = due on issue
+        inv.ContractId ??= inv.OrderId is { } ordId ? await db.Orders.Where(o => o.Id == ordId).Select(o => o.ContractId).FirstOrDefaultAsync(ct)
+            : inv.CertificateId is { } certId ? await db.Certificates.Where(c => c.Id == certId).Select(c => (Guid?)c.ContractId).FirstOrDefaultAsync(ct) : null;
+        inv.PaymentDays = inv.ContractId is { } kid ? await db.Contracts.Where(c => c.Id == kid).Select(c => c.PaymentDays).FirstOrDefaultAsync(ct) : 0;
+        inv.IssueDate = Ksa.Day(inv.IssuedAt.Value);
+        inv.DueDate = Aging.Due(inv.IssueDate.Value, inv.PaymentDays);
+        audit.Write(a, "invoice", inv.Id, "إصدار الفاتورة", $"{inv.No} · {inv.Total.ToString("#,0.00", CultureInfo.InvariantCulture)} {inv.Currency} · يستحق {inv.DueDate:yyyy-MM-dd}"
+            + (inv.PaymentDays == 0 ? " (عند الإصدار)" : $" ({inv.PaymentDays} يومًا)"));
+        if (inv.OrderId is { } oid) audit.Write(a, "order", oid, "إصدار الفاتورة", inv.No);
+        if (inv.CertificateId is { } cid) audit.Write(a, "certificate", cid, "إصدار فاتورة المستخلص", $"{inv.No} · {inv.Total.ToString("#,0.00", CultureInfo.InvariantCulture)} {inv.Currency}");
         await db.SaveChangesAsync(ct);
         if (tx != null) await tx.CommitAsync(ct);
         return inv;
     }
 
-    public static object View(Invoice i, IReadOnlyDictionary<Guid, string> names, string? orderNo = null) => new
+    /// <summary>
+    /// «فاتورة المستخلص»: a draft from a progress certificate whose lines are all decided (approved or returned; none still under review or unsent).
+    /// Its lines are the approved lines only — trips (approved quantity and amount; Kind "Trip", so the unique trip index keeps a trip in one invoice ever),
+    /// progress claims and change orders — at the company's VAT rate. A certificate is invoiced once (unique index). A trip already billed by an order
+    /// invoice cannot be billed again: the draft is refused and names it (the certificate refuses such a trip in the first place).
+    /// </summary>
+    public async Task<Invoice> DraftFromCertificateAsync(Actor a, Guid certificateId, CancellationToken ct = default)
     {
-        i.Id, i.No, i.OrderId, orderNo, i.CustomerId, i.CustomerName, status = i.Status, statusLabel = i.Status == InvoiceStatus.Issued ? "صادرة" : "مسودة",
+        a.Require(Section.Costs, PermissionLevel.Edit);
+        await using var tx = db.IsPostgres ? await db.Database.BeginTransactionAsync(ct) : null;
+        if (db.IsPostgres) await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM progress_certificates WHERE id = {certificateId} FOR UPDATE", ct);
+        var r = await db.Certificates.Include(c => c.Lines).FirstOrDefaultAsync(c => c.Id == certificateId, ct) ?? throw new NotFoundException("المستخلص");
+        if (await db.Invoices.Where(i => i.CertificateId == r.Id).Select(i => i.No).FirstOrDefaultAsync(ct) is { } done)
+            throw new DomainException($"المستخلص {r.No} مفوتر في الفاتورة {done}؛ يُفوتر المستخلص مرة واحدة.");
+        if (r.Status is not (CertificateStatus.Approved or CertificateStatus.PartiallyApproved))
+            throw new DomainException($"المستخلص {r.No} {ProjectRules.Label(r.Status)}؛ تُنشأ الفاتورة من مستخلص معتمد.");
+        var open = r.Lines.Where(l => l.Status is CertLineStatus.Draft or CertLineStatus.Submitted).Select(l => l.Ref).ToList();
+        if (open.Count > 0) throw new DomainException($"بنود المستخلص {r.No} لم يُبت فيها بعد ({string.Join("، ", open.Take(5))}{(open.Count > 5 ? "…" : "")}); انتظر قرار المراجع قبل الفوترة.");
+        var approved = r.Lines.Where(l => l.Status == CertLineStatus.Approved).OrderBy(l => l.Kind == CertLineKind.ChangeOrder).ThenBy(l => l.LineNo).ToList();
+        if (approved.Count == 0) throw new DomainException($"لا توجد بنود معتمدة في المستخلص {r.No}.");
+        var tids = approved.Where(l => l.TripId != null).Select(l => l.TripId!.Value).ToList();
+        var billed = await db.InvoiceLines.Where(l => l.Kind == "Trip" && l.TripId != null && tids.Contains(l.TripId.Value))
+            .Join(db.Invoices, l => l.InvoiceId, i => i.Id, (l, i) => new { l.TripId, i.No }).ToListAsync(ct);
+        if (billed.Count > 0)
+            throw new DomainException("رحلات مفوترة من قبل في فاتورة الطلب: " + string.Join("، ", billed.Select(b => $"{approved.First(l => l.TripId == b.TripId).Ref} ({b.No})")) + "؛ لا تُفوتر الرحلة مرتين.");
+        var c = await db.Contracts.FirstAsync(x => x.Id == r.ContractId, ct);
+        var items = await db.ContractItems.Where(i => i.ContractId == c.Id).ToDictionaryAsync(i => i.Id, ct);
+        var company = await CompanySettings.GetAsync(db, ct);
+        var inv = new Invoice
+        {
+            No = await NextNoAsync(company, ct), CertificateId = r.Id, ContractId = c.Id, CustomerId = c.CustomerId, CustomerName = c.CustomerName, Currency = company.Currency, VatRate = company.VatRate, CreatedBy = a.UserId,
+        };
+        var n = 0;
+        foreach (var l in approved)
+        {
+            var it = items.GetValueOrDefault(l.ContractItemId);
+            var code = it is null ? "" : $"البند {it.Code} · ";
+            var desc = l.Kind switch
+            {
+                CertLineKind.Progress => $"{code}{it?.Description} · الإنجاز التراكمي {ProjectAccess.Num(l.PrevProgress ?? 0)} ← {ProjectAccess.Num((l.PrevProgress ?? 0) + (l.ApprovedQty ?? l.Qty))}{(it?.Unit == ItemUnit.Lump ? "%" : " " + (it is null ? "" : ProjectRules.UnitLabel(it)))}",
+                _ => $"{code}{l.Description}",
+            };
+            inv.Lines.Add(new InvoiceLine
+            {
+                InvoiceId = inv.Id, LineNo = ++n, Kind = l.Kind == CertLineKind.Trip ? "Trip" : l.Kind.ToString(), TripId = l.TripId, CertificateLineId = l.Id,
+                Qty = l.ApprovedQty ?? l.Qty, UnitPrice = l.UnitPrice, Amount = l.ApprovedAmount ?? l.Amount, Description = $"المستخلص {r.No} · {desc}",
+            });
+        }
+        (inv.Subtotal, inv.Vat, inv.Total) = InvoiceMath.Totals(inv.Lines.Select(l => l.Amount), inv.VatRate);
+        db.Invoices.Add(inv);
+        var detail = $"{inv.No} · المستخلص {r.No} · {approved.Count} بندًا معتمدًا · الإجمالي {inv.Total.ToString("#,0.00", CultureInfo.InvariantCulture)} {inv.Currency}";
+        audit.Write(a, "invoice", inv.Id, "إنشاء مسودة فاتورة من المستخلص", detail);
+        audit.Write(a, "certificate", r.Id, "إنشاء مسودة فاتورة", detail);
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateException e) when (ProjectAccess.IsUnique(e)) { throw new DomainException($"المستخلص {r.No} أو إحدى رحلاته فُوترت في اللحظة نفسها؛ لا يُفوتر التنفيذ مرتين."); }
+        if (tx != null) await tx.CommitAsync(ct);
+        return inv;
+    }
+
+    public static object View(Invoice i, IReadOnlyDictionary<Guid, string> names, string? orderNo = null, string? certificateNo = null) => new
+    {
+        i.Id, i.No, i.OrderId, orderNo, i.CertificateId, certificateNo, i.CustomerId, i.CustomerName, status = i.Status, statusLabel = i.Status == InvoiceStatus.Issued ? "صادرة" : "مسودة",
         i.Currency, i.VatRate, i.Subtotal, i.Vat, i.Total, i.CreatedAt, createdBy = names.GetValueOrDefault(i.CreatedBy), i.IssuedAt,
+        i.ContractId, i.IssueDate, i.PaymentDays, dueDate = InvoiceBook.DueOf(i),
         issuedBy = i.IssuedBy is { } u ? names.GetValueOrDefault(u) : null,
-        lines = i.Lines.OrderBy(l => l.LineNo).Select(l => new { l.Id, l.LineNo, l.Kind, l.TripId, l.ChargeId, l.Description, l.Qty, l.UnitPrice, l.Amount }),
+        lines = i.Lines.OrderBy(l => l.LineNo).Select(l => new { l.Id, l.LineNo, l.Kind, l.TripId, l.ChargeId, l.CertificateLineId, l.Description, l.Qty, l.UnitPrice, l.Amount }),
     };
 }
 
@@ -184,7 +262,7 @@ public class ReconciliationBuilder(FuelUpDb db, TankLedger tanks)
             .OrderBy(x => x.UploadedAt).ToListAsync(ct);
         var moves = await db.TankMovements.Where(m => m.TripId != null && ids.Contains(m.TripId.Value) && m.Kind == TankMovementKind.Receipt).ToDictionaryAsync(m => m.TripId!.Value, ct);
         var siteTanks = await db.SiteTanks.Where(x => x.CustomerId == o.CustomerId).OrderBy(x => x.Name).ToListAsync(ct);
-        var lines = await db.InvoiceLines.Where(l => ids.Contains(l.TripId)).ToListAsync(ct);
+        var lines = await db.InvoiceLines.Where(l => l.TripId != null && ids.Contains(l.TripId.Value)).ToListAsync(ct);
         var invIds = lines.Select(l => l.InvoiceId).Distinct().ToList();
         var invoices = await db.Invoices.Include(i => i.Lines).Where(i => i.OrderId == o.Id || invIds.Contains(i.Id)).OrderBy(i => i.CreatedAt).ToListAsync(ct);
         var charges = await db.TripCharges.Where(c => ids.Contains(c.TripId)).OrderBy(c => c.CreatedAt).ToListAsync(ct);
@@ -224,13 +302,16 @@ public class ReconciliationBuilder(FuelUpDb db, TankLedger tanks)
             var (tankId, tankReason) = mv is null ? await tanks.ResolveAsync(t, ct) : (mv.TankId, null);
             var tank = siteTanks.FirstOrDefault(x => x.Id == (mv?.TankId ?? tankId));
 
-            decimal?[] q = [t.QtyRequested, t.Loading?.Qty, OrderRules.Delivered(t), OrderRules.Receipt(t), mv?.Qty, tripLine?.Qty];
+            // direct fueling of equipment is consumed at the site, not stocked: it counts at the «tank» stage beside the tank receipt once approved
+            var direct = t.Status == TripStatus.Approved ? DirectFuel.Direct(t) : 0;
+            var toTank = DirectFuel.TankReceipt(t);
+            decimal?[] q = [t.QtyRequested, t.Loading?.Qty, OrderRules.Delivered(t), OrderRules.Receipt(t), mv is null && direct == 0 ? null : (mv?.Qty ?? 0) + direct, tripLine?.Qty];
             var tolerance = tol.For(t.Loading?.Qty ?? t.QtyRequested);
             var diffs = ShipmentChain.Diffs(q, tolerance);
             var first = ShipmentChain.FirstDiff(diffs);
             for (var i = 0; i < 6; i++) if (q[i] is { } v) sums[i] = (sums[i] ?? 0) + v;
 
-            string? tankStatus = mv is not null ? null
+            string? tankStatus = mv is not null || (direct > 0 && toTank is not > 0) ? null
                 : t.Status != TripStatus.Approved ? (OrderRules.Receipt(t) is null ? "لم يُسلَّم بعد" : "يُضاف للمخزون عند اعتماد الرحلة")
                 : OrderRules.Receipt(t) is not > 0 ? "لا توجد كمية في سند الاستلام"
                 : tankReason is not null ? $"لم يُضف للمخزون: {tankReason}"
@@ -283,6 +364,13 @@ public class ReconciliationBuilder(FuelUpDb db, TankLedger tanks)
                             extra = new { movementId = mv.Id, tankId = mv.TankId, tankName = tank?.Name, balanceAfter = mv.BalanceAfter, seq = mv.Seq };
                         }
                         else { status = tankStatus; extra = new { tankId, tankName = tank?.Name, reason = tankReason }; }
+                        if (direct > 0)
+                        {
+                            at ??= lastAt;
+                            var eq = string.Join("، ", t.Deliveries.Where(DirectFuel.IsEquipment).Select(d => d.Equipment!.Trim()).Distinct());
+                            note = $"منها {direct:#,0.##} لتر تزويد مباشر للمعدات ({eq}) خارج رصيد الخزان";
+                            extra = new { movementId = mv?.Id, tankId = mv?.TankId ?? tankId, tankName = tank?.Name, balanceAfter = mv?.BalanceAfter, seq = mv?.Seq, direct, equipment = eq };
+                        }
                         break;
                     case "invoiced":
                         if (tripLine is not null && inv is not null)

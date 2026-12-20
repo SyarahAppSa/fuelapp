@@ -21,7 +21,10 @@ export interface TripView { trip: Trip; reconciliation: Reconciliation; statusLa
 export interface Paged<T> { items: T[]; total: number; page: number; size: number; phases?: Partial<Record<TripPhase, number>> }
 /** One cause of a readiness refusal (truck status, leave, time conflict, workshop, expired document), as returned by the server. */
 export interface ReadinessBlock { code: string; text: string; overridable: boolean; ref?: string; refId?: string }
-export interface Me { id: string; username: string; displayName: string; role: string; driverId?: string; permissions: Record<string, 'None' | 'View' | 'Edit'> }
+export interface Me { id: string; username: string; displayName: string; role: string; driverId?: string; permissions: Record<string, 'None' | 'View' | 'Edit'>; modules?: Record<string, boolean> }
+
+/** «وحدات النظام»: is this optional module on for the user's company (on when the server did not say). */
+export const moduleOn = (me: Me | undefined, key: string) => me?.modules?.[key] !== false
 
 export class ApiError extends Error {
   constructor(public status: number, message: string, public blocks?: ReadinessBlock[], public overridable?: boolean) { super(message) }
@@ -55,13 +58,41 @@ async function raw(path: string, init: RequestInit = {}, retry = true): Promise<
   return res
 }
 
-export async function api<T>(path: string, init?: RequestInit): Promise<T> {
+async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await raw(path, init)
   if (!res.ok) {
     const body = await res.json().catch(() => ({}))
     throw new ApiError(res.status, body.error || 'تعذر تنفيذ الطلب.', body.blocks, body.overridable)
   }
   return res.status === 204 ? (undefined as T) : res.json()
+}
+
+// Fewer requests against the per-account rate limit: identical GETs share one request while it is in flight, and its answer is reused
+// for a moment (pages often mount several widgets that read the same list). Any write (or upload) starts a new generation: reads
+// started before it are neither joined nor reused afterwards, so a change is never hidden by an older answer.
+const inflight = new Map<string, { gen: number; p: Promise<unknown> }>()
+const recent = new Map<string, { at: number; gen: number; value: unknown }>()
+const REUSE_MS = 2000
+let generation = 0
+export function clearReadCache() { generation++; recent.clear(); inflight.clear() }
+
+export async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  const method = (init?.method ?? 'GET').toUpperCase()
+  if (method !== 'GET' || init?.body) {
+    clearReadCache()
+    try { return await fetchJson<T>(path, init) } finally { clearReadCache() }
+  }
+  const gen = generation
+  const hit = recent.get(path)
+  if (hit && hit.gen === gen && Date.now() - hit.at < REUSE_MS) return hit.value as T
+  const running = inflight.get(path)
+  if (running && running.gen === gen) return running.p as Promise<T>
+  const p = fetchJson<T>(path, init).then(v => {
+    if (gen === generation) { recent.set(path, { at: Date.now(), gen, value: v }); if (recent.size > 200) recent.delete(recent.keys().next().value!) }
+    return v
+  }).finally(() => { if (inflight.get(path)?.p === p) inflight.delete(path) })
+  inflight.set(path, { gen, p })
+  return p
 }
 
 export const post = <T>(path: string, body?: unknown) => api<T>(path, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) })
@@ -79,6 +110,7 @@ async function authPost(path: string, body: unknown) {
 }
 
 export async function login(username: string, password: string): Promise<LoginStep> {
+  clearReadCache()
   const b = await authPost('/api/auth/login', { username, password, client: 'web' })
   if (b.accessToken) { accessToken = b.accessToken; return { kind: 'done' } }
   if (b.mfaSetupRequired) return { kind: 'enroll', mfaToken: b.mfaToken, secret: b.secret, otpauthUri: b.otpauthUri }
@@ -97,6 +129,7 @@ export async function enrollMfa(mfaToken: string, code: string): Promise<string[
 }
 
 export async function logout() {
+  clearReadCache()
   await raw('/api/auth/logout', { method: 'POST' }, false).catch(() => undefined)
   accessToken = null
 }
@@ -110,10 +143,12 @@ export async function blobUrl(path: string): Promise<string> {
 
 /** Sends a multipart form (a photo or PDF) with the current token; the browser sets the multipart content type. */
 export async function upload<T>(path: string, body: FormData): Promise<T> {
+  clearReadCache()
   if (!accessToken) await refresh()
   const send = () => fetch(path, { method: 'POST', credentials: 'same-origin', body, headers: accessToken ? { authorization: `Bearer ${accessToken}` } : {} })
   let res = await send()
   if (res.status === 401 && await refresh()) res = await send()
+  clearReadCache()
   if (!res.ok) throw new ApiError(res.status, (await res.json().catch(() => ({}))).error || 'تعذر رفع الملف.')
   return res.json()
 }

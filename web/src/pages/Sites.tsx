@@ -6,7 +6,9 @@ import { useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowLeftRight, Banknote, Building,  ChevronLeft, CircleCheck, ClipboardCheck, ClipboardList, Clock, Coins, Fuel, History, Info, Minus, Radio, Scale, Siren, TriangleExclamationPoint, Truck, UsersRound, Wallet } from 'lucide-react'
-import { api, post } from '../api'
+import { api, moduleOn, post } from '../api'
+import { useMe } from '../App'
+import { SiteReturnables } from './Returnables'
 import { useAction } from '../ui'
 import { DEFAULT_SETTINGS, formatters, type CompanySettings } from '../company'
 import { DayChart, Donut, InsightBand, InsightCard, RankBars } from '../ds'
@@ -157,6 +159,11 @@ export default function SiteOps() {
   const [ledgerTab, setLedgerTab] = useState<string>('')
   const [allRows, setAllRows] = useState(false)
   const q = useQuery({ queryKey: ['site', id, 'overview'], queryFn: () => api<Overview>(`/api/sites/${id}/overview`), refetchInterval: 120_000 })
+  const { data: me } = useMe()
+  const eqOn = moduleOn(me, 'equipment')
+  // «سجل المعدات»: the site's registered equipment fills the issue picker (the name stays the key; free text is still allowed)
+  const reg = useQuery({ queryKey: ['equipment', 'list', id], queryFn: () => api<{ rows: { id: string; code: string; name: string; type: string; isActive: boolean; meterLabel: string }[] }>(`/api/equipment?siteId=${id}`),
+    enabled: eqOn && !!id, retry: false })
   if (q.isError) return <div className="err" role="alert">{(q.error as Error).message}</div>
   const o = q.data
   if (!o) return <div className="ds-stack"><Skeleton w={260} h={28} /><Skeleton h={80} /><div className="ds-grid-2"><Skeleton lines={6} h={16} gap={12} /><Skeleton lines={6} h={16} gap={12} /></div></div>
@@ -183,7 +190,7 @@ export default function SiteOps() {
   }
   const ledger = o.ledgers.find(l => l.tankId === ledgerTab) ?? o.ledgers[0]
   const shipCols: Column<Shipment>[] = [
-    { key: 'no', header: 'الرحلة والسائق', sm: 'lead', render: s => <span className="ds-cell"><Link className="num ds-cell-m b" to={`/trips?open=${s.tripId}`}>{s.tripNo}</Link><span className="ds-cell-s">{s.orderNo && <Link className="num" to={`/orders/${s.orderId}`}>{s.orderNo}</Link>}{s.orderNo && ' · '}{s.driver} <span className="num">{s.plate}</span></span></span> },
+    { key: 'no', header: 'الرحلة والسائق', sm: 'lead', render: s => <span className="ds-cell"><Link className="num ds-cell-m b" to={`/trips/${s.tripId}`}>{s.tripNo}</Link><span className="ds-cell-s">{s.orderNo && <Link className="num" to={`/orders/${s.orderId}`}>{s.orderNo}</Link>}{s.orderNo && ' · '}{s.driver} <span className="num">{s.plate}</span></span></span> },
     { key: 'st', header: 'الحالة', render: s => <span className="ds-stcell"><StatusChip kind="trip" value={s.status} label={s.statusLabel} />{s.disrupted && <Link className="ds-reason t-crit so-disr" to={`/disruptions?trip=${s.tripId}`} title={s.disruption ?? ''}><span className="ds-reason-t">متعثرة: {s.disruption}</span></Link>}</span> },
     { key: 'qty', header: 'الكمية', num: true, render: s => <CellText mainNum main={f.qty(s.qty)} sub={s.tank ?? undefined} /> },
     { key: 'exp', header: 'الوصول المتوقع', render: s => <span title={`المجدول ${s.plannedEtaText} — ${s.basis}`}><CellText mainNum main={s.expected ? clockText(s.expected) : s.expectedText} sub={`المجدول ${s.plannedEtaText.split(' ').slice(-1)[0]}`} /></span> },
@@ -203,9 +210,9 @@ export default function SiteOps() {
     { key: 'k', header: 'الحركة', render: m => <Badge tone={m.kind === 'Receipt' ? 'ok' : m.kind === 'Count' ? (m.qty !== 0 ? 'warn' : 'neutral') : m.kind.startsWith('Transfer') ? 'info' : 'neutral'}>{m.kindLabel}</Badge> },
     { key: 'q', header: 'الكمية', num: true, render: m => <span className={m.qty > 0 ? 'so-in' : m.qty < 0 ? 'so-out' : ''}>{f.signedQty(m.qty)}</span> },
     { key: 'b', header: 'الرصيد بعدها', num: true, render: m => f.qty(m.balanceAfter, false) },
-    { key: 'r', header: 'المرجع', render: m => <>{m.tripId ? <Link className="num" to={`/trips?open=${m.tripId}`}>{m.tripNo}</Link> : null} <span className="sub">{m.ref}</span></> },
+    { key: 'r', header: 'المرجع', render: m => <>{m.tripId ? <Link className="num" to={`/trips/${m.tripId}`}>{m.tripNo}</Link> : null} <span className="sub">{m.ref}</span></> },
     { key: 'n', header: 'ملاحظة / ربط الجرد', wrap: true, sm: 'full', render: m => <>{m.kind === 'Count' && <div className="sub num">الدفتر {f.qty(m.bookBefore, false)} · المقاس {f.qty(m.actual, false)}</div>}
-      {m.countLink && <div className="so-link">{m.countLink.receipt?.tripId ? <Link to={`/trips?open=${m.countLink.receipt.tripId}`}>{m.countLink.text}</Link> : m.countLink.text}</div>}
+      {m.countLink && <div className="so-link">{m.countLink.receipt?.tripId ? <Link to={`/trips/${m.countLink.receipt.tripId}`}>{m.countLink.text}</Link> : m.countLink.text}</div>}
       {m.equipment && <div className="so-link" data-equipment>المعدة: {m.equipment}{m.equipmentMeter != null && <> · العداد <span className="num">{m.equipmentMeter}</span></>}{m.receivedBy && <> · المستلم {m.receivedBy}</>}</div>}
       <span className="sub">{m.note}</span></> },
   ]
@@ -264,7 +271,7 @@ export default function SiteOps() {
                   </div>
                   <div className="so-proj"><div className="so-proj-h"><b>التوقع مقابل أقرب وصول</b><span className="sub">الحساب على: {t.rateBasis}</span></div>
                     <Projection t={t} />
-                    <div className="so-arr">{t.nextArrival ? <><Truck size={15} aria-hidden /><span className="so-arr-t">أقرب وصول مؤكد <b className="num">{t.nextArrival.atText}</b> · <Link to={`/trips?open=${t.nextArrival.tripId}`} className="num nowrap">{t.nextArrival.tripNo}</Link> · <span className="num">{f.qty(t.nextArrival.qty)}</span>
+                    <div className="so-arr">{t.nextArrival ? <><Truck size={15} aria-hidden /><span className="so-arr-t">أقرب وصول مؤكد <b className="num">{t.nextArrival.atText}</b> · <Link to={`/trips/${t.nextArrival.tripId}`} className="num nowrap">{t.nextArrival.tripNo}</Link> · <span className="num">{f.qty(t.nextArrival.qty)}</span>
                       {t.nextArrival.late && <> <Badge tone="crit">متأخرة</Badge></>}<span className="sub">{t.nextArrival.basis}</span></span></> : <span className="sub">لا يوجد وصول مؤكد.</span>}</div>
                   </div>
                 </Card>)
@@ -290,6 +297,7 @@ export default function SiteOps() {
               <div className="ds-list"><DataTable className="ds-table stack" columns={moveCols} rows={allRows ? ledger.movements : ledger.movements.slice(0, 12)} rowKey={m => m.id} rowClass={m => m.kind === 'Count' && m.qty !== 0 ? 'flag' : undefined} empty="لا توجد حركات." /></div>
             </Collapsible>)}
           <SiteConsumption siteId={o.site.id} />
+          {moduleOn(me, 'returnables') && <SiteReturnables siteId={o.site.id} />}
         </>}
         aside={<>
           <AsidePanel title="الموقع">
@@ -329,10 +337,13 @@ export default function SiteOps() {
             <Field label={form.kind === 'Count' ? 'الكمية المقاسة' : 'الكمية'} required><input name="qty" type="number" min={0} step="any" required /></Field>
             {form.kind === 'Transfer' && <Field label="إلى خزان" required><select name="toTankId" required>{o.tanks.filter(x => x.id !== form.tankId && x.isActive).map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Field>}
             {form.kind === 'Issue' && <>
-              <Field label="المعدة" hint="مولد، حفار، رافعة… لتتبع الاستهلاك حسب المعدة"><input name="equipment" maxLength={80} list="so-equipment" /></Field>
+              <Field label="المعدة" hint={reg.data?.rows.length ? 'اختر من سجل المعدات أو اكتب اسمًا؛ المسجّلة تُحسب لها المعدلات والشذوذ' : 'مولد، حفار، رافعة… لتتبع الاستهلاك حسب المعدة'}><input name="equipment" maxLength={80} list="so-equipment" /></Field>
               <Field label="عداد المعدة" hint="ساعات التشغيل أو الكيلومترات"><input name="equipmentMeter" type="number" min={0} step="any" /></Field>
               <Field label="المستلم"><input name="receivedBy" maxLength={100} /></Field>
-              <datalist id="so-equipment">{[...new Set(o.ledgers.flatMap(l => l.movements.map(m => m.equipment).filter(Boolean)))].map(e => <option key={e} value={e} />)}</datalist>
+              <datalist id="so-equipment">
+                {reg.data?.rows.filter(r => r.isActive).map(r => <option key={r.id} value={r.name}>{`${r.code} · ${r.type} (${r.meterLabel})`}</option>)}
+                {[...new Set(o.ledgers.flatMap(l => l.movements.map(m => m.equipment).filter(Boolean)))].filter(e => !reg.data?.rows.some(r => r.name === e)).map(e => <option key={e} value={e} />)}
+              </datalist>
             </>}
             <Field label="المرجع" hint="سند الصرف، رقم التحويل…"><input name="ref" maxLength={60} /></Field>
             <Field label={form.kind === 'Count' ? 'من قاس ومتى' : 'ملاحظة'} required={form.kind === 'Count'}><input name="note" maxLength={500} required={form.kind === 'Count'} /></Field>

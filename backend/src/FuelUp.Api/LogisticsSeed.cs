@@ -79,9 +79,10 @@ public static class LogisticsScenario
 
         // the controllers of the screens the story goes through (dependencies of actions not used here are left out)
         var carriersApi = Ctl(new CarriersController(db, actor, audit));
-        var contractsApi = Ctl(new ContractsController(db, actor, audit));
+        var contractSvc = new ContractService(db, audit, new ManualContractSignature());
+        var contractsApi = Ctl(new ContractsController(db, actor, contractSvc));
         var tariffsApi = Ctl(new TariffsController(db, actor, audit));
-        var quotesApi = Ctl(new QuotesController(db, actor, audit, orders));
+        var quotesApi = Ctl(new QuotesController(db, actor, audit, orders, contractSvc));
         var sitesApi = Ctl(new SitesController(db, actor, audit, ledger, null!));
         var orderCycle = Ctl(new OrderCycleController(db, actor, invoices, new ReconciliationBuilder(db, ledger), audit));
         var allowancesApi = Ctl(new AllowancesController(db, actor, audit, pay));
@@ -133,7 +134,10 @@ public static class LogisticsScenario
             "ناقل معتمد للعرض: شاحنة واحدة وسائقها")));
         var carrierId = Id(carrier);
         await carriersApi.Fleet(carrierId, new CarrierFleetInput([crt.Id], [crtDriver.Id]));
-        var contract = J(await contractsApi.Add(new ContractInput(siteA.Id, "عقد نقل ديزل — مشروع توسعة الميناء", Day(10), null, 30, ContractStatus.Active, "دعم فني 24 ساعة؛ إشعار قبل 48 ساعة", null)));
+        // payment within 5 days (the invoices issued on day −6 are overdue in «أعمار الديون»); a 100,000 L bundle for the quarter and 6 trips a week reserved
+        // (site A 4, site B 2) show the contracting modes with what is executed and remaining
+        var contract = J(await contractsApi.Add(new ContractInput(siteA.Id, "عقد نقل ديزل — مشروع توسعة الميناء", Day(10), null, 5, ContractStatus.Active, "دعم فني 24 ساعة؛ إشعار قبل 48 ساعة", null,
+            BundleUnit.Liters, 100000, Day(10), Day(10).AddDays(90), 11000, 6, [new AllocationInput(siteA.Id, 4), new AllocationInput(siteB.Id, 2)])));
         await tariffsApi.Add(new TariffInput(TariffSide.Sell, Id(contract), siteA.Id, null, station.Id, "ديزل", null, RateBasis.PerLiter, 0.12m, null, Day(10), null, "سعر العقد"));
         await tariffsApi.Add(new TariffInput(TariffSide.Buy, null, null, carrierId, station.Id, "ديزل", null, RateBasis.PerLiter, 0.07m, null, Day(10), null, "عرض الناقل المعتمد"));
         await tariffsApi.Add(new TariffInput(TariffSide.Allowance, null, siteA.Id, null, null, "ديزل", null, RateBasis.PerTrip, 250, null, Day(10), null, "رد السائق للرحلة (أسطول الشركة)"));
@@ -337,6 +341,9 @@ public sealed class ScenarioClock : IDisposable
                 if (entry.State == EntityState.Modified && !p.IsModified) continue;
                 if (p.CurrentValue is DateTimeOffset v && (real - v).Duration() < TimeSpan.FromMinutes(5)) p.CurrentValue = Now;
             }
+        // an invoice issued in the story: its issue day and due date follow the story's clock, as the code would have set them that day
+        foreach (var inv in db.ChangeTracker.Entries<Invoice>().Where(x => x.State == EntityState.Modified && x.Entity.IssuedAt is not null && x.Entity.IssueDate is not null).Select(x => x.Entity))
+            (inv.IssueDate, inv.DueDate) = (Ksa.Day(inv.IssuedAt!.Value), Aging.Due(Ksa.Day(inv.IssuedAt!.Value), inv.PaymentDays));
     }
 
     public void Dispose() => db.SavingChanges -= Stamp;

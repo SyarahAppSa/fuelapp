@@ -28,6 +28,15 @@
 .pj-files { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px }
 .pj-files li { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; min-width: 0 }
 .pj .linklike { background: none; border: 0; padding: 0; color: var(--brand); cursor: pointer; font: inherit; text-decoration: underline; overflow-wrap: anywhere }
+/* downtime report + cost center */
+.pj-ins { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: var(--sp-4) }
+.pj-split { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: var(--sp-4); align-items: start }
+.pj-big { display: flex; align-items: center; gap: 6px; font-size: var(--fs-lg, 18px); margin-bottom: 10px; color: var(--ink) }
+.pj-big b { font-size: 1.4em }
+.pj-negm { color: var(--crit) }
+.pj-files-box { display: grid; gap: 8px; padding: 10px 12px; border: 1px dashed var(--line); border-radius: 10px }
+.pj-files-box .btn { justify-self: start; cursor: pointer }
+@media (max-width: 900px) { .pj-split { grid-template-columns: 1fr } }
 @media (max-width: 640px) {
   .pj-cmp { grid-template-columns: 1fr }
   .pj-arrow { transform: rotate(-90deg); justify-self: center }

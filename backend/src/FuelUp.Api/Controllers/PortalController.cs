@@ -16,8 +16,8 @@ public record CarrierResponseInput(bool Accept, [StringLength(500)] string? Note
 /// caller chooses). A carrier sees its orders, trips, its own price and bills — never the selling price, other carriers or other trips.
 /// A contractor sees its sites: deliveries with receipt and meter, tank balances and consumption per equipment, invoices and cost per site.
 /// </summary>
-[ApiController, Route("api/portal"), Authorize]
-public class PortalController(FuelUpDb db, ActorAccessor actor, AuditWriter audit) : ControllerBase
+[ApiController, Route("api/portal"), Authorize, Module(Modules.Portal)]
+public class PortalController(FuelUpDb db, ActorAccessor actor, AuditWriter audit, FileStore? store = null) : ControllerBase
 {
     private async Task<(Actor A, Carrier C)> CarrierAsync()
     {
@@ -34,12 +34,21 @@ public class PortalController(FuelUpDb db, ActorAccessor actor, AuditWriter audi
         return (a, await db.Customers.Where(c => ids.Contains(c.Id)).OrderBy(c => c.Name).ToListAsync());
     }
 
+    /// <summary>The consultant («استشاري») and the project contracts it reviews (never a parameter: the account's own list).</summary>
+    private async Task<(Actor A, List<Contract> Contracts)> ConsultantAsync()
+    {
+        var a = await actor.GetAsync();
+        if (a.Role != Role.Consultant || a.ContractIds is not { Count: > 0 } ids) throw new ForbiddenException();
+        return (a, await db.Contracts.Where(c => ids.Contains(c.Id)).OrderBy(c => c.No).ToListAsync());
+    }
+
     [HttpGet("me")]
     public async Task<IActionResult> Me()
     {
         var a = await actor.GetAsync();
         if (a.Role == Role.Carrier) { var (_, c) = await CarrierAsync(); return Ok(new { kind = "carrier", carrier = new { c.Id, c.Name } }); }
         if (a.Role == Role.Contractor) { var (_, s) = await ContractorAsync(); return Ok(new { kind = "contractor", sites = s.Select(x => new { x.Id, x.Name, x.Project, x.Site }) }); }
+        if (a.Role == Role.Consultant) { var (_, cs) = await ConsultantAsync(); return Ok(new { kind = "consultant", contracts = cs.Select(x => new { x.Id, x.No, x.Title, x.CustomerName }) }); }
         throw new ForbiddenException();
     }
 
@@ -91,35 +100,56 @@ public class PortalController(FuelUpDb db, ActorAccessor actor, AuditWriter audi
     {
         var (_, c) = await CarrierAsync();
         var (fs, te) = KsaPeriod.Bounds(from, to);
-        var q = db.Trips.Include(t => t.Loading).Include(t => t.Deliveries).Where(t => t.CarrierId == c.Id);
+        // a trip carried in stages by several carriers shows here only as this carrier's own stage(s): its truck, driver, leg and price
+        var myStages = await db.TripStages.Where(x => x.CarrierId == c.Id).ToListAsync();
+        var stagedIds = myStages.Select(x => x.TripId).Distinct().ToList();
+        var q = db.Trips.Include(t => t.Loading).Include(t => t.Deliveries).Include(t => t.Handovers)
+            .Where(t => (t.CarrierId == c.Id && !db.TripStages.Any(x => x.TripId == t.Id)) || stagedIds.Contains(t.Id));
         if (fs != null) q = q.Where(t => t.CreatedAt >= fs);
         if (te != null) q = q.Where(t => t.CreatedAt < te);
         var trips = await q.OrderByDescending(t => t.CreatedAt).Take(2000).ToListAsync();
         var ids = trips.Select(t => t.Id).ToList();
+        var lastSeq = (await db.TripStages.Where(x => ids.Contains(x.TripId)).GroupBy(x => x.TripId).Select(g => new { g.Key, max = g.Max(x => x.Seq) }).ToListAsync())
+            .ToDictionary(x => x.Key, x => x.max);
         var lines = await db.CarrierBillLines.Where(l => l.TripId != null && ids.Contains(l.TripId.Value)).ToListAsync();
         var billIds = lines.Select(l => l.BillId).Distinct().ToList();
         var bills = await db.CarrierBills.Where(b => billIds.Contains(b.Id) && b.CarrierId == c.Id).ToDictionaryAsync(b => b.Id);
         var oids = trips.Where(t => t.OrderId != null).Select(t => t.OrderId!.Value).Distinct().ToList();
         var orderNos = await db.Orders.Where(o => oids.Contains(o.Id)).ToDictionaryAsync(o => o.Id, o => o.No);
-        var rows = trips.Select(t =>
+        var rows = trips.SelectMany(t =>
         {
-            var line = lines.FirstOrDefault(l => l.TripId == t.Id);
-            var bill = line is null ? null : bills.GetValueOrDefault(line.BillId);
-            return new CarrierTripRow(t.Id, t.No, Ksa.Text(t.Loading?.At ?? t.CreatedAt), TripWorkflow.Label(t.Status), t.Snapshot?.Plate ?? "", t.Snapshot?.DriverName ?? "",
-                t.Snapshot?.CustomerName ?? "", t.OrderId is { } o ? orderNos.GetValueOrDefault(o) : null, t.Product, t.Loading?.Qty,
-                t.Deliveries.Count == 0 ? null : t.Deliveries.Sum(Portal.Delivered), line?.Amount ?? t.CarrierCost, bill?.No, bill is null ? null : bill.Status == BillStatus.Approved ? "معتمدة" : "مسودة");
+            var own = myStages.Where(x => x.TripId == t.Id).OrderBy(x => x.Seq).ToList();
+            if (own.Count == 0)
+            {
+                var line = lines.FirstOrDefault(l => l.TripId == t.Id && l.StageId == null && bills.ContainsKey(l.BillId));
+                var bill = line is null ? null : bills.GetValueOrDefault(line.BillId);
+                return [new CarrierTripRow(t.Id, t.No, Ksa.Text(t.Loading?.At ?? t.CreatedAt), TripWorkflow.Label(t.Status), t.Snapshot?.Plate ?? "", t.Snapshot?.DriverName ?? "",
+                    t.Snapshot?.CustomerName ?? "", t.OrderId is { } o ? orderNos.GetValueOrDefault(o) : null, t.Product, t.Loading?.Qty,
+                    t.Deliveries.Count == 0 ? null : t.Deliveries.Sum(Portal.Delivered), line?.Amount ?? t.CarrierCost, bill?.No, bill is null ? null : bill.Status == BillStatus.Approved ? "معتمدة" : "مسودة")];
+            }
+            return own.Select(st =>
+            {
+                var line = lines.FirstOrDefault(l => l.StageId == st.Id && bills.ContainsKey(l.BillId));
+                var bill = line is null ? null : bills.GetValueOrDefault(line.BillId);
+                var inbound = t.Handovers.FirstOrDefault(h => h.ToStageId == st.Id);
+                var last = lastSeq.GetValueOrDefault(t.Id) == st.Seq;
+                return new CarrierTripRow(t.Id, t.No, Ksa.Text(st.StartedAt ?? t.Loading?.At ?? t.CreatedAt), StageCost.Label(st.Status), st.Plate ?? "", st.DriverName ?? "",
+                    last ? t.Snapshot?.CustomerName ?? "" : st.To, t.OrderId is { } o ? orderNos.GetValueOrDefault(o) : null, t.Product,
+                    st.Seq == 1 ? t.Loading?.Qty : inbound?.ReceivedQty ?? inbound?.Qty, last && t.Deliveries.Count > 0 ? t.Deliveries.Sum(Portal.Delivered) : null,
+                    line?.Amount ?? st.Cost, bill?.No, bill is null ? null : bill.Status == BillStatus.Approved ? "معتمدة" : "مسودة", $"المرحلة {st.Seq}: {st.From} ← {st.To}", st.Id);
+            });
         }).ToList();
         var summary = new { trips = rows.Count, loaded = rows.Sum(r => r.Loaded ?? 0), delivered = rows.Sum(r => r.Delivered ?? 0), amount = rows.Sum(r => r.Amount ?? 0),
             unbilled = rows.Where(r => r.BillNo == null).Sum(r => r.Amount ?? 0) };
         if (format != "xlsx") return Ok(new { summary, rows });
         using var wb = new XLWorkbook();
         var ws = wb.AddWorksheet("رحلاتي"); ws.RightToLeft = true;
-        string[] head = ["رقم الرحلة", "التاريخ (السعودية)", "الحالة", "الشاحنة", "السائق", "الموقع", "رقم الطلب", "المنتج", "المحمّل (لتر)", "المسلّم (لتر)", "المبلغ المستحق", "فاتورتي", "حالة الفاتورة"];
+        string[] head = ["رقم الرحلة", "التاريخ (السعودية)", "الحالة", "الشاحنة", "السائق", "الموقع", "رقم الطلب", "المنتج", "المحمّل / المستلم (لتر)", "المسلّم (لتر)", "المبلغ المستحق", "فاتورتي", "حالة الفاتورة", "المرحلة"];
         for (var k = 0; k < head.Length; k++) ws.Cell(1, k + 1).Value = head[k];
         var n = 2;
         foreach (var r in rows)
         {
-            object?[] v = [r.TripNo, r.Date, r.Status, r.Plate, r.Driver, r.Site, r.OrderNo, r.Product, r.Loaded, r.Delivered, r.Amount, r.BillNo, r.BillStatus];
+            object?[] v = [r.TripNo, r.Date, r.Status, r.Plate, r.Driver, r.Site, r.OrderNo, r.Product, r.Loaded, r.Delivered, r.Amount, r.BillNo, r.BillStatus, r.Stage ?? "الرحلة كاملة"];
             for (var k = 0; k < v.Length; k++) ws.Cell(n, k + 1).Value = v[k] switch { null => Blank.Value, decimal d => d, string s => s, var o => o.ToString() };
             n++;
         }
@@ -129,7 +159,42 @@ public class PortalController(FuelUpDb db, ActorAccessor actor, AuditWriter audi
     }
 
     public record CarrierTripRow(Guid TripId, string TripNo, string Date, string Status, string Plate, string Driver, string Site, string? OrderNo, string Product,
-        decimal? Loaded, decimal? Delivered, decimal? Amount, string? BillNo, string? BillStatus);
+        decimal? Loaded, decimal? Delivered, decimal? Amount, string? BillNo, string? BillStatus, string? Stage = null, Guid? StageId = null);
+
+    /// <summary>
+    /// Hand-overs between stages that involve this carrier: the load it handed on and the load it has to confirm. Only its own side: the other
+    /// carrier's name and the time / quantity / holder of the hand-over, never the other stage's price.
+    /// </summary>
+    [HttpGet("carrier/handovers"), Module(Modules.Logistics)]
+    public async Task<IActionResult> CarrierHandovers()
+    {
+        var (_, c) = await CarrierAsync();
+        var hs = await db.TripHandovers.Where(h => h.Kind == HandoverKind.Stage && (h.ToCarrierId == c.Id || h.FromCarrierId == c.Id)).OrderByDescending(h => h.At).Take(500).ToListAsync();
+        var tids = hs.Select(h => h.TripId).Distinct().ToList();
+        var trips = await db.Trips.Where(t => tids.Contains(t.Id)).Select(t => new { t.Id, t.No, t.Product }).ToDictionaryAsync(t => t.Id);
+        var sids = hs.SelectMany(h => new[] { h.FromStageId, h.ToStageId }).Where(x => x != null).Select(x => x!.Value).Distinct().ToList();
+        var stages = await db.TripStages.Where(x => sids.Contains(x.Id)).ToDictionaryAsync(x => x.Id);
+        var photos = await db.Attachments.Where(x => x.OwnerType == "handover" && hs.Select(h => h.Id).Contains(x.OwnerId)).GroupBy(x => x.OwnerId).Select(g => new { g.Key, n = g.Count() })
+            .ToDictionaryAsync(x => x.Key, x => x.n);
+        string Leg(Guid? id) => id is { } x && stages.GetValueOrDefault(x) is { } st ? $"المرحلة {st.Seq}: {st.CarrierName} ({st.From} ← {st.To})" : "";
+        return Ok(hs.Select(h => new
+        {
+            h.Id, h.TripId, tripNo = trips.GetValueOrDefault(h.TripId)?.No, product = trips.GetValueOrDefault(h.TripId)?.Product, h.At, direction = h.ToCarrierId == c.Id ? "in" : "out",
+            from = Leg(h.FromStageId), to = Leg(h.ToStageId), h.Holder, h.Qty, h.ReceivedQty, h.Note, ack = h.Ack, h.AckAt, h.AckNote, photos = photos.GetValueOrDefault(h.Id),
+            canAck = h.ToCarrierId == c.Id && h.Ack == AckState.Pending,
+        }));
+    }
+
+    /// <summary>The receiving carrier confirms (or disputes, with a note) the load handed to its stage, with the quantity it received.</summary>
+    [HttpPost("carrier/handovers/{id:guid}/ack"), Module(Modules.Logistics)]
+    public async Task<IActionResult> AckCarrierHandover(Guid id, HandoverAckInput i, [FromServices] TripStageService stageSvc)
+    {
+        var (a, c) = await CarrierAsync();
+        var h = await db.TripHandovers.FirstOrDefaultAsync(x => x.Id == id && x.Kind == HandoverKind.Stage && x.ToCarrierId == c.Id) ?? throw new NotFoundException("التسليم");
+        await stageSvc.AckAsync(a, h, i.Confirmed, i.ReceivedQty, i.Note, $"من بوابة الناقل {c.Name}");
+        await db.SaveChangesAsync();
+        return Ok(new { h.Id, ack = h.Ack, h.AckAt, h.ReceivedQty });
+    }
 
     /// <summary>The carrier's bills as recorded by the company: total, paid, remaining, and the payments.</summary>
     [HttpGet("carrier/bills")]
@@ -180,6 +245,20 @@ public class PortalController(FuelUpDb db, ActorAccessor actor, AuditWriter audi
         return Ok(await SiteConsumption.BuildAsync(db, Mine(sites, siteId), from, to));
     }
 
+    /// <summary>
+    /// «القابلة للإرجاع» at the contractor's sites: per site the balance per kind (delivered, returned, lost, damaged, still there, overdue) and the
+    /// batches with their QR code and due-back date. No values or charges (those are the company's).
+    /// </summary>
+    [HttpGet("returnables")]
+    public async Task<IActionResult> Returnables()
+    {
+        var (_, sites) = await ContractorAsync();
+        await ModuleGate.RequireAsync(db, Modules.Returnables);
+        var list = new List<object>();
+        foreach (var s in sites) list.Add(await Controllers.Returnables.SiteAsync(db, s, money: false, canEdit: false, canCharge: false));
+        return Ok(list);
+    }
+
     /// <summary>Approved deliveries to the contractor's sites: quantity, meter and receipt; no transport cost or carrier.</summary>
     [HttpGet("deliveries")]
     public async Task<IActionResult> Deliveries([FromQuery] Guid? siteId, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to)
@@ -200,8 +279,52 @@ public class PortalController(FuelUpDb db, ActorAccessor actor, AuditWriter audi
             delivered = t.Deliveries.Sum(Portal.Delivered), received = t.Deliveries.All(d => d.Received == null) ? (decimal?)null : t.Deliveries.Sum(d => d.Received ?? 0),
             meter = t.Deliveries.Any(d => d.MeterAfter == null || d.MeterBefore == null) ? (decimal?)null : t.Deliveries.Sum(d => d.MeterAfter!.Value - d.MeterBefore!.Value),
             receiptNo = string.Join("، ", t.Deliveries.Select(d => d.ReceiptNo).Where(x => !string.IsNullOrWhiteSpace(x))),
+            direct = DirectFuel.Direct(t), equipment = string.Join("، ", t.Deliveries.Where(DirectFuel.IsEquipment).Select(d => d.Equipment!.Trim()).Distinct()),
+            recipient = string.Join("، ", t.Deliveries.Where(d => d.RecipientName != null).Select(d => d.RecipientName).Distinct()),
+            stops = t.Deliveries.OrderBy(d => d.Seq).Select(d => new
+            {
+                d.Seq, d.Site, d.SubmittedAt, delivered = Portal.Delivered(d), d.Received, d.ReceiptNo, target = DirectFuel.IsEquipment(d) ? "equipment" : "tank", d.Equipment, d.EquipmentMeter, d.Operator,
+                recipient = d.RecipientAt is null ? null : new { name = d.RecipientName, phone = d.RecipientPhone, method = d.RecipientMethod, at = d.RecipientAt, signature = d.SignatureId != null },
+            }),
         }).ToList();
-        return Ok(new { summary = new { trips = rows.Count, delivered = rows.Sum(r => r.delivered) }, rows });
+        return Ok(new { summary = new { trips = rows.Count, delivered = rows.Sum(r => r.delivered), direct = rows.Sum(r => r.direct),
+            confirmed = trips.Count(t => t.Deliveries.Count > 0 && t.Deliveries.All(d => d.RecipientAt != null)) }, rows });
+    }
+
+    /// <summary>
+    /// «رموز التسليم»: the one-time codes waiting at the contractor's sites (a driver asked to confirm a delivery with a code). The code itself reaches
+    /// the account only through its own notification (as an SMS would); the driver never sees it.
+    /// </summary>
+    [HttpGet("deliveries/codes")]
+    public async Task<IActionResult> DeliveryCodes()
+    {
+        var (a, sites) = await ContractorAsync();
+        var ids = sites.Select(s => s.Id).ToList();
+        var now = DateTimeOffset.UtcNow;
+        var pending = await db.Trips.Include(t => t.Deliveries).Where(t => ids.Contains(t.CustomerId) && t.Status != TripStatus.Cancelled
+            && t.Deliveries.Any(d => d.CodeHash != null && d.RecipientAt == null && d.CodeExpiresAt > now)).ToListAsync();
+        var refs = pending.SelectMany(t => t.Deliveries.Select(d => $"delivery-code:{t.Id}:{d.Seq}")).ToList();
+        var notes = (await db.Notifications.Where(n => n.UserId == a.UserId && n.Ref != null && refs.Contains(n.Ref)).OrderByDescending(n => n.At).ToListAsync())
+            .GroupBy(n => n.Ref!).ToDictionary(g => g.Key, g => g.First());
+        return Ok(pending.SelectMany(t => t.Deliveries.Where(d => d.CodeHash != null && d.RecipientAt == null && d.CodeExpiresAt > now).Select(d => new
+        {
+            tripId = t.Id, t.No, d.Seq, d.Site, driver = t.Snapshot?.DriverName, plate = t.Snapshot?.Plate, expiresAt = d.CodeExpiresAt,
+            code = notes.GetValueOrDefault($"delivery-code:{t.Id}:{d.Seq}") is { } n ? DeliveryCodeText.Extract(n.Text) : null,
+        })));
+    }
+
+    /// <summary>The recipient's signature of a delivery to one of the contractor's sites (image).</summary>
+    [HttpGet("deliveries/{tripId:guid}/signature")]
+    public async Task<IActionResult> Signature(Guid tripId, [FromServices] FileStore store, [FromQuery] int seq = 1)
+    {
+        var (_, sites) = await ContractorAsync();
+        var ids = sites.Select(s => s.Id).ToList();
+        var d = await db.TripDeliveries.Where(x => x.TripId == tripId && x.Seq == seq && db.Trips.Any(t => t.Id == tripId && ids.Contains(t.CustomerId))).FirstOrDefaultAsync()
+            ?? throw new NotFoundException("التسليم");
+        var att = d.SignatureId is { } sid ? await db.Attachments.FirstOrDefaultAsync(x => x.Id == sid) : null;
+        if (att is null) throw new NotFoundException("التوقيع");
+        Response.Headers["Content-Security-Policy"] = "default-src 'none'; sandbox";
+        return PhysicalFile(store.FullPath(att.StoragePath), att.ContentType);
     }
 
     /// <summary>
@@ -220,12 +343,12 @@ public class PortalController(FuelUpDb db, ActorAccessor actor, AuditWriter audi
         var invoices = await iq.OrderBy(i => i.IssuedAt).ToListAsync();
         var invIds = invoices.Select(i => i.Id).ToList();
         var paid = await db.Payments.Where(p => p.Kind == "invoice" && invIds.Contains(p.DocId)).GroupBy(p => p.DocId).Select(g => new { g.Key, s = g.Sum(p => p.Amount) }).ToDictionaryAsync(x => x.Key, x => x.s);
-        var tripIds = invoices.SelectMany(i => i.Lines).Where(l => l.Kind == "Trip").Select(l => l.TripId).Distinct().ToList();
+        var tripIds = invoices.SelectMany(i => i.Lines).Where(l => l.Kind == "Trip" && l.TripId != null).Select(l => l.TripId!.Value).Distinct().ToList();
         var liters = (await db.TripDeliveries.Where(d => tripIds.Contains(d.TripId)).ToListAsync()).GroupBy(d => d.TripId).ToDictionary(g => g.Key, g => g.Sum(Portal.Delivered));
         var inv = invoices.Select(i => new
         {
             i.Id, i.No, i.CustomerId, site = i.CustomerName, i.IssuedAt, i.Subtotal, i.Vat, i.Total, paid = paid.GetValueOrDefault(i.Id), due = i.Total - paid.GetValueOrDefault(i.Id),
-            liters = i.Lines.Where(l => l.Kind == "Trip").Select(l => l.TripId).Distinct().Sum(t => liters.GetValueOrDefault(t)),
+            liters = i.Lines.Where(l => l.Kind == "Trip" && l.TripId != null).Select(l => l.TripId!.Value).Distinct().Sum(t => liters.GetValueOrDefault(t)),
         }).ToList();
         var per = sites.Select(s =>
         {
@@ -283,6 +406,107 @@ public class PortalController(FuelUpDb db, ActorAccessor actor, AuditWriter audi
         var ok = await db.Certificates.AnyAsync(c => c.Id == id && c.SubmittedAt != null && db.Contracts.Any(k => k.Id == c.ContractId && ids.Contains(k.CustomerId)));
         if (!ok) throw new NotFoundException("المستخلص");
         return Ok(await CertificatesController.DetailAsync(db, id));
+    }
+
+    /// <summary>The certificate in the customer's Excel format — only one of the contractor's own certificates sent for review.</summary>
+    [HttpGet("certificates/{id:guid}/export")]
+    public async Task<IActionResult> CertificateExcel(Guid id)
+    {
+        var (_, sites) = await ContractorAsync();
+        var ids = sites.Select(s => s.Id).ToList();
+        if (!await db.Certificates.AnyAsync(c => c.Id == id && c.SubmittedAt != null && db.Contracts.Any(k => k.Id == c.ContractId && ids.Contains(k.CustomerId)))) throw new NotFoundException("المستخلص");
+        var (bytes, name) = await CertificateExport.BuildAsync(db, id);
+        return File(bytes, CertificateExport.Mime, name);
+    }
+
+    // ───────────── consultant («استشاري») ─────────────
+
+    /// <summary>Certificates of the consultant's contracts once sent for review (drafts stay with the contractor), newest first.</summary>
+    [HttpGet("consultant/certificates"), Module(Modules.Projects)]
+    public async Task<IActionResult> ConsultantCertificates()
+    {
+        var (_, contracts) = await ConsultantAsync();
+        var cids = contracts.Select(c => c.Id).ToList();
+        var rows = await db.Certificates.Include(c => c.Lines).Where(c => cids.Contains(c.ContractId) && c.SubmittedAt != null).OrderByDescending(c => c.SubmittedAt).Take(300).ToListAsync();
+        var names = await ProjectAccess.NamesAsync(db, rows.Select(r => (Guid?)r.CreatedBy));
+        var invoices = await CertificatesController.InvoicesOfAsync(db, rows.Select(r => r.Id));
+        var byId = contracts.ToDictionary(c => c.Id);
+        return Ok(rows.Select(r => CertificatesController.Summary(r, byId.GetValueOrDefault(r.ContractId), names, invoices.GetValueOrDefault(r.Id))));
+    }
+
+    private async Task<Actor> ConsultantCertAsync(Guid id)
+    {
+        var (a, contracts) = await ConsultantAsync();
+        var cids = contracts.Select(c => c.Id).ToList();
+        if (!await db.Certificates.AnyAsync(c => c.Id == id && c.SubmittedAt != null && cids.Contains(c.ContractId))) throw new NotFoundException("المستخلص");
+        return a;
+    }
+
+    [HttpGet("consultant/certificates/{id:guid}"), Module(Modules.Projects)]
+    public async Task<IActionResult> ConsultantCertificate(Guid id)
+    {
+        await ConsultantCertAsync(id);
+        return Ok(await CertificatesController.DetailAsync(db, id));
+    }
+
+    /// <summary>The consultant decides the lines under review itself: approve (all or a smaller quantity with a reason) or return with a reason. Recorded as the consultant's account.</summary>
+    [HttpPost("consultant/certificates/{id:guid}/decide"), Module(Modules.Projects)]
+    public async Task<IActionResult> ConsultantDecide(Guid id, CertificateDecide i)
+    {
+        var a = await ConsultantCertAsync(id);
+        await new ProjectReview(db, audit).DecideAsync(a, id, i with { OnBehalfOf = null }, consultant: true);
+        return Ok(await CertificatesController.DetailAsync(db, id));
+    }
+
+    [HttpGet("consultant/certificates/{id:guid}/export"), Module(Modules.Projects)]
+    public async Task<IActionResult> ConsultantCertificateExcel(Guid id)
+    {
+        await ConsultantCertAsync(id);
+        var (bytes, name) = await CertificateExport.BuildAsync(db, id);
+        return File(bytes, CertificateExport.Mime, name);
+    }
+
+    /// <summary>Change orders of the consultant's contracts once submitted (drafts stay with the contractor).</summary>
+    [HttpGet("consultant/change-orders"), Module(Modules.Projects)]
+    public async Task<IActionResult> ConsultantChangeOrders()
+    {
+        var (_, contracts) = await ConsultantAsync();
+        var cids = contracts.Select(c => c.Id).ToList();
+        var rows = await db.ChangeOrders.Where(x => x.ContractId != null && cids.Contains(x.ContractId.Value) && x.Status != ChangeOrderStatus.Draft).OrderByDescending(x => x.SubmittedAt).Take(500).ToListAsync();
+        return Ok(await ChangeOrdersController.ViewsAsync(db, rows));
+    }
+
+    private async Task<(Actor A, ChangeOrder Co)> ConsultantCoAsync(Guid id)
+    {
+        var (a, contracts) = await ConsultantAsync();
+        var cids = contracts.Select(c => c.Id).ToList();
+        var co = await db.ChangeOrders.FirstOrDefaultAsync(x => x.Id == id && x.ContractId != null && cids.Contains(x.ContractId.Value) && x.Status != ChangeOrderStatus.Draft)
+                 ?? throw new NotFoundException("أمر التغيير");
+        return (a, co);
+    }
+
+    [HttpGet("consultant/change-orders/{id:guid}"), Module(Modules.Projects)]
+    public async Task<IActionResult> ConsultantChangeOrder(Guid id) => Ok(await ChangeOrdersController.DetailAsync(db, (await ConsultantCoAsync(id)).Co));
+
+    [HttpPost("consultant/change-orders/{id:guid}/approve"), Module(Modules.Projects)] public Task<IActionResult> ConsultantApprove(Guid id, ChangeOrderNote i) => ConsultantDecideCo(id, true, i.Note);
+    [HttpPost("consultant/change-orders/{id:guid}/reject"), Module(Modules.Projects)] public Task<IActionResult> ConsultantReject(Guid id, ChangeOrderNote i) => ConsultantDecideCo(id, false, i.Note);
+
+    private async Task<IActionResult> ConsultantDecideCo(Guid id, bool approve, string? note)
+    {
+        var (a, _) = await ConsultantCoAsync(id);
+        var co = await new ProjectReview(db, audit).DecideChangeOrderAsync(a, id, approve, note, consultant: true);
+        return Ok((await ChangeOrdersController.ViewsAsync(db, [co]))[0]);
+    }
+
+    /// <summary>An attachment of a change order of the consultant's contracts (the owner's approval, a letter).</summary>
+    [HttpGet("consultant/change-orders/{id:guid}/files/{fileId:guid}"), Module(Modules.Projects)]
+    public async Task<IActionResult> ConsultantChangeOrderFile(Guid id, Guid fileId)
+    {
+        await ConsultantCoAsync(id);
+        var att = await db.Attachments.AsNoTracking().FirstOrDefaultAsync(x => x.Id == fileId && x.OwnerType == ChangeOrdersController.OwnerType && x.OwnerId == id) ?? throw new NotFoundException("الملف");
+        if (store is null) throw new NotFoundException("الملف");
+        Response.Headers["Content-Security-Policy"] = "default-src 'none'; sandbox";
+        return PhysicalFile(store.FullPath(att.StoragePath), att.ContentType, att.ContentType.StartsWith("image/") ? null : $"{att.Id:N}{Path.GetExtension(att.StoragePath)}");
     }
 
     private static XLCellValue Cell(object? v) => v switch { null => Blank.Value, decimal d => d, int i => i, string s => s, var o => o.ToString() };

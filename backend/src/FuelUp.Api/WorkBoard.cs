@@ -102,7 +102,7 @@ public class WorkService(FuelUpDb db, ReadinessService readiness, DocumentServic
             var run = running.FirstOrDefault(r => r.t.VehicleId == v.Id);
             if (run.t != null)
                 blocks.Add(new(ReadinessRules.RunningConflict, $"المركبة {v.Plate} في رحلة جارية {run.t.No} («{TripWorkflow.Label(run.t.Status)}») حتى {ReadinessService.When(run.p.WindowEnd!.Value)} تقريبًا",
-                    false, run.t.No, run.t.Id, WorkRules.DriverRole, $"/trips?open={run.t.Id}", "متابعة الرحلة", false));
+                    false, run.t.No, run.t.Id, WorkRules.DriverRole, $"/trips/{run.t.Id}", "متابعة الرحلة", false));
             var drv = assigned.FirstOrDefault(x => x.VehicleId == v.Id)?.DriverId;
             if (drv is null) info.Add("لا يوجد سائق مسند لها");
             return new FleetRow("vehicle", v.Id, v.Plate, v.InternalNo, drv, drv is { } d ? dname.GetValueOrDefault(d) : null, blocks, info);
@@ -118,7 +118,7 @@ public class WorkService(FuelUpDb db, ReadinessService readiness, DocumentServic
             var run = running.FirstOrDefault(r => r.t.DriverId == d.Id);
             if (run.t != null)
                 blocks.Add(new(ReadinessRules.RunningConflict, $"السائق {d.Name} في رحلة جارية {run.t.No} («{TripWorkflow.Label(run.t.Status)}») حتى {ReadinessService.When(run.p.WindowEnd!.Value)} تقريبًا",
-                    false, run.t.No, run.t.Id, WorkRules.DriverRole, $"/trips?open={run.t.Id}", "متابعة الرحلة", false));
+                    false, run.t.No, run.t.Id, WorkRules.DriverRole, $"/trips/{run.t.Id}", "متابعة الرحلة", false));
             var veh = assigned.FirstOrDefault(x => x.DriverId == d.Id)?.VehicleId;
             if (veh is null) info.Add("لا توجد مركبة مسندة له");
             return new FleetRow("driver", d.Id, d.Name, d.EmpNo, veh, veh is { } v ? plate.GetValueOrDefault(v) : null, blocks, info);
@@ -211,7 +211,7 @@ public class WorkService(FuelUpDb db, ReadinessService readiness, DocumentServic
                 var p = TripPhases.Of(t, now, limits);
                 var rep = reports.GetValueOrDefault(t.Id);
                 var step = WorkRules.TripStep(t.Status, p.Phase, rep?.Status);
-                var link = $"/trips?open={t.Id}";
+                var link = $"/trips/{t.Id}";
                 var who = $"{t.Snapshot?.DriverName} · {t.Snapshot?.Plate} · {t.Snapshot?.CustomerName}";
                 if (step == WorkRules.TripStale && seesTrips)
                     list.Add(new Cand
@@ -232,7 +232,7 @@ public class WorkService(FuelUpDb db, ReadinessService readiness, DocumentServic
                         At = done, Acts = Approver,
                     }.Act(Open(link, "فتح الرحلة للاعتماد"), _ => true));
                 }
-                foreach (var h in t.Handovers.Where(h => h.Ack == AckState.Pending))
+                foreach (var h in t.Handovers.Where(h => h.Ack == AckState.Pending && h.Kind == HandoverKind.Driver && h.ToDriverId != null))
                 {
                     var toName = await db.Drivers.Where(d => d.Id == h.ToDriverId).Select(d => d.Name).FirstOrDefaultAsync(ct);
                     list.Add(new Cand
@@ -240,8 +240,8 @@ public class WorkService(FuelUpDb db, ReadinessService readiness, DocumentServic
                         Kind = WorkRules.HandoverAck, Key = h.Id.ToString(), Title = $"تأكيد استلام الرحلة {t.No}", Reason = $"نُقلت مسؤولية الرحلة {t.No} إلى السائق {toName} ({h.Note}) ولم يؤكدها بعد",
                         RecordType = "trip", RecordId = t.Id, RecordNo = t.No, Link = link, Owner = WorkRules.DriverRole, OwnerUser = toName, Next = $"{WorkRules.DriverRole}: متابعة تنفيذ الرحلة",
                         Due = h.At.AddHours(12), Overdue = now > h.At.AddHours(12), Severity = WorkRules.Medium, At = h.At,
-                        Acts = x => IsDriver(x, h.ToDriverId), Follows = OpsEdit, FollowNote = $"بانتظار تأكيد السائق {toName}",
-                    }.Act(Open(link, "فتح الرحلة"), x => x.Can(Section.Ops) || IsDriver(x, h.ToDriverId)));
+                        Acts = x => IsDriver(x, h.ToDriverId!.Value), Follows = OpsEdit, FollowNote = $"بانتظار تأكيد السائق {toName}",
+                    }.Act(Open(link, "فتح الرحلة"), x => x.Can(Section.Ops) || IsDriver(x, h.ToDriverId!.Value)));
                 }
             }
         }
@@ -252,9 +252,9 @@ public class WorkService(FuelUpDb db, ReadinessService readiness, DocumentServic
                 list.Add(new Cand
                 {
                     Kind = WorkRules.Correction, Key = x.c.Id.ToString(), Title = $"طلب تصحيح «{x.c.Field}» في الرحلة {x.No}", Reason = $"من {x.c.OldValue ?? "—"} إلى {x.c.NewValue}: {x.c.Reason}",
-                    RecordType = "trip", RecordId = x.c.TripId, RecordNo = x.No, Link = $"/trips?open={x.c.TripId}", Owner = WorkRules.Approver, Next = "تُحدَّث الرحلة بعد القرار",
+                    RecordType = "trip", RecordId = x.c.TripId, RecordNo = x.No, Link = $"/trips/{x.c.TripId}", Owner = WorkRules.Approver, Next = "تُحدَّث الرحلة بعد القرار",
                     Due = x.c.At.AddDays(2), Overdue = now > x.c.At.AddDays(2), At = x.c.At, Acts = Approver,
-                }.Act(Open($"/trips?open={x.c.TripId}", "فتح الرحلة"), _ => true));
+                }.Act(Open($"/trips/{x.c.TripId}", "فتح الرحلة"), _ => true));
         }
         if (MetersEdit(a))
         {
@@ -504,7 +504,7 @@ public class WorkService(FuelUpDb db, ReadinessService readiness, DocumentServic
             foreach (var x in pending)
             {
                 var t = tr.GetValueOrDefault(x.TripId);
-                var link = t?.OrderId is { } oid ? $"/orders/{oid}/reconciliation" : $"/trips?open={x.TripId}";
+                var link = t?.OrderId is { } oid ? $"/orders/{oid}/reconciliation" : $"/trips/{x.TripId}";
                 var by = x.CreatedBy;
                 list.Add(new Cand
                 {
@@ -521,15 +521,18 @@ public class WorkService(FuelUpDb db, ReadinessService readiness, DocumentServic
         if (CostsEdit(a))
         {
             var drafts = await db.Invoices.AsNoTracking().Include(i => i.Lines).Where(i => i.Status == InvoiceStatus.Draft).OrderBy(i => i.CreatedAt).Take(200).ToListAsync(ct);
-            var oids = drafts.Select(i => i.OrderId).Distinct().ToList();
+            var oids = drafts.Where(i => i.OrderId != null).Select(i => i.OrderId!.Value).Distinct().ToList();
             var nos = await db.Orders.AsNoTracking().Where(o => oids.Contains(o.Id)).ToDictionaryAsync(o => o.Id, o => o.No, ct);
+            var cids = drafts.Where(i => i.CertificateId != null).Select(i => i.CertificateId!.Value).ToList();
+            var cnos = await db.Certificates.AsNoTracking().Where(c => cids.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.No, ct);
             foreach (var i in drafts)
             {
-                var link = $"/orders/{i.OrderId}/reconciliation";
+                var link = i.CertificateId is { } ci ? $"/projects/certificates/{ci}" : $"/orders/{i.OrderId}/reconciliation";
+                var source = i.CertificateId is { } c2 ? $"المستخلص {cnos.GetValueOrDefault(c2)}" : $"الطلب {(i.OrderId is { } oi ? nos.GetValueOrDefault(oi) : null)}";
                 list.Add(new Cand
                 {
                     Kind = WorkRules.InvoiceDraft, Title = $"الفاتورة {i.No} مسودة بانتظار الإصدار",
-                    Reason = $"{i.CustomerName}، الطلب {nos.GetValueOrDefault(i.OrderId)}: {i.Lines.Count(l => l.Kind == "Trip")} رحلة" + (i.Lines.Any(l => l.Kind != "Trip") ? $" و{i.Lines.Count(l => l.Kind != "Trip")} رسوم" : "")
+                    Reason = $"{i.CustomerName}، {source}: {i.Lines.Count(l => l.Kind == "Trip")} رحلة" + (i.Lines.Any(l => l.Kind != "Trip") ? $" و{i.Lines.Count(l => l.Kind != "Trip")} {(i.CertificateId is null ? "رسوم" : "بنود أخرى")}" : "")
                              + $"، الإجمالي {i.Total.ToString("#,0.00", CultureInfo.InvariantCulture)} {i.Currency} شامل الضريبة؛ راجع المطابقة ثم أصدرها (الفاتورة الصادرة لا تتغير)",
                     RecordType = "invoice", RecordId = i.Id, RecordNo = i.No, Link = link, Owner = WorkRules.CostsOwner, Next = "تُرسل الفاتورة الصادرة للعميل",
                     Due = i.CreatedAt.AddDays(3), Overdue = now > i.CreatedAt.AddDays(3), Severity = WorkRules.Low, At = i.CreatedAt, Acts = CostsEdit,

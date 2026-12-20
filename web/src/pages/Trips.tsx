@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { CircleCheck, ClipboardList, Droplet, Droplets, FileText, Gauge, History, Plus, Route, Scale, TriangleExclamationPoint, UserRoundCog, X, XCircle, Archive } from 'lucide-react'
+import { CircleCheck, ClipboardList, ExternalLink, Droplet, Droplets, FileText, Gauge, History, Plus, Route, Scale, TriangleExclamationPoint, UserRoundCog, X, XCircle, Archive } from 'lucide-react'
 import { NextActorChip, type NextActor } from '../work'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, can, fmt, ksa, post, signed, type Paged, type Trip, type TripPhase, type TripStatus, type TripView } from '../api'
@@ -58,7 +58,7 @@ export default function Trips() {
   const [creating, setCreating] = useState(false)
 
   const cols: Column<TripView>[] = [
-    { key: 'no', header: 'رقم الرحلة', sm: 'lead', render: v => <CellText main={v.trip.no} mainNum strong sub={<span title={fullDate(v.trip.createdAt)}>{shortDate(v.trip.createdAt, false)}</span>} /> },
+    { key: 'no', header: 'رقم الرحلة', sm: 'lead', render: v => <CellText main={<Link to={`/trips/${v.trip.id}`} className="num" onClick={e => e.stopPropagation()} data-trip-link>{v.trip.no}</Link>} strong sub={<span title={fullDate(v.trip.createdAt)}>{shortDate(v.trip.createdAt, false)}</span>} /> },
     { key: 'order', header: 'طلب العميل', render: v => v.orderNo && v.trip.orderId ? <Link className="num" to={`/orders/${v.trip.orderId}`} onClick={e => e.stopPropagation()}>{v.orderNo}</Link> : <span className="sub">—</span> },
     { key: 'st', header: 'الحالة', render: v => <StatusCell tone="crit" reasons={[v.staleReason]} chip={<span className="tr-st"><StatusChip kind="trip" value={v.trip.status} label={v.statusLabel} />
       {(v.phase === 'stale' || v.phase === 'upcoming') && <PhaseChip phase={v.phase} label={v.phaseLabel} reason={v.staleReason} />}</span>} /> },
@@ -164,21 +164,16 @@ function NewTrip({ onDone }: { onDone: () => void }) {
 }
 
 function TripDrawer({ id, onClose }: { id: string; onClose: () => void }) {
-  const qc = useQueryClient()
   const { data: me } = useMe()
-  const [note, setNote] = useState('')
   const { data } = useQuery({ queryKey: ['trip', id], queryFn: () => api<{ view: TripView; audit: { at: string; action: string; detail?: string }[]; nextActor?: NextActor | null }>(`/api/trips/${id}`) })
-  const act = useMutation({
-    mutationFn: (kind: 'approve' | 'resolve') => post(`/api/trips/${id}/${kind}`, { note }),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['trips'] }); qc.invalidateQueries({ queryKey: ['trip', id] }); qc.invalidateQueries({ queryKey: ['fill-report'] }); qc.invalidateQueries({ queryKey: ['fill-reports'] }) },
-  })
   if (!data) return <Drawer open onClose={onClose} title="الرحلة" width={720} className="drawer tr-drawer"><Skeleton lines={8} h={18} gap={14} /></Drawer>
   const { trip: t, reconciliation: c, statusLabel, orderNo, customerRef, phase, phaseLabel: pLabel, staleReason } = data.view
   const canApprove = can(me, 'Approve', 'Edit')
   return (
     <Drawer open onClose={onClose} title={`الرحلة ${t.no}`} width={720} className="drawer tr-drawer">
       <div className="row tr-dh"><StatusChip kind="trip" value={t.status} label={statusLabel} /><PhaseChip phase={phase} label={pLabel} />
-        <span className="sub">{t.snapshot?.driverName} · <span className="num">{t.snapshot?.plate}</span> · {t.snapshot?.stationName}</span></div>
+        <span className="sub">{t.snapshot?.driverName} · <span className="num">{t.snapshot?.plate}</span> · {t.snapshot?.stationName}</span>
+        <Button size="sm" variant="quiet" icon={ExternalLink} to={`/trips/${t.id}`} data-open-page>فتح صفحة الرحلة</Button></div>
       <NextActorChip next={data.nextActor} />
       {orderNo && t.orderId && <div className="tr-order"><ClipboardList size={16} aria-hidden /><span>ضمن طلب العميل <Link className="num" to={`/orders/${t.orderId}`}><b>{orderNo}</b></Link>{customerRef && <span className="sub"> · أمر الشراء {customerRef}</span>} · {t.snapshot?.customerName}</span></div>}
       <StatStrip min={150} label="كميات الرحلة">
@@ -195,13 +190,7 @@ function TripDrawer({ id, onClose }: { id: string; onClose: () => void }) {
         {(t.status === 'AwaitingApproval' || t.status === 'UnderReview') && <div className="sub">تُغلق بالاعتماد{t.status === 'UnderReview' ? ' مع قرار المراجعة' : ''} أدناه.</div>}</Alert>}
       {t.reviewReason && <Alert tone="crit">سبب المراجعة: {t.reviewReason}</Alert>}
       {t.loading?.meterStart != null && <div className="tr-meter"><Gauge size={16} aria-hidden /> عداد التعبئة: <span className="num">{fmt(t.loading.meterStart)} ← {fmt(t.loading.meterEnd)}</span></div>}
-      {canApprove && (t.status === 'AwaitingApproval' || t.status === 'UnderReview') && (
-        <Card title={t.status === 'UnderReview' ? 'قرار المراجعة' : 'اعتماد العملية'} icon={CircleCheck} headingLevel={3} className="tr-approve">
-          <label className="fl" htmlFor="note">{t.status === 'UnderReview' ? 'قرار المراجعة وسببه *' : 'ملاحظة الاعتماد'}<textarea id="note" value={note} onChange={e => setNote(e.target.value)} /></label>
-          {act.error && <div className="err" role="alert">{(act.error as Error).message}</div>}
-          <div className="tr-actions"><button className="btn ok" disabled={act.isPending || (t.status === 'UnderReview' && !note.trim())} onClick={() => act.mutate(t.status === 'UnderReview' ? 'resolve' : 'approve')}><CircleCheck size={17} aria-hidden />اعتماد العملية</button></div>
-          <div className="sub">يعتمد الرحلة وتقرير التعبئة المرسل لها معًا (اعتماد واحد للعملية).</div>
-        </Card>)}
+      {canApprove && <ApproveCard trip={t} />}
       <DrawerActions trip={t} stale={phase === 'stale'} canOps={can(me, 'Ops', 'Edit')} canApprove={canApprove} />
       <Card title="سجل التدقيق" icon={History} flush headingLevel={3}>
         <DataTable rows={data.audit.slice().reverse()} rowKey={(_, i) => String(i)} empty="لا يوجد سجل." columns={[
@@ -214,11 +203,29 @@ function TripDrawer({ id, onClose }: { id: string; onClose: () => void }) {
   )
 }
 
+/** «اعتماد العملية» / «قرار المراجعة»: approves the trip and its fill report together (one approval for the operation). */
+export function ApproveCard({ trip: t }: { trip: Trip }) {
+  const qc = useQueryClient()
+  const [note, setNote] = useState('')
+  const act = useMutation({
+    mutationFn: (kind: 'approve' | 'resolve') => post(`/api/trips/${t.id}/${kind}`, { note }),
+    onSuccess: () => { qc.invalidateQueries() },
+  })
+  if (t.status !== 'AwaitingApproval' && t.status !== 'UnderReview') return null
+  return (
+    <Card title={t.status === 'UnderReview' ? 'قرار المراجعة' : 'اعتماد العملية'} icon={CircleCheck} headingLevel={3} className="tr-approve">
+      <label className="fl" htmlFor={`note-${t.id}`}>{t.status === 'UnderReview' ? 'قرار المراجعة وسببه *' : 'ملاحظة الاعتماد'}<textarea id={`note-${t.id}`} value={note} onChange={e => setNote(e.target.value)} /></label>
+      {act.error && <div className="err" role="alert">{(act.error as Error).message}</div>}
+      <div className="tr-actions"><button className="btn ok" disabled={act.isPending || (t.status === 'UnderReview' && !note.trim())} onClick={() => act.mutate(t.status === 'UnderReview' ? 'resolve' : 'approve')}><CircleCheck size={17} aria-hidden />اعتماد العملية</button></div>
+      <div className="sub">يعتمد الرحلة وتقرير التعبئة المرسل لها معًا (اعتماد واحد للعملية).</div>
+    </Card>)
+}
+
 type Correction = { id: string; field: string; oldValue?: string; newValue: string; reason: string; state: string }
 type FullTrip = Trip & { corrections?: Correction[] }
 const fieldName: Record<string, string> = { qty: 'الكمية', docNo: 'رقم السند', odometer: 'عداد الكيلومترات' }
 
-function DrawerActions({ trip, stale, canOps, canApprove }: { trip: FullTrip; stale: boolean; canOps: boolean; canApprove: boolean }) {
+export function DrawerActions({ trip, stale, canOps, canApprove }: { trip: FullTrip; stale: boolean; canOps: boolean; canApprove: boolean }) {
   const act = useAction()
   const qc = useQueryClient()
   const move = useMutation({

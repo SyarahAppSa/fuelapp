@@ -42,7 +42,7 @@ export default function Costs() {
   const cols: Column<Cost>[] = [
     { key: 'at', header: 'التاريخ', render: c => <DateCell iso={c.at} /> },
     { key: 'k', header: 'النوع', sm: 'lead', render: c => <CellText main={c.kindLabel} sub={c.vendor} strong /> },
-    { key: 'v', header: 'الشاحنة / الرحلة', render: c => <CellText main={c.plate} sub={c.tripId ? <Link to={`/trips?open=${c.tripId}`} className="num">{c.tripNo}</Link> : 'بلا رحلة'} mainNum /> },
+    { key: 'v', header: 'الشاحنة / الرحلة', render: c => <CellText main={c.plate} sub={c.tripId ? <Link to={`/trips/${c.tripId}`} className="num">{c.tripNo}</Link> : 'بلا رحلة'} mainNum /> },
     { key: 'l', header: 'اللترات', num: true, render: c => c.liters ? <CellText main={fmt(c.liters)} sub={c.pricePerLiter != null ? `${c.pricePerLiter} للتر` : undefined} mainNum subNum /> : <span className="sub">—</span> },
     { key: 'a', header: 'المبلغ', num: true, render: c => <b className="num">{sr(c.amount)}</b> },
     { key: 'r', header: 'المرجع', sm: 'hide', render: c => <CellText main={c.externalRef ?? '—'} sub={c.source === 'manual' ? 'إدخال يدوي' : c.source} mainNum /> },

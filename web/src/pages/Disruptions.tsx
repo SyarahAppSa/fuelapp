@@ -10,7 +10,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowLeft, Ban, CalendarClock, ChevronDown, CircleCheck, ClipboardList, Fuel, Gavel, Hourglass, Info, MapPin, Siren, TriangleExclamationPoint, Truck } from 'lucide-react'
 import { api, post, type ReadinessBlock } from '../api'
-import { useAction } from '../ui'
+import { TripLink, useAction } from '../ui'
 import { fromLocalInput, toLocalInput } from '../orders'
 import { Badge, Button, Card, CellText, ChoiceCard, Collapsible, DataTable, Drawer, EmptyState, Field, LevelBar, Meta, PageHeader, Skeleton, StatusChip, TimeAxis, clockText, type AxisPoint, type Column, type Tone } from '../ds'
 
@@ -119,7 +119,7 @@ function DisruptionCard({ it, focused }: { it: Item; focused: boolean }) {
       <header className="disr-h">
         <div className="disr-h-t">
           <Badge tone={sevTone[it.severity]} icon={it.severity === 'critical' ? Siren : TriangleExclamationPoint}>{it.severityLabel}</Badge>
-          <h3><Link className="num" to={`/trips?open=${it.tripId}`}>{it.tripNo}</Link></h3>
+          <h3><Link className="num" to={`/trips/${it.tripId}`}>{it.tripNo}</Link></h3>
           <StatusChip kind="trip" value={it.status} label={it.statusLabel} />
         </div>
         <div className="disr-h-m">
@@ -222,7 +222,7 @@ function DisruptionCard({ it, focused }: { it: Item; focused: boolean }) {
         {!deciding && act.banner}
         {result && (
           <div className="okmsg" role="status">
-            {result.label}: الرحلة <span className="num">{result.trip.no}</span> — <span className="num">{result.trip.plate}</span> / {result.trip.driver} · الوصول <span className="num">{result.trip.etaText}</span>
+            {result.label}: الرحلة <TripLink id={it.tripId} no={result.trip.no} /> — <span className="num">{result.trip.plate}</span> / {result.trip.driver} · الوصول <span className="num">{result.trip.etaText}</span>
             {result.disruption ? ' · ما زالت في المركز' : ' · خرجت من المركز'}
             {result.warnings.length > 0 && <ul>{result.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>}
           </div>)}

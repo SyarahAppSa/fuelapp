@@ -169,5 +169,6 @@ public static class Permissions
         [Role.Custom] = new Dictionary<Section, PermissionLevel>(),
         [Role.Carrier] = new Dictionary<Section, PermissionLevel>(),
         [Role.Contractor] = new Dictionary<Section, PermissionLevel>(),
+        [Role.Consultant] = new Dictionary<Section, PermissionLevel>(),
     };
 }

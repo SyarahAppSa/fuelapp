@@ -39,10 +39,11 @@ public class ActorAccessor(IHttpContextAccessor http, FuelUpDb db, TenantContext
         if (u.CompanyId != session.CompanyId || !await db.Companies.IgnoreQueryFilters().AnyAsync(c => c.Id == u.CompanyId && c.IsActive)) throw new UnauthorizedAccessException();
         tenant.Set(u.CompanyId);
         var levels = await db.UserPermissions.Where(x => x.UserId == uid).ToDictionaryAsync(x => x.Section, x => x.Level);
-        if (u.Role is Role.Carrier or Role.Contractor) levels = [];   // portal users never hold office rights, whatever is stored
+        if (u.Role is Role.Carrier or Role.Contractor or Role.Consultant) levels = [];   // portal users never hold office rights, whatever is stored
         // A management account that skipped two-step verification gets no management rights.
         if (!session.MfaVerified && !MfaService.IsExempt(u.Username) && MfaService.IsRequired(u.Role, levels)) throw new UnauthorizedAccessException();
-        return _actor = new Actor(u.Id, u.DriverId, levels, u.CompanyId, u.Role, sid, u.Role == Role.Carrier ? u.CarrierId : null, u.Role == Role.Contractor ? u.SiteIds : []);
+        return _actor = new Actor(u.Id, u.DriverId, levels, u.CompanyId, u.Role, sid, u.Role == Role.Carrier ? u.CarrierId : null, u.Role == Role.Contractor ? u.SiteIds : [],
+            u.Role == Role.Consultant ? u.ContractIds : []);
     }
 }
 
@@ -78,6 +79,12 @@ public class ErrorFilter(SecurityEvents events) : IAsyncExceptionFilter
         if (ctx.Exception is ReadinessBlockedException rb)   // refusal with each cause, for the web forms
         {
             ctx.Result = new ObjectResult(new { error = rb.Message, blocks = rb.Blocks, overridable = rb.Overridable }) { StatusCode = 400 };
+            ctx.ExceptionHandled = true;
+            return;
+        }
+        if (ctx.Exception is ModuleDisabledException md)   // a module the company switched off: not an attack, no security event
+        {
+            ctx.Result = new ObjectResult(new { error = md.Message, module = md.Key }) { StatusCode = 403 };
             ctx.ExceptionHandled = true;
             return;
         }

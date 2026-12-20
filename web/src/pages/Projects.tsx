@@ -1,10 +1,12 @@
 // «المشاريع والمقاولات»: progress certificates («المستخلصات») reviewed line by line by the owner / consultant, change orders («أوامر التغيير»)
 // with their attachment and approval, and the contract items («بنود عقد المشروع») with what is approved and remaining.
 // Contractor side = Sales: Edit (change orders also Ops: Edit); reviewer = Approve: Edit. The server enforces both; the buttons follow them.
+// Items are per trip, per litre, lump-sum («مقطوع», claimed by cumulative %) or measured («بالكمية», claimed by cumulative quantity). An approved
+// certificate becomes one customer invoice (Costs: Edit) and exports to Excel in the customer's format (Export: Edit).
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { CircleCheck, ClipboardCheck, FilePlus2, FileText, GitCompareArrows, HardHat, History, ListChecks, Paperclip, Plus, RotateCcw, Send, Undo2, Upload } from 'lucide-react'
+import { CircleCheck, ClipboardCheck, FilePlus2, FileSpreadsheet, FileText, GitCompareArrows, Gauge, HardHat, History, ListChecks, Paperclip, Plus, Receipt, RotateCcw, Send, Undo2, Upload, Wallet } from 'lucide-react'
 import { api, can, download, post, upload } from '../api'
 import { useMe } from '../App'
 import { useToast } from '../ds'
@@ -12,6 +14,7 @@ import {
   AsidePanel, Badge, Button, Card, CellText, Collapsible, DataTable, DateCell, DetailLayout, EmptyState, FactList, Field, ListCard, Modal, PageHeader, SearchInput,
   StatStrip, StatTile, StatusTabs, Toolbar, shortDate, useDebounced, type Column, type Tone,
 } from '../ds'
+import { TripLink } from '../ui'
 import './projects.css'
 
 // ── types (as the API returns them) ─────────────────────────────────────────────────────────────────────────────
@@ -19,29 +22,31 @@ interface Totals { claimed: number; approved: number; pending: number; underRevi
 interface CertSummary {
   id: string; no: string; contractId: string; contractNo?: string; contractTitle?: string; customer?: string; periodFrom: string; periodTo: string; status: string; statusLabel: string
   reviewerName?: string; reviewerOrg?: string; notes?: string; createdAt: string; createdBy?: string; submittedAt?: string
-  lines: number; approvedLines: number; returnedLines: number; reviewLines: number; totals: Totals
+  lines: number; approvedLines: number; returnedLines: number; reviewLines: number; totals: Totals; invoice?: CertInvoice | null
 }
-interface TrailEvent { at: string; action: string; note?: string; qty?: number; amount?: number; by: string; onBehalfOf?: string; line?: string; lineId?: string }
+export interface CertInvoice { id: string; no: string; status: 'Draft' | 'Issued'; statusLabel: string; subtotal: number; vat: number; total: number; collected: number; createdAt: string; issuedAt?: string }
+interface TrailEvent { at: string; action: string; note?: string; qty?: number; amount?: number; by: string; onBehalfOf?: string; byRole?: string; line?: string; lineId?: string }
 interface CertLine {
-  id: string; lineNo: number; contractItemId: string; kind: 'Trip' | 'ChangeOrder'; tripId?: string; changeOrderId?: string; ref: string; description: string; workDate?: string
+  id: string; lineNo: number; contractItemId: string; kind: 'Trip' | 'ChangeOrder' | 'Progress'; tripId?: string; changeOrderId?: string; ref: string; description: string; workDate?: string
   qty: number; unitPrice: number; amount: number; status: 'Draft' | 'Submitted' | 'Approved' | 'Returned'; statusLabel: string; approvedQty?: number; approvedAmount?: number
-  returnReason?: string; correction?: string; linkedChangeOrderId?: string; linkedChangeOrderNo?: string; round: number; decidedAt?: string; decidedBy?: string; trail: TrailEvent[]
+  returnReason?: string; correction?: string; linkedChangeOrderId?: string; linkedChangeOrderNo?: string; round: number; decidedAt?: string; decidedBy?: string; decidedRole?: string; prevProgress?: number; cumProgress?: number; trail: TrailEvent[]
 }
 interface ItemView {
   id: string; contractId: string; code: string; description: string; unit: string; unitLabel: string; unitPrice: number; qty: number; value: number; siteId?: string; site?: string; product?: string
   sortOrder: number; isActive: boolean; approvedQty: number; approvedAmount: number; underReviewQty: number; returnedQty: number; draftQty: number; remaining: number; overrun: number; changeOrdersApproved: number
+  unitName?: string; progress?: number | null; progressCap?: number | null; openClaim?: { id: string; certificateId: string; cumProgress: number; status: string; statusLabel: string } | null
 }
 interface CertDetail {
   certificate: CertSummary; contract: { id: string; no: string; title: string; customerName: string }; submittedBy?: string
-  groups: { item: ItemView; lines: CertLine[]; totals: Totals }[]; trail: TrailEvent[]; canEdit: boolean
+  groups: { item: ItemView; lines: CertLine[]; totals: Totals }[]; trail: TrailEvent[]; canEdit: boolean; invoiceable: boolean
 }
 interface Candidate { kind: 'Trip' | 'ChangeOrder'; id: string; ref: string; itemId?: string; item?: string; description: string; workDate: string; qty?: number; unitPrice: number; amount?: number; certifiedIn?: string; problem?: string; available: boolean }
 interface ContractRow { id: string; no: string; customerId: string; customerName: string; title: string; from: string; to?: string; status: string; statusLabel: string; inForce: boolean }
-interface ChangeOrder {
+export interface ChangeOrder {
   id: string; no: string; kind: 'Site' | 'Quantity' | 'Scope'; kindLabel: string; title: string; contractId?: string; contractNo?: string; contractItemId?: string; item?: string
   orderId?: string; orderNo?: string; tripId?: string; tripNo?: string; tripStatus?: string; originalValue: string; newValue: string; priceImpact: number; scheduleDays?: number; newDate?: string
   reason: string; status: 'Draft' | 'Submitted' | 'Approved' | 'Rejected'; statusLabel: string; createdAt: string; createdBy?: string; submittedAt?: string; submittedBy?: string
-  decidedAt?: string; decidedBy?: string; decisionNote?: string; effect?: string; effectNote?: string; files: number; certificate?: { id: string; no: string; statusLabel: string } | null
+  decidedAt?: string; decidedBy?: string; decidedRole?: string; decisionNote?: string; effect?: string; effectNote?: string; files: number; certificate?: { id: string; no: string; statusLabel: string } | null
 }
 interface Lookups { sites: { id: string; name: string; site: string; project?: string }[]; orders: { id: string; no: string; customerName: string; site: string; qtyRequested: number; contractItemId?: string; trips: { id: string; no: string; status: string; site?: string; qtyRequested: number }[] }[] }
 
@@ -58,8 +63,14 @@ const monthStart = () => today().slice(0, 8) + '01'
 
 function useRoles() {
   const { data: me } = useMe()
-  return { me, contractor: can(me, 'Sales', 'Edit'), changeEditor: can(me, 'Sales', 'Edit') || can(me, 'Ops', 'Edit'), reviewer: can(me, 'Approve', 'Edit') }
+  return { me, contractor: can(me, 'Sales', 'Edit'), changeEditor: can(me, 'Sales', 'Edit') || can(me, 'Ops', 'Edit'), reviewer: can(me, 'Approve', 'Edit'),
+    billing: can(me, 'Costs', 'Edit'), exporter: can(me, 'Export', 'Edit') }
 }
+const isProgressUnit = (u: string) => u === 'Lump' || u === 'Measured'
+/** «30%» for a lump-sum item, «200 م³» for a measured one. */
+const progText = (item: Pick<ItemView, 'unit' | 'unitLabel'>, v?: number | null) => v == null ? '—' : item.unit === 'Lump' ? `${qtyText(v)}%` : `${qtyText(v)} ${item.unitLabel}`
+/** Who decided: the consultant's own account in its portal, or staff (possibly on behalf of the reviewer). */
+const roleNote = (role?: string, onBehalfOf?: string) => role === 'Consultant' ? ' (الاستشاري — من بوابته)' : onBehalfOf ? ` عن ${onBehalfOf}` : ''
 
 /** Runs a server action, shows the toast, refreshes. */
 function useRun(after?: () => void) {
@@ -105,6 +116,7 @@ export function CertificatesList() {
     { key: 'claimed', header: 'المطالب به', num: true, render: r => money(r.totals.claimed) },
     { key: 'approved', header: 'المعتمد', num: true, render: r => <b>{money(r.totals.approved)}</b> },
     { key: 'pending', header: 'المعلّق', num: true, render: r => money(r.totals.pending) },
+    { key: 'inv', header: 'الفاتورة', render: r => r.invoice ? <CellText main={<span className="num">{r.invoice.no}</span>} sub={r.invoice.statusLabel} /> : <span className="sub">—</span> },
   ]
   const tabs = [{ key: '', label: 'الكل', count: all.data?.length }, ...['Draft', 'Submitted', 'Returned', 'PartiallyApproved', 'Approved'].map(s => ({
     key: s, label: { Draft: 'مسودة', Submitted: 'قيد المراجعة', Returned: 'مُعاد للاستكمال', PartiallyApproved: 'معتمد جزئيًا', Approved: 'معتمد' }[s]!, count: count(s), tone: s === 'Returned' && count(s) ? 'crit' as const : undefined,
@@ -131,6 +143,8 @@ function NewCertificate({ onClose, onCreated }: { onClose: () => void; onCreated
   const [to, setTo] = useState(today())
   const cand = useQuery({ queryKey: ['cert-candidates', contractId, from, to], enabled: !!contractId && !!from && !!to,
     queryFn: () => api<Candidate[]>(`/api/certificates/candidates?contractId=${contractId}&from=${from}&to=${to}`) })
+  const items = useQuery({ queryKey: ['contract-items', contractId], enabled: !!contractId, queryFn: () => api<ItemsResp>(`/api/contracts/${contractId}/items`) })
+  const progressItems = items.data?.items.filter(i => i.isActive && isProgressUnit(i.unit)) ?? []
   const r = useRun()
   const avail = cand.data?.filter(c => c.available) ?? []
   const submit = (e: FormEvent<HTMLFormElement>) => {
@@ -143,7 +157,7 @@ function NewCertificate({ onClose, onCreated }: { onClose: () => void; onCreated
   }
   return (
     <Modal open onClose={onClose} title="مستخلص جديد" width={640}
-      actions={<><Button type="submit" form="cert-new" variant="primary" loading={r.busy} disabled={!contractId || avail.length === 0}>إنشاء المستخلص</Button><Button onClick={onClose}>إلغاء</Button></>}>
+      actions={<><Button type="submit" form="cert-new" variant="primary" loading={r.busy} disabled={!contractId || (avail.length === 0 && progressItems.length === 0)}>إنشاء المستخلص</Button><Button onClick={onClose}>إلغاء</Button></>}>
       <form id="cert-new" onSubmit={submit} className="ds-stack" aria-label="مستخلص جديد">
         <div className="ds-form-grid">
           <Field label="عقد المشروع" required><select name="contractId" required value={contractId} onChange={e => setContractId(e.target.value)}>
@@ -159,6 +173,7 @@ function NewCertificate({ onClose, onCreated }: { onClose: () => void; onCreated
             <span className="num">{avail.length}</span> متاحة للإدراج بمبلغ <span className="num">{money(avail.reduce((s, c) => s + (c.amount ?? 0), 0))}</span>
             {cand.data && cand.data.length > avail.length && <> · <span className="sub">{cand.data.filter(c => c.certifiedIn).length} مدرجة في مستخلص سابق{cand.data.some(c => c.problem) ? ` · ${cand.data.filter(c => c.problem && !c.certifiedIn).length} بلا بند مطابق` : ''}</span></>}</>}
           {cand.data?.filter(c => c.problem && !c.certifiedIn).slice(0, 4).map(c => <div key={c.id} className="sub">{c.ref}: {c.problem}</div>)}
+          {progressItems.length > 0 && <div className="sub">بنود بنسبة الإنجاز أو بالكمية ({progressItems.map(i => i.code).join('، ')}): تُضاف مطالبتها التراكمية من صفحة المستخلص بعد إنشائه.</div>}
         </div>}
         {r.error && <div className="err" role="alert">{r.error}</div>}
       </form>
@@ -168,9 +183,13 @@ function NewCertificate({ onClose, onCreated }: { onClose: () => void; onCreated
 
 export function CertificateView() {
   const { id = '' } = useParams()
-  const { contractor, reviewer } = useRoles()
+  const { contractor, reviewer, billing, exporter } = useRoles()
   const q = useQuery({ queryKey: ['certificate', id], queryFn: () => api<CertDetail>(`/api/certificates/${id}`) })
-  const r = useRun(() => q.refetch())
+  const contractId = q.data?.certificate.contractId
+  const items = useQuery({ queryKey: ['contract-items', contractId], enabled: !!contractId && contractor, queryFn: () => api<ItemsResp>(`/api/contracts/${contractId}/items`) })
+  const r = useRun(() => { q.refetch(); items.refetch() })
+  const [claiming, setClaiming] = useState(false)
+  const [collecting, setCollecting] = useState(false)
   const [returning, setReturning] = useState<CertLine | null>(null)
   const [partial, setPartial] = useState<CertLine | null>(null)
   const [fixing, setFixing] = useState<CertLine | null>(null)
@@ -184,23 +203,27 @@ export function CertificateView() {
   const underReview = lines.filter(l => l.status === 'Submitted')
   const decide = (body: object, ok: string) => r.run(() => post(`/api/certificates/${id}/decide`, body), ok)
   const approveAll = () => decide({ lines: underReview.map(l => ({ lineId: l.id, approve: true })) }, `اعتُمد ${underReview.length} بندًا`)
+  const progressItems = items.data?.items.filter(i => i.isActive && isProgressUnit(i.unit)) ?? []
+  const inv = c.invoice
 
   const cols: Column<CertLine>[] = [
-    { key: 'ref', header: 'التنفيذ', sm: 'lead', render: l => <CellText main={<span className="num">{l.kind === 'ChangeOrder' ? <Link to={`/projects/change-orders/${l.changeOrderId}`}>{l.ref}</Link> : l.ref}</span>}
-      sub={l.kind === 'ChangeOrder' ? 'أمر تغيير' : l.workDate} /> },
+    { key: 'ref', header: 'التنفيذ', sm: 'lead', render: l => <CellText main={<span className="num">{l.kind === 'ChangeOrder' ? <Link to={`/projects/change-orders/${l.changeOrderId}`}>{l.ref}</Link> : l.kind === 'Trip' && l.tripId ? <TripLink id={l.tripId} no={l.ref} /> : l.ref}</span>}
+      sub={l.kind === 'ChangeOrder' ? 'أمر تغيير' : l.kind === 'Progress' ? 'مطالبة إنجاز تراكمية' : l.workDate} /> },
     { key: 'desc', header: 'الوصف', wrap: true, sm: 'full', render: l => <div className="pj-desc">{l.description}
       {l.returnReason && <div className="pj-reason" data-reason>{l.status === 'Approved' ? 'ملاحظة الاعتماد: ' : 'سبب الإرجاع: '}{l.returnReason}</div>}
       {l.correction && <div className="pj-fix">الاستكمال: {l.correction}{l.linkedChangeOrderNo && <> · <Link to={`/projects/change-orders/${l.linkedChangeOrderId}`}>{l.linkedChangeOrderNo}</Link></>}</div>}</div> },
     { key: 'qty', header: 'الكمية', num: true, render: l => qtyText(l.qty) },
     { key: 'amount', header: 'المبلغ', num: true, render: l => money(l.amount) },
-    { key: 'st', header: 'الحالة', render: l => <CellText main={<Chip tone={LINE_TONE[l.status]} value={l.status}>{l.statusLabel}</Chip>} sub={l.decidedBy ? `${l.decidedBy} · ${shortDate(l.decidedAt)}` : l.round > 1 ? `الجولة ${l.round}` : undefined} /> },
+    { key: 'st', header: 'الحالة', render: l => <CellText main={<Chip tone={LINE_TONE[l.status]} value={l.status}>{l.statusLabel}</Chip>} sub={l.decidedBy ? `${l.decidedBy}${roleNote(l.decidedRole)} · ${shortDate(l.decidedAt)}` : l.round > 1 ? `الجولة ${l.round}` : undefined} /> },
     { key: 'ok', header: 'المعتمد', num: true, render: l => l.approvedAmount != null ? <b>{money(l.approvedAmount)}</b> : '—' },
     { key: 'act', header: <span className="sr">إجراء</span>, smLabel: 'إجراء', render: l => <div className="pj-acts">
       {reviewer && l.status === 'Submitted' && <>
         <Button size="sm" variant="primary" icon={CircleCheck} data-act="approve" disabled={r.busy} onClick={() => decide({ lines: [{ lineId: l.id, approve: true }] }, `اعتُمد ${l.ref}`)}>اعتماد</Button>
         <Button size="sm" icon={Undo2} data-act="return" onClick={() => setReturning(l)}>إعادة</Button>
         {l.qty > 1 && <Button size="sm" variant="quiet" onClick={() => setPartial(l)}>جزئي</Button>}</>}
-      {contractor && l.status === 'Returned' && <Button size="sm" variant="primary" icon={RotateCcw} data-act="fix" onClick={() => setFixing(l)}>استكمال وإعادة إرسال</Button>}
+      {contractor && l.status === 'Returned' && !inv && <Button size="sm" variant="primary" icon={RotateCcw} data-act="fix" onClick={() => setFixing(l)}>استكمال وإعادة إرسال</Button>}
+      {contractor && l.status === 'Returned' && inv && <Button size="sm" icon={Undo2} data-act="release" title="المستخلص مفوتر: يُسحب البند المُعاد ليُدرج في مستخلص لاحق"
+        onClick={() => r.run(() => api(`/api/certificates/${id}/lines/${l.id}`, { method: 'DELETE' }), `سُحب ${l.ref} لمستخلص لاحق`)}>سحب لمستخلص لاحق</Button>}
       {contractor && l.status === 'Draft' && <Button size="sm" variant="quiet" data-act="remove" onClick={() => r.run(() => api(`/api/certificates/${id}/lines/${l.id}`, { method: 'DELETE' }), `حُذف ${l.ref}`)}>حذف</Button>}
     </div> },
   ]
@@ -208,19 +231,25 @@ export function CertificateView() {
     <div className="pj">
       <PageHeader title={`المستخلص ${c.no}`} icon={ClipboardCheck} crumbs={[{ label: 'المستخلصات', to: '/projects/certificates' }]}
         chips={<Chip tone={CERT_TONE[c.status]} value={c.status}>{c.statusLabel}</Chip>}
-        subtitle={<>العقد <Link to={`/projects/contracts/${c.contractId}/items`}>{d.contract.no}</Link> · {d.contract.title} · {d.contract.customerName} · الفترة <span className="num">{c.periodFrom} ← {c.periodTo}</span></>}
+        subtitle={<>العقد <Link to={`/contracts/${c.contractId}?tab=items`}>{d.contract.no}</Link> · {d.contract.title} · {d.contract.customerName} · الفترة <span className="num">{c.periodFrom} ← {c.periodTo}</span></>}
         actions={<>
           {contractor && d.canEdit && drafts > 0 && <Button variant="primary" icon={Send} data-act="submit" onClick={() => setSending(true)}>إرسال للمراجعة ({drafts})</Button>}
           {reviewer && underReview.length > 1 && <Button variant="primary" icon={ListChecks} data-act="approve-all" loading={r.busy} onClick={approveAll}>اعتماد كل البنود قيد المراجعة ({underReview.length})</Button>}
           {contractor && d.canEdit && <Button icon={GitCompareArrows} data-act="add-co" onClick={() => setAddingCo(true)}>إضافة أمر تغيير</Button>}
+          {contractor && d.canEdit && progressItems.length > 0 && <Button icon={Gauge} data-act="progress" onClick={() => setClaiming(true)}>مطالبة بنسبة الإنجاز</Button>}
           {contractor && d.canEdit && <Button variant="quiet" icon={Plus} onClick={() => r.run(() => post(`/api/certificates/${id}/collect`), 'أُضيفت الأعمال الجديدة')}>جمع الأعمال الجديدة</Button>}
+          {billing && d.invoiceable && <Button variant="primary" icon={Receipt} data-act="invoice" loading={r.busy}
+            onClick={() => r.run(() => post(`/api/certificates/${id}/invoice`), 'أُنشئت مسودة فاتورة المستخلص')}>إنشاء الفاتورة</Button>}
+          {exporter && <Button icon={FileSpreadsheet} data-act="excel" onClick={() => r.run(() => download(`/api/certificates/${id}/export`, `certificate-${c.no}.xlsx`), 'نُزّل ملف Excel')}>Excel</Button>}
         </>} />
       <TotalsStrip t={c.totals} lines={`${c.approvedLines} معتمد من ${c.lines} بندًا`} />
       <DetailLayout
         main={<>
           {d.groups.map(g => (
             <Card key={g.item.id} flush title={`${g.item.code} — ${g.item.description}`} icon={HardHat} data-item={g.item.code}
-              sub={<span className="pj-itemsub">{g.item.unitLabel} × <span className="num">{money(g.item.unitPrice)}</span> · المتعاقد <span className="num">{qtyText(g.item.qty)}</span> · المعتمد حتى الآن <b className="num">{qtyText(g.item.approvedQty)}</b> · المتبقي <b className="num" data-remaining={g.item.remaining}>{qtyText(g.item.remaining)}</b>{g.item.overrun > 0 && <Badge tone="warn">تجاوز {qtyText(g.item.overrun)}</Badge>}</span>}>
+              sub={g.item.progress != null
+                ? <span className="pj-itemsub">{g.item.unit === 'Lump' ? <>مقطوع بقيمة <span className="num">{money(g.item.value)}</span></> : <>{g.item.unitLabel} × <span className="num">{money(g.item.unitPrice)}</span> · المتعاقد <span className="num">{qtyText(g.item.qty)}</span></>} · الإنجاز المعتمد <b className="num" data-progress={g.item.progress}>{progText(g.item, g.item.progress)}</b> من <span className="num">{progText(g.item, g.item.progressCap)}</span></span>
+                : <span className="pj-itemsub">{g.item.unitLabel} × <span className="num">{money(g.item.unitPrice)}</span> · المتعاقد <span className="num">{qtyText(g.item.qty)}</span> · المعتمد حتى الآن <b className="num">{qtyText(g.item.approvedQty)}</b> · المتبقي <b className="num" data-remaining={g.item.remaining}>{qtyText(g.item.remaining)}</b>{g.item.overrun > 0 && <Badge tone="warn">تجاوز {qtyText(g.item.overrun)}</Badge>}</span>}>
               <DataTable className="ds-table stack" columns={cols} rows={g.lines} rowKey={l => l.id} rowAttrs={l => ({ 'data-ref': l.ref, 'data-status': l.status })}
                 rowClass={l => l.status === 'Returned' ? 'flag' : l.status === 'Submitted' ? 'warnrow' : undefined} />
               <div className="pj-gtot"><span>المطالب <b className="num">{money(g.totals.claimed)}</b></span><span>المعتمد <b className="num">{money(g.totals.approved)}</b></span><span>المعلّق <b className="num">{money(g.totals.pending)}</b></span></div>
@@ -230,15 +259,17 @@ export function CertificateView() {
               {d.trail.map((e, i) => <li key={i} data-action={e.action}>
                 <span className="pj-trail-t num">{shortDate(e.at)}</span>
                 <span><b>{e.action}</b>{e.line && <> · <span className="num">{e.line}</span></>}{e.amount != null && <> · <span className="num">{money(e.amount)}</span></>}
-                  <span className="sub"> — {e.by}{e.onBehalfOf && ` عن ${e.onBehalfOf}`}</span>{e.note && <div className="sub">{e.note}</div>}</span>
+                  <span className="sub"> — {e.by}{roleNote(e.byRole, e.onBehalfOf)}</span>{e.note && <div className="sub">{e.note}</div>}</span>
               </li>)}
             </ol>
           </Collapsible>
         </>}
         aside={<>
+          <InvoicePanel cert={c} invoiceable={d.invoiceable} billing={billing} busy={r.busy}
+            onIssue={() => inv && r.run(() => post(`/api/invoices/${inv.id}/issue`), `صدرت الفاتورة ${inv.no}`)} onCollect={() => setCollecting(true)} />
           <AsidePanel title="المستخلص">
             <FactList items={[
-              { k: 'العقد', v: <Link to={`/projects/contracts/${c.contractId}/items`}>{d.contract.no}</Link> },
+              { k: 'العقد', v: <Link to={`/contracts/${c.contractId}?tab=items`}>{d.contract.no}</Link> },
               { k: 'المراجع', v: c.reviewerName ? `${c.reviewerName}${c.reviewerOrg ? ` — ${c.reviewerOrg}` : ''}` : 'لم يُحدد' },
               { k: 'أنشأه', v: `${c.createdBy ?? ''} · ${shortDate(c.createdAt)}` },
               !!c.submittedAt && { k: 'أرسله', v: `${d.submittedBy ?? ''} · ${shortDate(c.submittedAt)}` },
@@ -254,7 +285,6 @@ export function CertificateView() {
               { k: 'أوامر التغيير', v: <span className="num">{signed(c.totals.changeOrders)}</span> },
               { k: 'بعد التغيير', v: <b className="num" data-sum="after">{money(c.totals.afterChanges)}</b> },
             ]} />
-            <div className="sub pj-note">الفاتورة من البنود المعتمدة: الخطوة التالية (انظر docs/PROJECTS.md).</div>
           </AsidePanel>
         </>} />
 
@@ -263,9 +293,13 @@ export function CertificateView() {
       {partial && <PartialModal line={partial} busy={r.busy} onClose={() => setPartial(null)}
         onSubmit={(qty, reason) => { decide({ lines: [{ lineId: partial.id, approve: true, approvedQty: qty, reason }] }, `اعتُمد ${partial.ref} جزئيًا`); setPartial(null) }} />}
       {fixing && <FixModal line={fixing} contractId={c.contractId} busy={r.busy} onClose={() => setFixing(null)}
-        onSubmit={(correction, changeOrderId) => { r.run(() => post(`/api/certificates/${id}/submit`, { corrections: [{ lineId: fixing.id, correction, changeOrderId: changeOrderId || null }] }), `أُعيد إرسال ${fixing.ref}${drafts ? ` و${drafts} بندًا جديدًا` : ''}`); setFixing(null) }} />}
+        onSubmit={(correction, changeOrderId, cumulative) => { r.run(() => post(`/api/certificates/${id}/submit`, { corrections: [{ lineId: fixing.id, correction, changeOrderId: changeOrderId || null, cumulative }] }), `أُعيد إرسال ${fixing.ref}${drafts ? ` و${drafts} بندًا جديدًا` : ''}`); setFixing(null) }} />}
       {sending && <SendModal cert={c} drafts={drafts} busy={r.busy} onClose={() => setSending(false)}
         onSubmit={(body) => { r.run(() => post(`/api/certificates/${id}/submit`, body), 'أُرسل المستخلص للمراجعة'); setSending(false) }} />}
+      {claiming && <ProgressModal items={progressItems} busy={r.busy} onClose={() => setClaiming(false)}
+        onSubmit={(b) => { r.run(() => post(`/api/certificates/${id}/progress`, b), 'أُضيفت مطالبة الإنجاز'); setClaiming(false) }} />}
+      {collecting && inv && <CollectModal inv={inv} busy={r.busy} onClose={() => setCollecting(false)}
+        onSubmit={(b) => { r.run(() => post(`/api/invoices/${inv.id}/collect`, b), 'سُجل التحصيل'); setCollecting(false) }} />}
       {addingCo && <AddChangeOrderModal cert={c} busy={r.busy} onClose={() => setAddingCo(false)}
         onSubmit={ids => { r.run(() => post(`/api/certificates/${id}/lines`, { changeOrderIds: ids }), 'أُضيف أمر التغيير بندًا مستقلًا'); setAddingCo(false) }} />}
     </div>
@@ -293,11 +327,22 @@ function PartialModal({ line, busy, onClose, onSubmit }: { line: CertLine; busy:
   </Modal>
 }
 
-function FixModal({ line, contractId, busy, onClose, onSubmit }: { line: CertLine; contractId: string; busy: boolean; onClose: () => void; onSubmit: (correction: string, changeOrderId: string) => void }) {
-  const cos = useQuery({ queryKey: ['change-orders', contractId, 'Approved'], queryFn: () => api<ChangeOrder[]>(`/api/change-orders?contractId=${contractId}&status=Approved`) })
+function FixModal({ line, contractId, busy, onClose, onSubmit }: { line: CertLine; contractId: string; busy: boolean; onClose: () => void; onSubmit: (correction: string, changeOrderId: string, cumulative?: number) => void }) {
+  const progress = line.kind === 'Progress'
+  const cos = useQuery({ queryKey: ['change-orders', contractId, 'Approved'], enabled: !progress, queryFn: () => api<ChangeOrder[]>(`/api/change-orders?contractId=${contractId}&status=Approved`) })
   const forTrip = cos.data?.filter(x => !line.tripId || x.tripId === line.tripId) ?? []
-  const [co, setCo] = useState(''); const [text, setText] = useState('')
+  const [co, setCo] = useState(''); const [text, setText] = useState(''); const [cum, setCum] = useState(String(line.cumProgress ?? ''))
   const chosen = co || (forTrip.length === 1 ? forTrip[0].id : '')
+  if (progress) return <Modal open onClose={onClose} title={`استكمال ${line.ref}`} width={520}
+    actions={<><Button variant="primary" icon={Send} loading={busy} disabled={!text.trim() || !(Number(cum) > (line.prevProgress ?? 0))} data-act="resubmit"
+      onClick={() => onSubmit(text.trim(), '', Number(cum))}>إعادة الإرسال للمراجعة</Button><Button onClick={onClose}>إلغاء</Button></>}>
+    <div className="ds-stack">
+      <div className="pj-reason">سبب الإرجاع: {line.returnReason}</div>
+      <Field label="الإنجاز التراكمي المصحح" required hint={`المعتمد سابقًا ${qtyText(line.prevProgress)} — يُعاد حساب المبلغ تلقائيًا`}>
+        <input type="number" name="cumulative" min={0} step="any" value={cum} onChange={e => setCum(e.target.value)} /></Field>
+      <Field label="ما الذي استُكمل" required><textarea name="correction" rows={3} maxLength={1000} value={text} onChange={e => setText(e.target.value)} placeholder="أُرفق محضر الاستلام الجزئي" /></Field>
+    </div>
+  </Modal>
   return <Modal open onClose={onClose} title={`استكمال ${line.ref}`} width={560}
     actions={<><Button variant="primary" icon={Send} loading={busy} disabled={!text.trim() && !chosen} data-act="resubmit" onClick={() => onSubmit(text.trim(), chosen)}>إعادة الإرسال للمراجعة</Button><Button onClick={onClose}>إلغاء</Button></>}>
     <div className="ds-stack">
@@ -336,6 +381,75 @@ function AddChangeOrderModal({ cert, busy, onClose, onSubmit }: { cert: CertSumm
   </Modal>
 }
 
+/** «مطالبة بنسبة الإنجاز»: the cumulative progress of a lump-sum item (%) or a measured item (quantity) at the end of the period. */
+function ProgressModal({ items, busy, onClose, onSubmit }: { items: ItemView[]; busy: boolean; onClose: () => void; onSubmit: (b: object) => void }) {
+  const [itemId, setItemId] = useState(items.find(i => !i.openClaim)?.id ?? '')
+  const [cum, setCum] = useState(''); const [note, setNote] = useState('')
+  const it = items.find(i => i.id === itemId)
+  const prev = it?.progress ?? 0, cap = it?.progressCap ?? 0, n = Number(cum)
+  const current = it && n > prev ? n - prev : 0
+  const amount = it ? Math.round(current * (it.unit === 'Lump' ? it.unitPrice / 100 : it.unitPrice) * 100) / 100 : 0
+  const bad = !it ? 'اختر البند' : it.openClaim ? `للبند مطالبة مفتوحة (${it.openClaim.statusLabel})` : !(n > prev) ? `أدخل قيمة تراكمية أكبر من المعتمد (${progText(it, prev)})` : n > cap ? `الحد الأعلى ${progText(it, cap)}` : ''
+  return <Modal open onClose={onClose} title="مطالبة بنسبة الإنجاز" width={560}
+    actions={<><Button variant="primary" loading={busy} disabled={!!bad} data-act="confirm-progress" onClick={() => onSubmit({ contractItemId: itemId, cumulative: n, note: note || null })}>إضافة المطالبة</Button><Button onClick={onClose}>إلغاء</Button></>}>
+    <div className="ds-stack">
+      <div className="ds-form-grid">
+        <Field label="البند" required><select name="contractItemId" value={itemId} onChange={e => { setItemId(e.target.value); setCum('') }}>
+          <option value="">— اختر —</option>{items.map(i => <option key={i.id} value={i.id} disabled={!!i.openClaim}>{i.code} — {i.description} ({i.unitLabel}){i.openClaim ? ' · مطالبة مفتوحة' : ''}</option>)}</select></Field>
+        <Field label={it?.unit === 'Lump' ? 'نسبة الإنجاز التراكمية %' : `الكمية التراكمية المنفذة${it ? ` (${it.unitLabel})` : ''}`} required>
+          <input type="number" name="cumulative" min={0} max={cap || undefined} step="any" value={cum} onChange={e => setCum(e.target.value)} /></Field>
+        <Field label="ملاحظة"><input name="note" maxLength={500} value={note} onChange={e => setNote(e.target.value)} placeholder="ما الذي أُنجز في الفترة" /></Field>
+      </div>
+      {it && <div className="pj-preview" data-progress-preview>
+        <span>المعتمد سابقًا <b className="num">{progText(it, prev)}</b> · التراكمي <b className="num">{cum ? progText(it, n) : '—'}</b> · الحالي <b className="num">{progText(it, current)}</b></span>
+        <span>المبلغ = الحالي × {it.unit === 'Lump' ? `قيمة البند ${money(it.unitPrice)} ÷ 100` : `سعر الوحدة ${money(it.unitPrice)}`} = <b className="num" data-amount={amount}>{money(amount)}</b> ر.س</span>
+        {bad && cum && <span className="sub">{bad}</span>}
+      </div>}
+    </div>
+  </Modal>
+}
+
+/** The certificate's invoice: none yet (and whether one can be drafted), draft → issue, issued → what is collected. */
+function InvoicePanel({ cert, invoiceable, billing, busy, onIssue, onCollect }: { cert: CertSummary; invoiceable: boolean; billing: boolean; busy: boolean; onIssue: () => void; onCollect: () => void }) {
+  const inv = cert.invoice
+  if (!inv) return <AsidePanel title="الفاتورة">
+    <div className="sub" data-invoice="none">{invoiceable
+      ? <>كل البنود مقررة: تُنشأ فاتورة واحدة من البنود المعتمدة وأوامر التغيير المعتمدة بقيمة <b className="num">{money(cert.totals.approved)}</b> + الضريبة. البنود المُعادة لا تدخل الفاتورة.</>
+      : cert.totals.approved > 0 ? 'تُنشأ الفاتورة بعد البت في كل بنود المستخلص (اعتماد أو إعادة).' : 'لا توجد بنود معتمدة بعد.'}</div>
+  </AsidePanel>
+  const rest = Math.round((inv.total - inv.collected) * 100) / 100
+  return <AsidePanel title="الفاتورة">
+    <FactList items={[
+      { k: 'الرقم', v: <b className="num" data-invoice={inv.no}>{inv.no}</b> },
+      { k: 'الحالة', v: <Chip tone={inv.status === 'Issued' ? 'ok' : 'warn'} value={inv.status}>{inv.statusLabel}</Chip> },
+      { k: 'قبل الضريبة', v: <span className="num">{money(inv.subtotal)}</span> },
+      { k: 'الضريبة', v: <span className="num">{money(inv.vat)}</span> },
+      { k: 'الإجمالي', v: <b className="num" data-inv-total>{money(inv.total)}</b> },
+      inv.status === 'Issued' && { k: 'المحصّل', v: <span className="num">{money(inv.collected)}</span> },
+      inv.status === 'Issued' && { k: 'المتبقي', v: <b className="num">{money(rest)}</b> },
+    ]} />
+    {billing && <div className="pj-acts pj-note">
+      {inv.status === 'Draft' && <Button size="sm" variant="primary" icon={Receipt} loading={busy} data-act="issue" onClick={onIssue}>إصدار الفاتورة</Button>}
+      {inv.status === 'Issued' && rest > 0 && <Button size="sm" icon={Wallet} data-act="collect" onClick={onCollect}>تسجيل تحصيل</Button>}
+    </div>}
+    <div className="sub pj-note">المستخلص مفوتر: لا تتغير بنوده. البنود المُعادة تُسحب لمستخلص لاحق.</div>
+  </AsidePanel>
+}
+
+function CollectModal({ inv, busy, onClose, onSubmit }: { inv: CertInvoice; busy: boolean; onClose: () => void; onSubmit: (b: object) => void }) {
+  const rest = Math.round((inv.total - inv.collected) * 100) / 100
+  const [amount, setAmount] = useState(String(rest)); const [method, setMethod] = useState('تحويل'); const [ref, setRef] = useState('')
+  const n = Number(amount)
+  return <Modal open onClose={onClose} title={`تحصيل الفاتورة ${inv.no}`} width={480}
+    actions={<><Button variant="primary" loading={busy} disabled={!(n > 0 && n <= rest)} data-act="confirm-collect" onClick={() => onSubmit({ amount: n, method, ref: ref || null })}>تسجيل</Button><Button onClick={onClose}>إلغاء</Button></>}>
+    <div className="ds-form-grid">
+      <Field label={`المبلغ (المتبقي ${money(rest)})`} required><input type="number" min={0} max={rest} step="0.01" value={amount} onChange={e => setAmount(e.target.value)} /></Field>
+      <Field label="الطريقة"><select value={method} onChange={e => setMethod(e.target.value)}><option>تحويل</option><option>شيك</option><option>نقدًا</option></select></Field>
+      <Field label="المرجع"><input maxLength={100} value={ref} onChange={e => setRef(e.target.value)} /></Field>
+    </div>
+  </Modal>
+}
+
 // ═════════════════════════════════════ «أوامر التغيير» ═════════════════════════════════════
 export function ChangeOrdersList() {
   const nav = useNavigate()
@@ -348,7 +462,7 @@ export function ChangeOrdersList() {
   const count = (s: string) => (all.data ?? []).filter(r => r.status === s).length
   const cols: Column<ChangeOrder>[] = [
     { key: 'no', header: 'أمر التغيير', sm: 'lead', render: r => <CellText main={<Link to={`/projects/change-orders/${r.id}`} className="num">{r.no}</Link>} sub={r.kindLabel} /> },
-    { key: 'ref', header: 'الطلب / الرحلة', render: r => <CellText main={r.tripNo ?? r.orderNo ?? '—'} sub={r.contractNo} mainNum /> },
+    { key: 'ref', header: 'الطلب / الرحلة', render: r => <CellText main={r.tripNo ? <TripLink id={r.tripId} no={r.tripNo} /> : r.orderNo ?? '—'} sub={r.contractNo} mainNum /> },
     { key: 'chg', header: 'الأصل ← المعدّل', wrap: true, sm: 'full', render: r => <span className="pj-chg"><s>{r.originalValue}</s> ← <b>{r.newValue}</b></span> },
     { key: 'price', header: 'أثر السعر', num: true, render: r => <span className={r.priceImpact < 0 ? 'pj-neg' : undefined}>{signed(r.priceImpact)}</span> },
     { key: 'days', header: 'أثر الموعد', render: r => r.scheduleDays != null ? `${r.scheduleDays > 0 ? '+' : ''}${r.scheduleDays} يوم` : r.newDate ?? '—' },
@@ -491,13 +605,13 @@ export function ChangeOrderView() {
         aside={<AsidePanel title="البيانات">
           <FactList items={[
             { k: 'النوع', v: c.kindLabel },
-            !!c.contractNo && { k: 'العقد', v: <Link to={`/projects/contracts/${c.contractId}/items`}>{c.contractNo}</Link> },
+            !!c.contractNo && { k: 'العقد', v: <Link to={`/contracts/${c.contractId}?tab=items`}>{c.contractNo}</Link> },
             !!c.item && { k: 'بند العقد', v: c.item },
             !!c.orderNo && { k: 'الطلب', v: <Link to={`/orders/${c.orderId}`}>{c.orderNo}</Link> },
-            !!c.tripNo && { k: 'الرحلة', v: <span className="num">{c.tripNo}</span> },
+            !!c.tripNo && { k: 'الرحلة', v: <TripLink id={c.tripId} no={c.tripNo} /> },
             { k: 'أنشأه', v: `${c.createdBy ?? ''} · ${shortDate(c.createdAt)}` },
             !!c.submittedAt && { k: 'أرسله', v: `${c.submittedBy ?? ''} · ${shortDate(c.submittedAt)}` },
-            !!c.decidedAt && { k: c.status === 'Rejected' ? 'رفضه' : 'اعتمده', v: <span data-decided-by>{c.decidedBy} · {shortDate(c.decidedAt)}</span> },
+            !!c.decidedAt && { k: c.status === 'Rejected' ? 'رفضه' : 'اعتمده', v: <span data-decided-by>{c.decidedBy}{roleNote(c.decidedRole)} · {shortDate(c.decidedAt)}</span> },
           ]} />
         </AsidePanel>} />
       {rejecting && <ReasonModal title={`رفض ${c.no}`} label="سبب الرفض" busy={r.busy} onClose={() => setRejecting(false)}
@@ -511,7 +625,7 @@ export function ProjectContracts() {
   const nav = useNavigate()
   const q = useQuery({ queryKey: ['contracts'], queryFn: () => api<(ContractRow & { tariffs: number })[]>('/api/contracts') })
   const cols: Column<ContractRow>[] = [
-    { key: 'no', header: 'العقد', sm: 'lead', render: c => <CellText main={<Link to={`/projects/contracts/${c.id}/items`} className="num">{c.no}</Link>} sub={c.title} /> },
+    { key: 'no', header: 'العقد', sm: 'lead', render: c => <CellText main={<Link to={`/contracts/${c.id}?tab=items`} className="num">{c.no}</Link>} sub={c.title} /> },
     { key: 'cust', header: 'العميل / الموقع', render: c => c.customerName },
     { key: 'from', header: 'السريان', render: c => <span className="num">{c.from}{c.to ? ` ← ${c.to}` : ''}</span> },
     { key: 'st', header: 'الحالة', render: c => <Chip tone={c.inForce ? 'ok' : 'muted'} value={c.status}>{c.statusLabel}</Chip> },
@@ -519,7 +633,7 @@ export function ProjectContracts() {
   return (
     <div className="pj">
       <PageHeader title="عقود المشاريع" icon={HardHat} subtitle="اختر عقدًا لإدارة بنوده (جدول الكميات) ومتابعة المعتمد والمتبقي لكل بند." />
-      <Card flush><DataTable className="ds-table stack" columns={cols} rows={q.data} rowKey={c => c.id} loading={q.isLoading} error={q.error} onRowClick={c => nav(`/projects/contracts/${c.id}/items`)}
+      <Card flush><DataTable className="ds-table stack" columns={cols} rows={q.data} rowKey={c => c.id} loading={q.isLoading} error={q.error} onRowClick={c => nav(`/contracts/${c.id}?tab=items`)}
         empty={<EmptyState icon={HardHat} title="لا توجد عقود" text="تُنشأ العقود من «المبيعات والعقود»." />} /></Card>
     </div>
   )
@@ -547,15 +661,18 @@ export function ContractItems() {
     { key: 'price', header: 'سعر الوحدة', num: true, render: i => money(i.unitPrice) },
     { key: 'qty', header: 'المتعاقد', num: true, render: i => qtyText(i.qty) },
     { key: 'value', header: 'القيمة', num: true, render: i => money(i.value) },
-    { key: 'appr', header: 'المعتمد', num: true, render: i => <b>{qtyText(i.approvedQty)}</b> },
-    { key: 'rev', header: 'قيد المراجعة', num: true, render: i => qtyText(i.underReviewQty + i.returnedQty + i.draftQty) },
-    { key: 'rem', header: 'المتبقي', num: true, render: i => <span data-remaining={i.remaining}>{qtyText(i.remaining)}{i.overrun > 0 && <Badge tone="warn">+{qtyText(i.overrun)}</Badge>}</span> },
+    { key: 'appr', header: 'المعتمد', num: true, render: i => i.progress != null
+      ? <CellText main={<b data-progress={i.progress}>{progText(i, i.progress)}</b>} sub={money(i.approvedAmount)} />
+      : <b>{qtyText(i.approvedQty)}</b> },
+    { key: 'rev', header: 'قيد المراجعة', num: true, render: i => i.openClaim ? <CellText main={progText(i, i.openClaim.cumProgress)} sub={i.openClaim.statusLabel} /> : qtyText(i.underReviewQty + i.returnedQty + i.draftQty) },
+    { key: 'rem', header: 'المتبقي', num: true, render: i => i.progress != null ? <span data-remaining={i.remaining}>{progText(i, (i.progressCap ?? 0) - i.progress)}</span>
+      : <span data-remaining={i.remaining}>{qtyText(i.remaining)}{i.overrun > 0 && <Badge tone="warn">+{qtyText(i.overrun)}</Badge>}</span> },
     { key: 'co', header: 'أوامر تغيير معتمدة', num: true, render: i => signed(i.changeOrdersApproved) },
     { key: 'e', header: <span className="sr">تعديل</span>, smLabel: 'تعديل', render: i => contractor ? <Button size="sm" variant="quiet" onClick={e => { e.stopPropagation(); setEdit(i) }}>تعديل</Button> : null },
   ]
   return (
     <div className="pj">
-      <PageHeader title={`بنود العقد ${d.contract.no}`} icon={HardHat} crumbs={[{ label: 'عقود المشاريع', to: '/projects/contracts' }]}
+      <PageHeader title={`بنود العقد ${d.contract.no}`} icon={HardHat} crumbs={[{ label: 'عقود المشاريع', to: '/contracts?type=project' }]}
         subtitle={`${d.contract.title} · ${d.contract.customerName} · ${d.contract.statusLabel}`}
         actions={contractor && <Button variant="primary" icon={Plus} data-act="add-item" onClick={() => setEdit('new')}>إضافة بند</Button>} />
       <StatStrip label="قيمة العقد" min={170}>
@@ -566,7 +683,7 @@ export function ContractItems() {
       </StatStrip>
       <Card flush title="البنود (جدول الكميات)" icon={ListChecks}>
         <DataTable className="ds-table stack" columns={cols} rows={d.items} rowKey={i => i.id} rowAttrs={i => ({ 'data-code': i.code })}
-          empty={<EmptyState icon={ListChecks} title="لا توجد بنود" text="أضف بنود العقد: الرمز والوصف والوحدة (رحلة / لتر / مقطوع) والسعر والكمية." />} />
+          empty={<EmptyState icon={ListChecks} title="لا توجد بنود" text="أضف بنود العقد: الرمز والوصف والوحدة (رحلة / لتر / مقطوع بنسبة إنجاز / بالكمية) والسعر والكمية." />} />
       </Card>
       <Card flush title="طلبات العقد" icon={FileText} sub="رحلات هذه الطلبات المعتمدة هي الأعمال المنفذة للعقد. حدّد البند إن لم يُستنتج من الموقع.">
         <DataTable className="ds-table stack" columns={[
@@ -591,7 +708,7 @@ function ItemModal({ contractId, item, sites, onClose, onSaved }: { contractId: 
     e.preventDefault()
     const f = new FormData(e.currentTarget)
     const body = {
-      code: f.get('code'), description: f.get('description'), unit, unitPrice: Number(f.get('unitPrice')), qty: unit === 'Lump' ? 1 : Number(f.get('qty')),
+      code: f.get('code'), description: f.get('description'), unit, unitPrice: Number(f.get('unitPrice')), qty: unit === 'Lump' ? 1 : Number(f.get('qty')), unitName: unit === 'Measured' ? f.get('unitName') : null,
       siteId: f.get('siteId') || null, product: f.get('product') || null, sortOrder: Number(f.get('sortOrder') || 0), isActive: f.get('isActive') === 'on',
     }
     r.run(() => item ? api(`/api/contracts/${contractId}/items/${item.id}`, { method: 'PUT', body: JSON.stringify(body) }) : post(`/api/contracts/${contractId}/items`, body), item ? 'حُفظ البند' : 'أُضيف البند')
@@ -603,11 +720,13 @@ function ItemModal({ contractId, item, sites, onClose, onSaved }: { contractId: 
       <div className="ds-form-grid">
         <Field label="الرمز" required><input name="code" required maxLength={20} defaultValue={item?.code} /></Field>
         <Field label="الوصف" required><input name="description" required maxLength={300} defaultValue={item?.description} /></Field>
-        <Field label="الوحدة" required><select name="unit" value={unit} onChange={e => setUnit(e.target.value)}><option value="Trip">رحلة</option><option value="Liter">لتر</option><option value="Lump">مقطوع</option></select></Field>
-        <Field label="سعر الوحدة (ر.س)" required><input name="unitPrice" type="number" min={0} step="0.0001" required defaultValue={item?.unitPrice} /></Field>
+        <Field label="الوحدة" required hint={unit === 'Lump' ? 'يُطالب به بنسبة إنجاز تراكمية حتى 100%' : unit === 'Measured' ? 'يُطالب به بالكمية التراكمية المنفذة × سعر الوحدة' : undefined}>
+          <select name="unit" value={unit} onChange={e => setUnit(e.target.value)}><option value="Trip">رحلة</option><option value="Liter">لتر</option><option value="Lump">مقطوع (نسبة إنجاز)</option><option value="Measured">بالكمية (م³ / طن / م…)</option></select></Field>
+        {unit === 'Measured' && <Field label="اسم الوحدة" required><input name="unitName" required maxLength={20} defaultValue={item?.unitName ?? ''} placeholder="م³" /></Field>}
+        <Field label={unit === 'Lump' ? 'قيمة البند المقطوع (ر.س)' : 'سعر الوحدة (ر.س)'} required><input name="unitPrice" type="number" min={0} step={unit === 'Lump' ? '0.01' : '0.0001'} required defaultValue={item?.unitPrice} /></Field>
         {unit !== 'Lump' && <Field label="الكمية المتعاقد عليها" required><input name="qty" type="number" min={0} step="any" required defaultValue={item?.qty} /></Field>}
-        <Field label="موقع التسليم" hint="رحلات هذا الموقع تُحسب على البند"><select name="siteId" defaultValue={item?.siteId ?? ''}><option value="">أي موقع</option>{sites.map(s => <option key={s.id} value={s.id}>{s.name} — {s.site}</option>)}</select></Field>
-        <Field label="المنتج"><input name="product" maxLength={40} defaultValue={item?.product ?? ''} placeholder="ديزل" /></Field>
+        {!isProgressUnit(unit) && <Field label="موقع التسليم" hint="رحلات هذا الموقع تُحسب على البند"><select name="siteId" defaultValue={item?.siteId ?? ''}><option value="">أي موقع</option>{sites.map(s => <option key={s.id} value={s.id}>{s.name} — {s.site}</option>)}</select></Field>}
+        {!isProgressUnit(unit) && <Field label="المنتج"><input name="product" maxLength={40} defaultValue={item?.product ?? ''} placeholder="ديزل" /></Field>}
         <Field label="الترتيب"><input name="sortOrder" type="number" defaultValue={item?.sortOrder ?? 0} /></Field>
         <Field label="ساري" inline><input name="isActive" type="checkbox" defaultChecked={item?.isActive ?? true} /></Field>
       </div>

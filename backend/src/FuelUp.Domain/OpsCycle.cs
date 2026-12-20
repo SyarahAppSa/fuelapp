@@ -57,6 +57,8 @@ public class TankMovement : Entity
     /// <summary>Issue only: the equipment that took the fuel (generator, excavator, plate…), its hour/km meter at the time and who received it,
     /// so a site's consumption is traceable per equipment.</summary>
     public string? Equipment { get; set; }
+    /// <summary>The registered equipment (<see cref="FuelUp.Domain.Equipment"/>) when the issue picked or matched one; <see cref="Equipment"/> keeps its name.</summary>
+    public Guid? EquipmentId { get; set; }
     public decimal? EquipmentMeter { get; set; }
     public string? ReceivedBy { get; set; }
     /// <summary>When it happened (business time); <see cref="RecordedAt"/> is when it was written.</summary>
@@ -70,10 +72,19 @@ public class TripCharge : Entity
 {
     public Guid TripId { get; set; }
     public Guid? OrderId { get; set; }
+    /// <summary>Return charges: the returnable batch (late return, loss or damage) it was raised for.</summary>
+    public Guid? ReturnableBatchId { get; set; }
     /// <summary>Waiting (انتظار) | Other (أخرى) | Toll (رسوم طريق) | Return (إرجاع).</summary>
     public string Kind { get; set; } = "Waiting";
     public decimal Amount { get; set; }
     public string Note { get; set; } = "";
+    /// <summary>"manual" (entered by operations) or "auto" (proposed from the trip's gate times and the contract's waiting tariff).</summary>
+    public string Source { get; set; } = "manual";
+    /// <summary>Auto waiting charges: the gate («loading» or «unloading:{seq}»), the waiting and free minutes, and the carrier's share (buy side).</summary>
+    public string? Gate { get; set; }
+    public int? Minutes { get; set; }
+    public int? FreeMinutes { get; set; }
+    public decimal? CarrierAmount { get; set; }
     public ApprovalState Status { get; set; } = ApprovalState.Pending;
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
     public Guid CreatedBy { get; set; }
@@ -82,11 +93,17 @@ public class TripCharge : Entity
     public string? DecisionNote { get; set; }
 }
 
-/// <summary>«الفاتورة»: drafted from the approved trips of an order (each trip in one invoice only); once issued it never changes.</summary>
+/// <summary>
+/// «الفاتورة»: drafted from the approved trips of an order, or from an approved progress certificate (its approved lines); each trip is in one
+/// invoice only, and a certificate is invoiced once. Once issued it never changes.
+/// </summary>
 public class Invoice : Entity
 {
     public string No { get; set; } = "";
-    public Guid OrderId { get; set; }
+    /// <summary>The order an order invoice was drafted from; null for a certificate invoice (its trips come from several orders).</summary>
+    public Guid? OrderId { get; set; }
+    /// <summary>The progress certificate («مستخلص») a certificate invoice was drafted from (unique: one invoice per certificate).</summary>
+    public Guid? CertificateId { get; set; }
     public Guid CustomerId { get; set; }
     public string CustomerName { get; set; } = "";
     public InvoiceStatus Status { get; set; } = InvoiceStatus.Draft;
@@ -99,17 +116,28 @@ public class Invoice : Entity
     public Guid CreatedBy { get; set; }
     public DateTimeOffset? IssuedAt { get; set; }
     public Guid? IssuedBy { get; set; }
+    /// <summary>Contract of the order when drafted: its payment days set the due date on issue.</summary>
+    public Guid? ContractId { get; set; }
+    /// <summary>Set on issue: the issue day (KSA), the payment days of the contract (0 = due on issue) and the due date.</summary>
+    public DateOnly? IssueDate { get; set; }
+    public int PaymentDays { get; set; }
+    public DateOnly? DueDate { get; set; }
     public List<InvoiceLine> Lines { get; set; } = new();
 }
 
-/// <summary>A line of an invoice: a trip (receipt quantity × rate) or an approved charge. Append-only.</summary>
+/// <summary>
+/// A line of an invoice: a trip (receipt quantity × rate, or the certificate's approved amount), an approved charge, or — certificate invoices —
+/// an approved change order or progress claim (no trip). Append-only.
+/// </summary>
 public class InvoiceLine : Entity
 {
     public Guid InvoiceId { get; set; }
     public int LineNo { get; set; }
-    /// <summary>Trip | Charge.</summary>
+    /// <summary>Trip | Charge | ChangeOrder | Progress.</summary>
     public string Kind { get; set; } = "Trip";
-    public Guid TripId { get; set; }
+    public Guid? TripId { get; set; }
+    /// <summary>Certificate invoices: the approved certificate line this invoice line bills.</summary>
+    public Guid? CertificateLineId { get; set; }
     public Guid? ChargeId { get; set; }
     public string Description { get; set; } = "";
     public decimal Qty { get; set; }

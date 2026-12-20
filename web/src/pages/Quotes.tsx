@@ -277,7 +277,7 @@ export function QuoteView() {
   const { data: me } = useMe()
   const act = useAction()
   const [asking, setAsking] = useState<'' | 'approve' | 'reject' | 'convert'>('')
-  const q = useQuery({ queryKey: ['quote', id], queryFn: () => api<{ quote: Quote; history: { at: string; action: string; detail?: string; by?: string }[] }>(`/api/quotes/${id}`) })
+  const q = useQuery({ queryKey: ['quote', id], queryFn: () => api<{ quote: Quote; history: { at: string; action: string; detail?: string; by?: string }[]; bundleWarning?: string | null }>(`/api/quotes/${id}`) })
   const est = q.data?.quote.estimate
   const hist = useMemo(() => q.data?.history ?? [], [q.data])
   if (q.isError) return <div className="err">{(q.error as Error).message}</div>
@@ -292,7 +292,10 @@ export function QuoteView() {
   }, 'حُوِّل العرض إلى طلبات: طلب لكل موقع.')
   const fuelAmount = x.fuelPricePerLiter != null ? Math.round(x.fuelPricePerLiter * x.qty * 100) / 100 : 0
 
+  const bundleWarning = q.data?.bundleWarning
   const main = <>
+    {bundleWarning && x.status !== 'Converted' && <div className="sl-warnbox" role="status" data-bundle-warning><TriangleAlert size={16} aria-hidden />
+      <span><b>تنبيه الباقة:</b> {bundleWarning} {x.contractId && <Link to={`/contracts/${x.contractId}`}>استهلاك العقد</Link>}</span></div>}
     <Card title="ربحية العرض قبل الاعتماد" icon={TrendingUp} data-estimate sub={est && !est.complete ? <span className="sl-tag warn"><TriangleAlert size={12} aria-hidden />ناقص: لا بيانات لبعض التكاليف</span> : 'تقدير من التعرفة وسجل التكاليف؛ يُراجَع مع الفعلي في «الربحية» بعد التنفيذ.'}>
       {est ? <>
         <div className="sl-qhead-amt">

@@ -136,7 +136,7 @@ const C = await portalLogin(carrierUser);
 let p = C.page;
 ok(new URL(p.url()).pathname === '/portal/orders', `carrier lands on «طلباتي» (${new URL(p.url()).pathname})`);
 const cNav = (await p.locator('.pt-nav a').allTextContents()).map(x => x.trim());
-ok(JSON.stringify(cNav) === JSON.stringify(['طلباتي', 'رحلاتي', 'فواتيري ومدفوعاتي']), `carrier nav: ${cNav.join(' · ')}`);
+ok(JSON.stringify(cNav) === JSON.stringify(['طلباتي', 'رحلاتي', 'التسليم بين المراحل', 'فواتيري ومدفوعاتي']), `carrier nav: ${cNav.join(' · ')}`);
 ok((await p.locator('[data-account]').textContent()).includes(cr.name), 'carrier header names its company');
 await noOffice(C, 'carrier');
 
@@ -165,7 +165,7 @@ ok(new URL(p.url()).pathname === '/portal/orders', 'a contractor page is not off
 await p.goto(B + '/dashboard'); await p.waitForSelector('.pt-nav');
 ok(new URL(p.url()).pathname === '/portal/orders' && await p.locator('aside.side').count() === 0, 'an office address opens the portal, not the office');
 
-// ════ 4. the order is executed (API): dispatch on the carrier truck, drive, approve, tank issues, bill, invoice, certificate ═══
+// ════ 4. the order is executed (API): dispatch on the carrier truck, drive, approve, tank issues, bill, certificate, its invoice ═══
 const tank = (await P(admin, `/api/sites/${C1.id}/tanks`, { name: `خزان البوابة ${tag}`, product: 'ديزل', capacity: 50000, safetyLevel: 8000, dailyUsage: 1500, isActive: true })).j;
 await PUT(admin, `/api/orders/${O1.id}/tank`, { tankId: tank.id });
 await attachRequiredDocs(sup, O1.id);
@@ -189,15 +189,16 @@ const bill = (await P(admin, '/api/carrier-bills', { carrierId: cr.id, supplierI
 await P(admin, `/api/carrier-bills/${bill.id}/approve`, { note: 'مطابق' });
 const pb = await P(admin, `/api/carrier-bills/${bill.id}/pay`, { amount: 300, method: 'تحويل', ref: `TRX-${tag}` });
 ok(bill?.no && pb.s === 200, `carrier bill ${bill?.no} 560 + VAT = 644, approved, 300 paid`, pb.j);
-const inv = (await P(admin, `/api/orders/${O1.id}/invoice`)).j, iss = (await P(admin, `/api/invoices/${inv.id}/issue`)).j;
-await P(admin, `/api/invoices/${inv.id}/collect`, { amount: 500, method: 'تحويل' });
-ok(iss?.no, `customer invoice ${iss?.no} issued (${iss?.total}), 500 collected`);
 let cert = await P(admin, '/api/certificates', { contractId: ct.id, periodFrom: monthStart, periodTo: today, reviewerName: 'م. سارة', reviewerOrg: 'مكتب الاستشاري' });
 const certId = cert.j?.certificate?.id;
 const sub = await P(admin, `/api/certificates/${certId}/submit`, { note: 'نرجو الاعتماد' });
 const lines = sub.j?.groups?.flatMap(g => g.lines) ?? [];
 const dec = await P(admin, `/api/certificates/${certId}/decide`, { lines: lines.map(l => ({ lineId: l.id, approve: true })) });
 ok(cert.s === 200 && sub.s === 200 && dec.s === 200 && dec.j.certificate.totals.approved === 1500, `certificate ${cert.j?.certificate?.no}: 1 trip × 1,500 sent and approved`, dec.j ?? cert.j);
+// the trip is billed through its certificate (v1.9: a certified trip never goes on the order invoice, and the other way round)
+const inv = (await P(admin, `/api/certificates/${certId}/invoice`)).j, iss = (await P(admin, `/api/invoices/${inv.id}/issue`)).j;
+await P(admin, `/api/invoices/${inv.id}/collect`, { amount: 500, method: 'تحويل' });
+ok(iss?.no && inv.certificateId === certId, `customer invoice ${iss?.no} drafted from the certificate and issued (${iss?.total}), 500 collected`);
 
 // ════ 5. carrier: the trip and the bill ════════════════════════════════════════════════════════════════════════════════
 await navTo(p, 'رحلاتي');
@@ -234,7 +235,7 @@ const K = await portalLogin(contractorUser);
 p = K.page;
 ok(new URL(p.url()).pathname === '/portal/sites', `contractor lands on «مواقعي» (${new URL(p.url()).pathname})`);
 const kNav = (await p.locator('.pt-nav a').allTextContents()).map(x => x.trim());
-ok(JSON.stringify(kNav) === JSON.stringify(['مواقعي', 'التوريدات', 'تكلفة المواقع', 'المستخلصات']), `contractor nav: ${kNav.join(' · ')}`);
+ok(JSON.stringify(kNav) === JSON.stringify(['مواقعي', 'التوريدات', 'تكلفة المواقع', 'المستخلصات', 'القابلة للإرجاع']), `contractor nav: ${kNav.join(' · ')}`);
 ok((await p.locator('[data-account]').textContent()).includes(C1.name), 'contractor header names its site');
 await noOffice(K, 'contractor');
 const site = p.locator(`[data-site="${C1.name}"]`); await site.waitFor();
@@ -278,7 +279,7 @@ ok(officeCalls(K).length === 0, `contractor pages call /api/portal only: ${[...n
 ok(forbidden(K).length === 0, `no 403 answer on the contractor pages (${forbidden(K).map(x => x.path).join(', ') || 'none'})`);
 ok(K.errors.length === 0, `no console errors on the contractor pages${K.errors.length ? ': ' + K.errors.join(' | ') : ''}`);
 await p.click('.theme-t');
-const kPages = [['مواقعي', 'sites'], ['التوريدات', 'deliveries'], ['تكلفة المواقع', 'costs'], ['المستخلصات', 'certificates']];
+const kPages = [['مواقعي', 'sites'], ['التوريدات', 'deliveries'], ['تكلفة المواقع', 'costs'], ['المستخلصات', 'certificates'], ['القابلة للإرجاع', 'returnables']];
 for (const [l, n] of kPages) { await navTo(p, l); await shot(p, `contractor-${n}-dark`); }
 await p.goto(`${B}/portal/sites/${C1.id}`); await p.waitForSelector('[data-equation]'); await shot(p, 'contractor-site-dark');
 await p.goto(`${B}/portal/certificates/${certId}`); await p.waitForSelector('[data-sum=approved]'); await shot(p, 'contractor-certificate-dark');

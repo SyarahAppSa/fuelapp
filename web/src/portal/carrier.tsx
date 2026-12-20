@@ -2,7 +2,7 @@
 // and its payments). The server shows the carrier its own price only, never the selling price, other carriers or our own trucks' trips.
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { CircleCheck, CircleX, ClipboardList, Truck, Wallet } from 'lucide-react'
+import { CircleCheck, CircleX, ClipboardList, Handshake, Truck, Wallet } from 'lucide-react'
 import { api, post } from '../api'
 import {
   Badge, Button, Card, CellText, DataTable, EmptyState, Field, KeyValue, ListCard, Modal, PageHeader, Progress, StatStrip, StatTile, StatusTabs, Toolbar, useToast,
@@ -86,7 +86,9 @@ export function CarrierOrders() {
 }
 
 // ── «رحلاتي» ─────────────────────────────────────────────────────────────────────────────────────────────────
-interface TripRow { tripId: string; tripNo: string; date: string; status: string; plate: string; driver: string; site: string; orderNo?: string; product: string; loaded?: number; delivered?: number; amount?: number; billNo?: string; billStatus?: string }
+interface TripRow { tripId: string; tripNo: string; date: string; status: string; plate: string; driver: string; site: string; orderNo?: string; product: string; loaded?: number; delivered?: number; amount?: number; billNo?: string; billStatus?: string
+  /** a trip carried in stages: this carrier's own stage only */
+  stage?: string | null; stageId?: string | null }
 interface TripsResp { summary: { trips: number; loaded: number; delivered: number; amount: number; unbilled: number }; rows: TripRow[] }
 
 export function CarrierTrips() {
@@ -94,7 +96,7 @@ export function CarrierTrips() {
   const q = useQuery({ queryKey: ['portal', 'carrier-trips', p.qs], queryFn: () => api<TripsResp>(`/api/portal/carrier/trips?${p.qs}`) })
   const s = q.data?.summary
   const cols: Column<TripRow>[] = [
-    { key: 'no', header: 'الرحلة', sm: 'lead', render: r => <CellText main={<span className="num">{r.tripNo}</span>} sub={r.date} subNum strong /> },
+    { key: 'no', header: 'الرحلة', sm: 'lead', render: r => <CellText main={<span className="num">{r.tripNo}</span>} sub={r.stage ? <span className="pt-stage" data-stage>{r.stage}</span> : r.date} subNum={!r.stage} strong /> },
     { key: 'st', header: 'الحالة', render: r => <Badge tone={r.status === 'معتمد' ? 'ok' : r.status === 'ملغى' ? 'muted' : 'info'} dot>{r.status}</Badge> },
     { key: 'truck', header: 'الشاحنة والسائق', render: r => <CellText main={r.plate || '—'} sub={r.driver} /> },
     { key: 'site', header: 'الموقع', wrap: true, render: r => <CellText main={r.site || '—'} sub={r.orderNo ? `الطلب ${r.orderNo}` : undefined} /> },
@@ -104,7 +106,7 @@ export function CarrierTrips() {
   ]
   return (
     <>
-      <PageHeader title="رحلاتي" icon={Truck} subtitle="رحلات شاحناتك بالكميات ومبلغك المستحق وحالة الفوترة." actions={<ExcelButton path={`/api/portal/carrier/trips?${p.qs}&format=xlsx`} file={`carrier-trips-${p.from}-${p.to}.xlsx`} />} />
+      <PageHeader title="رحلاتي" icon={Truck} subtitle="رحلات شاحناتك بالكميات ومبلغك المستحق وحالة الفوترة. الرحلة المنقولة على مراحل تظهر بمرحلتك فقط." actions={<ExcelButton path={`/api/portal/carrier/trips?${p.qs}&format=xlsx`} file={`carrier-trips-${p.from}-${p.to}.xlsx`} />} />
       <StatStrip label="إجماليات الفترة" min={150}>
         <StatTile label="الرحلات" value={s ? s.trips : '—'} scopeLabel={p.label} data-total="trips" />
         <StatTile label="المحمّل" value={liters(s?.loaded)} unit="لتر" data-total="loaded" />
@@ -113,7 +115,7 @@ export function CarrierTrips() {
         <StatTile label="لم يُفوتر بعد" value={money(s?.unbilled)} unit="ر.س" tone={s?.unbilled ? 'warn' : ''} data-total="unbilled" />
       </StatStrip>
       <ListCard data-list="carrier-trips" toolbar={<Toolbar end={<span className="ds-count num">{q.data?.rows.length ?? 0}</span>}>{p.filter}</Toolbar>}>
-        <DataTable columns={cols} rows={q.data?.rows} rowKey={r => r.tripId} loading={q.isLoading} error={q.error} rowAttrs={r => ({ 'data-trip': r.tripNo })}
+        <DataTable columns={cols} rows={q.data?.rows} rowKey={r => r.tripId + (r.stageId ?? '')} loading={q.isLoading} error={q.error} rowAttrs={r => ({ 'data-trip': r.tripNo, 'data-stage-id': r.stageId ?? undefined })}
           empty={<EmptyState icon={Truck} title="لا رحلات في هذه الفترة" />} />
       </ListCard>
     </>
@@ -177,6 +179,60 @@ export function CarrierBills() {
               </div>
             </Card>)
         })}</div>}
+    </>
+  )
+}
+
+// ── «التسليم بين المراحل» ────────────────────────────────────────────────────────────────────────────────────
+interface HandoverRow {
+  id: string; tripId: string; tripNo?: string; product?: string; at: string; direction: 'in' | 'out'; from: string; to: string; holder?: string; qty?: number; receivedQty?: number
+  note: string; ack: 'Pending' | 'Confirmed' | 'Disputed'; ackAt?: string; ackNote?: string; photos: number; canAck: boolean
+}
+const ACK: Record<HandoverRow['ack'], { label: string; tone: Tone }> = { Pending: { label: 'بانتظار التأكيد', tone: 'warn' }, Confirmed: { label: 'مؤكد', tone: 'ok' }, Disputed: { label: 'اعتراض', tone: 'crit' } }
+
+/** Hand-overs between stages of trips carried by several carriers: the load handed to this carrier (to confirm) and the load it handed on. */
+export function CarrierHandovers() {
+  const toast = useToast()
+  const q = useQuery({ queryKey: ['portal', 'carrier-handovers'], queryFn: () => api<HandoverRow[]>('/api/portal/carrier/handovers') })
+  const [ack, setAck] = useState<{ row: HandoverRow; confirmed: boolean } | null>(null)
+  const [qty, setQty] = useState(''), [note, setNote] = useState(''), [busy, setBusy] = useState(false)
+  async function send() {
+    if (!ack) return
+    setBusy(true)
+    try {
+      await post(`/api/portal/carrier/handovers/${ack.row.id}/ack`, { confirmed: ack.confirmed, receivedQty: qty ? Number(qty) : undefined, note: note.trim() || undefined })
+      toast({ tone: 'ok', text: ack.confirmed ? 'أُكّد استلام الحمولة.' : 'سُجّل الاعتراض وأُبلغ التشغيل.' }); setAck(null); q.refetch()
+    } catch (e) { toast({ tone: 'crit', text: (e as Error).message }) } finally { setBusy(false) }
+  }
+  const rows = q.data ?? []
+  const pending = rows.filter(r => r.canAck).length
+  const cols: Column<HandoverRow>[] = [
+    { key: 'no', header: 'الرحلة', sm: 'lead', render: r => <CellText main={<span className="num">{r.tripNo}</span>} sub={shortDate(r.at)} subNum strong /> },
+    { key: 'dir', header: 'الاتجاه', render: r => <Badge tone={r.direction === 'in' ? 'brand' : 'neutral'}>{r.direction === 'in' ? 'استلام لمرحلتي' : 'تسليم من مرحلتي'}</Badge> },
+    { key: 'leg', header: 'من ← إلى', wrap: true, render: r => <CellText main={r.to} sub={`من ${r.from}`} /> },
+    { key: 'q', header: 'الكمية', num: true, render: r => <CellText main={liters(r.qty)} sub={r.receivedQty != null ? `استُلم ${liters(r.receivedQty)}` : undefined} /> },
+    { key: 'h', header: 'العهدة والوصف', wrap: true, sm: 'full', render: r => <CellText main={r.holder ?? '—'} sub={r.note + (r.photos ? ` · ${r.photos} صورة` : '')} /> },
+    { key: 'a', header: 'الحالة', render: r => r.canAck
+      ? <span className="row" style={{ gap: 6 }}><Button size="sm" variant="primary" icon={CircleCheck} onClick={() => { setAck({ row: r, confirmed: true }); setQty(r.qty != null ? String(r.qty) : ''); setNote('') }} data-ack>تأكيد الاستلام</Button>
+        <Button size="sm" variant="quiet" icon={CircleX} onClick={() => { setAck({ row: r, confirmed: false }); setQty(''); setNote('') }}>اعتراض</Button></span>
+      : <CellText main={<Badge tone={ACK[r.ack].tone} dot>{ACK[r.ack].label}</Badge>} sub={r.ackNote} /> },
+  ]
+  return (
+    <>
+      <PageHeader title="التسليم بين المراحل" icon={Handshake} subtitle="رحلات تنقلها أكثر من شركة: أكّد استلام الحمولة لمرحلتك بالكمية التي استلمتها، أو سجّل اعتراضك." />
+      <StatStrip label="التسليمات" min={170}>
+        <StatTile label="بانتظار تأكيدي" value={pending} tone={pending ? 'warn' : ''} data-total="pending" />
+        <StatTile label="كل التسليمات" value={rows.length} data-total="all" />
+      </StatStrip>
+      <ListCard data-list="carrier-handovers">
+        <DataTable columns={cols} rows={q.data} rowKey={r => r.id} loading={q.isLoading} error={q.error} rowAttrs={r => ({ 'data-handover': r.id, 'data-ack-state': r.ack })}
+          empty={<EmptyState icon={Handshake} title="لا تسليمات بين المراحل" text="تظهر هنا الرحلات التي تبدأ أو تكمل مرحلتها شركة أخرى." />} />
+      </ListCard>
+      <Modal open={!!ack} onClose={() => setAck(null)} title={ack?.confirmed ? `تأكيد استلام الرحلة ${ack?.row.tripNo}` : `اعتراض على تسليم الرحلة ${ack?.row.tripNo}`}
+        actions={<><Button variant={ack?.confirmed ? 'primary' : 'danger'} loading={busy} disabled={!ack?.confirmed && note.trim().length < 3} onClick={send} data-ack-send>{ack?.confirmed ? 'تأكيد' : 'تسجيل الاعتراض'}</Button><Button variant="quiet" onClick={() => setAck(null)}>تراجع</Button></>}>
+        <Field label="الكمية المستلمة (لتر)"><input type="number" min={0} value={qty} onChange={e => setQty(e.target.value)} /></Field>
+        <Field label={ack?.confirmed ? 'ملاحظة' : 'سبب الاعتراض'} required={!ack?.confirmed}><textarea rows={3} maxLength={1000} value={note} onChange={e => setNote(e.target.value)} /></Field>
+      </Modal>
     </>
   )
 }

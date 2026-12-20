@@ -138,4 +138,49 @@ public class ProjectRulesTests
         Assert.Equal(1500m, t.BeforeChanges);
         Assert.Equal(1300m, t.AfterChanges);
     }
+
+    [Fact]
+    public void Lump_sum_progress_claims_the_difference_of_cumulative_percent_capped_at_100()
+    {
+        var item = new ContractItem { Code = "2.1", Unit = ItemUnit.Lump, UnitPrice = 80000m, Qty = 1 };
+        // first claim 30%: 30 points × 800 per point = 24,000
+        var (q1, p1) = ProjectRules.Progress(item, 0, 30);
+        Assert.Equal(30m, q1); Assert.Equal(800m, p1); Assert.Equal(24000m, ProjectRules.Amount(q1, p1));
+        // next claim: cumulative 75% after 30% approved → 45 points = 36,000
+        var (q2, p2) = ProjectRules.Progress(item, 30, 75);
+        Assert.Equal(45m, q2); Assert.Equal(36000m, ProjectRules.Amount(q2, p2));
+        // over 100% or not above the previous: refused
+        Assert.Throws<DomainException>(() => ProjectRules.Progress(item, 75, 100.5m));
+        Assert.Throws<DomainException>(() => ProjectRules.Progress(item, 75, 75));
+        Assert.Equal(20000m, ProjectRules.Amount(ProjectRules.Progress(item, 75, 100).Qty, p2));
+        // the reviewer approves part of the claim like a trip line (with a reason) or returns it
+        var l = new CertificateLine { Ref = "2.1-%", Kind = CertLineKind.Progress, Qty = q2, UnitPrice = p2, Amount = 36000m, Status = CertLineStatus.Submitted, PrevProgress = 30, CumProgress = 75 };
+        Assert.Throws<DomainException>(() => ProjectRules.Decide(l, true, 40, null));
+        ProjectRules.Decide(l, true, 40, "المنجز فعليًا 70%");
+        Assert.Equal(32000m, l.ApprovedAmount);
+        // progress lines count as executed work (before change orders)
+        Assert.Equal(36000m, ProjectRules.Sum([l]).BeforeChanges);
+    }
+
+    [Fact]
+    public void Measured_item_claims_quantity_times_unit_price_capped_at_the_contract_quantity()
+    {
+        var item = new ContractItem { Code = "3.1", Unit = ItemUnit.Measured, UnitName = "م³", UnitPrice = 12.5m, Qty = 1000 };
+        var (q, p) = ProjectRules.Progress(item, 200, 650);
+        Assert.Equal(450m, q); Assert.Equal(12.5m, p); Assert.Equal(5625m, ProjectRules.Amount(q, p));
+        Assert.Throws<DomainException>(() => ProjectRules.Progress(item, 650, 1001));
+        Assert.Equal("م³", ProjectRules.UnitLabel(item));
+        // trips never match a progress item
+        Assert.Null(ProjectRules.ItemFor([item], null, Guid.NewGuid(), "ديزل"));
+        Assert.Throws<DomainException>(() => ProjectRules.Progress(new ContractItem { Code = "1.1", Unit = ItemUnit.Trip, UnitPrice = 1500, Qty = 10 }, 0, 1));
+    }
+
+    [Fact]
+    public void Downtime_hours_count_to_now_while_open()
+    {
+        var s = new DateTimeOffset(2026, 12, 1, 6, 0, 0, TimeSpan.Zero);
+        Assert.Equal(2.5m, ProjectRules.Hours(s, s.AddMinutes(150), s.AddDays(1)));
+        Assert.Equal(24m, ProjectRules.Hours(s, null, s.AddDays(1)));
+        Assert.Equal(0m, ProjectRules.Hours(s, s.AddHours(-1), s));
+    }
 }

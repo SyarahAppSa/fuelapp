@@ -1,7 +1,7 @@
 // Shared types, hooks and small pieces of the logistics pages: «المبيعات والعقود» (carriers, contracts, tariffs, quotes) and
 // «المالية» (driver allowances, carrier bills, operating costs, profitability). Page styles live in ds/pages-sales.css.
 import './ds/pages-sales.css'
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Banknote } from 'lucide-react'
 import { api } from './api'
@@ -17,7 +17,18 @@ export interface Carrier {
 export interface Contract {
   id: string; no: string; customerId: string; customerName: string; title: string; from: string; to?: string; paymentDays: number; status: 'Draft' | 'Active' | 'Suspended' | 'Ended'
   statusLabel: string; supportTerms?: string; notes?: string; createdAt: string; tariffs: number; inForce: boolean
+  /** project contract: has items (bill of quantities) */
+  items?: number; version?: number | null; openVersion?: { no: number; status: VersionStatus; statusLabel: string } | null
+  /** «أنماط التعاقد»: a bundle of N trips / litres for a period at a price, and a weekly capacity reservation split between the customer's sites */
+  bundleUnit?: 'Trips' | 'Liters' | null; bundleQty?: number | null; bundleFrom?: string | null; bundleTo?: string | null; bundlePrice?: number | null
+  weeklyTrips?: number | null; allocations?: { siteId: string; siteName: string; tripsPerWeek: number }[]
+  /** «تعرفة الانتظار»: free minutes at each gate, then a rate per hour (customer) and optionally the carrier's */
+  waitFreeMinutes?: number | null; waitRatePerHour?: number | null; waitCarrierRatePerHour?: number | null
 }
+export type VersionStatus = 'Draft' | 'Submitted' | 'Approved' | 'Sent' | 'Signed' | 'Superseded'
+export const VERSION_TONE: Record<VersionStatus, 'neutral' | 'ok' | 'warn' | 'muted' | 'info' | 'brand'> = { Draft: 'neutral', Submitted: 'warn', Approved: 'info', Sent: 'brand', Signed: 'ok', Superseded: 'muted' }
+/** A key generated once per payment dialog: the server records a re-sent payment (double click, retry) once. */
+export const newClientId = () => globalThis.crypto?.randomUUID?.() ?? 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => Math.floor(Math.random() * 16).toString(16))
 export interface Tariff {
   id: string; side: Side; sideLabel: string; contractId?: string; contractNo?: string; customerId?: string; customer?: string; carrierId?: string; carrier?: string
   stationId?: string; station?: string; product?: string; vehicleKind?: string; basis: Basis; basisLabel: string; rate: number; minCharge?: number; from: string; to?: string
@@ -98,8 +109,13 @@ export function Fig({ f, strong }: { f: Figure; strong?: boolean }) {
 /** «سداد» dialog: amount (≤ remaining, partial allowed), date, method, reference, note. */
 export function PayModal({ open, title, remaining, busy, onClose, onPay }: {
   open: boolean; title: ReactNode; remaining: number; busy?: boolean; onClose: () => void
-  onPay: (b: { amount: number; date?: string; method?: string; ref?: string; note?: string }) => void
+  onPay: (b: { amount: number; date?: string; method?: string; ref?: string; note?: string; clientId: string }) => void
 }) {
+  const [clientId, setClientId] = useState(newClientId)
+  // one submit per dialog: a double click would otherwise send the payment twice (the server records it once either way)
+  const sent = useRef(false)
+  useEffect(() => { if (open) { setClientId(newClientId()); sent.current = false } }, [open])
+  useEffect(() => { if (!busy) sent.current = false }, [busy])
   const [amount, setAmount] = useState('')
   const [date, setDate] = useState(today())
   const [method, setMethod] = useState('تحويل بنكي')
@@ -110,7 +126,7 @@ export function PayModal({ open, title, remaining, busy, onClose, onPay }: {
   const close = () => { setAmount(''); setRef(''); setNote(''); onClose() }
   return (
     <Modal open={open} onClose={close} title={title} width={460}
-      actions={<><Button variant="primary" icon={Banknote} disabled={!ok} loading={busy} onClick={() => onPay({ amount: n, date, method: method || undefined, ref: ref || undefined, note: note || undefined })}>تسجيل السداد</Button>
+      actions={<><Button variant="primary" icon={Banknote} disabled={!ok} loading={busy} onClick={() => { if (sent.current) return; sent.current = true; onPay({ amount: n, date, method: method || undefined, ref: ref || undefined, note: note || undefined, clientId }) }}>تسجيل السداد</Button>
         <Button onClick={close}>إلغاء</Button></>}>
       <div className="adm-form sl-pay">
         <div className="sl-pay-left"><span>المتبقي</span><b className="num">{sr(remaining)}</b><Button size="sm" variant="quiet" onClick={() => setAmount(String(remaining))}>سداد المتبقي كاملًا</Button></div>

@@ -1,5 +1,6 @@
 // Small shared pieces for the operations pages.
 import { useEffect, useState, type ReactNode } from 'react'
+import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, blobUrl } from './api'
 import { DEF } from './glossary'
@@ -7,7 +8,7 @@ import { DEF } from './glossary'
 export interface Station { id: string; name: string; type: 'Station' | 'MaysanYard' | 'Aramco'; city?: string }
 export interface Vehicle { id: string; plate: string; internalNo?: string; make?: string; model?: string; year?: number; capacity: number; meterId?: string; status?: 'Active' | 'Suspended' | 'OutOfService'; statusReason?: string; carrierId?: string | null; kind?: string | null; trailerPlate?: string | null }
 export interface Driver { id: string; name: string; empNo?: string; phone?: string; type: 'Aramco' | 'SmallTruck'; carrierId?: string | null }
-export interface Customer { id: string; name: string; project?: string; site: string; recipient?: string }
+export interface Customer { id: string; code?: string | null; name: string; project?: string; site: string; recipient?: string }
 export interface Meter { id: string; serial: string; kind?: string; vehicleId?: string }
 
 export const stationTypes = { Station: 'محطة', MaysanYard: 'حوش ميسان', Aramco: 'أرامكو' } as const
@@ -97,4 +98,10 @@ export function useBlobs(ids: (string | null | undefined)[]) {
     return () => { live = false; made.forEach(u => URL.revokeObjectURL(u)) }
   }, [key])
   return urls
+}
+
+/** A trip number that opens «صفحة الرحلة» (/trips/:id); plain text when the id is unknown. Clicks do not reach the row behind it. */
+export function TripLink({ id, no, className = '' }: { id?: string | null; no?: string | null; className?: string }) {
+  if (!no) return <span className="sub">—</span>
+  return id ? <Link to={`/trips/${id}`} className={`num ${className}`.trim()} data-trip-link onClick={e => e.stopPropagation()}>{no}</Link> : <span className={`num ${className}`.trim()}>{no}</span>
 }

@@ -28,6 +28,8 @@ public class Company
     public string VolumeUnit { get; set; } = "L";
     /// <summary>VAT rate as a fraction (0.15 = 15 %).</summary>
     public decimal VatRate { get; set; } = 0.15m;
+    /// <summary>«وحدات النظام» this company switched OFF (keys of <see cref="Modules"/>). Empty = everything on, so new modules start on.</summary>
+    public List<string> DisabledModules { get; set; } = new();
 }
 
 // ---------- accounts ----------
@@ -42,6 +44,8 @@ public class User : Entity
     public Guid? CarrierId { get; set; }
     /// <summary>Portal: the delivery sites (customer rows) a Contractor user may see.</summary>
     public List<Guid> SiteIds { get; set; } = new();
+    /// <summary>Portal: the project contracts a Consultant user («استشاري») reviews.</summary>
+    public List<Guid> ContractIds { get; set; } = new();
     public bool IsActive { get; set; } = true;
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
     public List<UserPermission> Permissions { get; set; } = new();
@@ -162,6 +166,8 @@ public class DriverLeave : Entity
 
 public class Customer : Entity
 {
+    /// <summary>Short site code used by customers in their files (order import matches it); optional, unique per company.</summary>
+    public string? Code { get; set; }
     public string Name { get; set; } = "";
     public string? Project { get; set; }
     public string Site { get; set; } = "";
@@ -241,6 +247,12 @@ public class Trip : Entity
     public string? ApprovalNote { get; set; }
     public DateTimeOffset? ClosedAt { get; set; }
     public DateTimeOffset? DepartedAt { get; set; }
+    public TimeSource? DepartedSource { get; set; }
+    /// <summary>«بوابة التحميل»: arrival at the loading point and start of loading (for the waiting at loading), with where each time came from.</summary>
+    public DateTimeOffset? StationArrivedAt { get; set; }
+    public TimeSource? StationArrivedSource { get; set; }
+    public DateTimeOffset? LoadStartAt { get; set; }
+    public TimeSource? LoadStartSource { get; set; }
     public TripSnapshot? Snapshot { get; set; }
     /// <summary>External carrier of the trip (from its truck) and the agreed buy price for the trip (estimate until the carrier's bill).</summary>
     public Guid? CarrierId { get; set; }
@@ -250,6 +262,7 @@ public class Trip : Entity
     public List<TripDelivery> Deliveries { get; set; } = new();
     public List<TripHandover> Handovers { get; set; } = new();
     public List<TripCorrection> Corrections { get; set; } = new();
+    [System.Text.Json.Serialization.JsonIgnore] public List<TripStage> Stages { get; set; } = new();
 }
 
 public class TripLoading : ITenantOwned
@@ -275,6 +288,7 @@ public class TripDelivery : Entity
     public int Seq { get; set; }
     public string Site { get; set; } = "";
     public DateTimeOffset ArrivedAt { get; set; }
+    public TimeSource? ArrivedSource { get; set; }
     public string? ArrivalLocation { get; set; }
     public double? Lat { get; set; }
     public double? Lng { get; set; }
@@ -282,6 +296,10 @@ public class TripDelivery : Entity
     public bool SealsBroken { get; set; }
     public string? SealNotes { get; set; }
     public DateTimeOffset? UnloadStartAt { get; set; }
+    public TimeSource? UnloadStartSource { get; set; }
+    /// <summary>Departure from the customer site (end of the gate visit).</summary>
+    public DateTimeOffset? DepartedAt { get; set; }
+    public TimeSource? DepartedSource { get; set; }
     public decimal? MeterBefore { get; set; }
     public decimal? MeterAfter { get; set; }
     public string? TicketNo { get; set; }
@@ -292,14 +310,44 @@ public class TripDelivery : Entity
     public bool HasMoreStops { get; set; }
     public DateTimeOffset? SubmittedAt { get; set; }
     public decimal? MeterQty => MeterBefore is { } b && MeterAfter is { } a ? a - b : null;
+    /// <summary>«تزويد مباشر»: the stop fuelled this equipment (name / number) from the tanker instead of a site tank; its meter and operator.
+    /// Counted in the site's consumption under the same equipment name as tank issues, never in the tank balance.</summary>
+    public string? Equipment { get; set; }
+    public decimal? EquipmentMeter { get; set; }
+    public string? Operator { get; set; }
+    /// <summary>«تأكيد المستلم»: who received the fuel, how it was confirmed (signature image or one-time code) and when.</summary>
+    public string? RecipientName { get; set; }
+    public string? RecipientPhone { get; set; }
+    public ConfirmMethod? RecipientMethod { get; set; }
+    public Guid? SignatureId { get; set; }
+    public DateTimeOffset? RecipientAt { get; set; }
+    public Guid? RecipientBy { get; set; }
+    /// <summary>The pending one-time code (hash only, never returned), its expiry and the failed attempts.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public string? CodeHash { get; set; }
+    public DateTimeOffset? CodeExpiresAt { get; set; }
+    public int CodeAttempts { get; set; }
 }
 
+/// <summary>
+/// «تسليم الحمولة»: between two drivers of a trip (<see cref="HandoverKind.Driver"/>), or between two stages / carriers of a staged trip
+/// (<see cref="HandoverKind.Stage"/>: who holds the load now, the quantity handed over, photos as attachments «handover», and the receiver's confirmation).
+/// </summary>
 public class TripHandover : Entity
 {
     public Guid TripId { get; set; }
+    public HandoverKind Kind { get; set; } = HandoverKind.Driver;
     public DateTimeOffset At { get; set; }
-    public Guid FromDriverId { get; set; }
-    public Guid ToDriverId { get; set; }
+    public Guid? FromDriverId { get; set; }
+    public Guid? ToDriverId { get; set; }
+    public Guid? FromStageId { get; set; }
+    public Guid? ToStageId { get; set; }
+    public Guid? FromCarrierId { get; set; }
+    public Guid? ToCarrierId { get; set; }
+    /// <summary>Who holds the load after the hand-over (carrier / driver name as written).</summary>
+    public string? Holder { get; set; }
+    public decimal? Qty { get; set; }
+    public decimal? ReceivedQty { get; set; }
+    public Guid? AckBy { get; set; }
     public Guid? VehicleFrom { get; set; }
     public Guid? VehicleTo { get; set; }
     public decimal? Remaining { get; set; }
@@ -751,6 +799,9 @@ public class CustomerOrder : Entity
     public string? CarrierResponseNote { get; set; }
     /// <summary>«بند عقد المشروع» the order's trips execute (progress certificates); null = matched by site / product.</summary>
     public Guid? ContractItemId { get; set; }
+    /// <summary>«دفعة الاستيراد» the order was created from and its row in the file (one order per row, ever).</summary>
+    public Guid? ImportBatchId { get; set; }
+    public int? ImportRow { get; set; }
 }
 
 /// <summary>Per-company, per-month counter for customer order numbers SO-yyMM-0001.</summary>

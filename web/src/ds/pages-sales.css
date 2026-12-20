@@ -148,3 +148,54 @@ tr.sl-off td { color: var(--ink-3) }
 }
 .linklike { border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; text-align: start }
 .linklike:hover { color: var(--brand); text-decoration: underline }
+
+/* ── «تفاصيل العقد», «الفواتير», «أعمار الديون» (ContractView.tsx, Invoices.tsx, Aging.tsx) ── */
+.sl-warnbox { display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; margin-bottom: var(--sp-3); border-radius: var(--r-md, 10px); background: var(--warn-soft); color: var(--ink); border: 1px solid color-mix(in srgb, var(--warn) 40%, var(--line)) }
+.sl-warnbox > svg { color: var(--warn); flex: none; margin-top: 2px }
+.ct-page > * + *, .ct-terms > * + *, .ct-versions > * + *, .ct-usage > * + *, .inv-page > * + *, .inv-doc > * + * { margin-top: var(--sp-4, 16px) }
+.ct-modes { border: 1px solid var(--line); border-radius: var(--r-md, 10px); padding: 10px 12px 12px; display: grid; gap: 10px; min-width: 0 }
+.ct-modes legend { font-size: var(--fs-sm); font-weight: 700; padding: 0 6px; color: var(--ink-2) }
+.ct-modes .seg { display: flex; flex-wrap: wrap }
+.ct-modes .seg button { flex: 1 1 auto }
+.ct-alloc { display: grid; gap: 6px }
+.ct-alloc-row { display: grid; grid-template-columns: minmax(0, 1fr) 110px auto; gap: 6px; align-items: center }
+.ct-edit { margin-top: var(--sp-4, 16px); border-top: 1px solid var(--line); padding-top: var(--sp-4, 16px) }
+.ct-meter { display: flex; height: 10px; border-radius: var(--r-pill); background: var(--surface-3); overflow: hidden; margin-top: 12px }
+.ct-meter i { display: block; height: 100% } .ct-meter .ex { background: var(--ok) } .ct-meter .co { background: color-mix(in srgb, var(--info) 55%, transparent) }
+.ct-meter.over { outline: 2px solid var(--crit); outline-offset: 1px }
+.ct-legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: var(--fs-xs); color: var(--ink-3); margin-top: 6px; align-items: center }
+.ct-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; background: var(--surface-3); margin-inline-end: 4px; vertical-align: -1px }
+.ct-legend i.ex { background: var(--ok) } .ct-legend i.co { background: color-mix(in srgb, var(--info) 55%, transparent) }
+.ct-weeknav .num { font-size: var(--fs-sm); white-space: nowrap }
+.ct-hist { display: inline-block; margin-inline-start: 6px; padding: 0 6px; border-radius: var(--r-pill); background: var(--surface-3) }
+.ct-vlist { display: grid }
+.ct-ver { padding: 12px 16px; border-top: 1px solid var(--line) } .ct-ver:first-child { border-top: 0 }
+.ct-ver header { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 4px }
+.ct-ver p { margin: 4px 0 }
+.ct-vbody { display: grid; gap: 8px; margin-top: 8px }
+.ct-diff { margin: 0; padding-inline-start: 18px; font-size: var(--fs-sm); color: var(--ink-2) }
+.ct-files { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px }
+.ct-files li { display: flex; gap: 8px; align-items: center; flex-wrap: wrap }
+.ct-history { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px }
+.ct-history li { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; padding-inline-start: 12px; border-inline-start: 2px solid var(--line) }
+.ct-history li p { flex-basis: 100%; margin: 0; font-size: var(--fs-sm); color: var(--ink-2); overflow-wrap: anywhere }
+.linkbtn { background: none; border: 0; padding: 0; color: var(--brand); font: inherit; cursor: pointer; text-decoration: underline; display: inline-flex; gap: 4px; align-items: center }
+/* the project items page embedded as the «البنود» tab: its title is the contract's; its actions (إضافة بند) stay */
+.ct-embed > .pj > .ds-ph > .ds-ph-main { display: none }
+.ct-embed > .pj > .ds-ph { justify-content: flex-end; min-height: 0; margin-bottom: var(--sp-3, 12px) }
+.inv-head { display: none }
+@media (max-width: 600px) { .ct-alloc-row { grid-template-columns: minmax(0, 1fr) 84px auto } }
+@media print {
+  .inv-page .ds-ph, .inv-page .okmsg, .inv-page .err { display: none !important }
+  .inv-head { display: flex; justify-content: space-between; align-items: center; padding-bottom: 8px; border-bottom: 2px solid #000; margin-bottom: 12px }
+  .inv-head > div { display: grid } .inv-no { font-size: 20px; font-weight: 700 }
+}
+
+/* ── contract: gate waiting tariff ───────────────────────────────────────── */
+.ct-wait { margin: 0; padding: 12px 14px 14px; border: 1px solid var(--line); border-radius: var(--r-md, 10px); background: var(--surface-2); display: grid; gap: 8px; min-width: 0 }
+.ct-wait legend { padding: 0 6px; font-weight: 700; font-size: var(--fs-sm); color: var(--ink) }
+.ct-wait .sub { color: var(--ink-3); font-size: var(--fs-xs); line-height: 1.6 }
+
+/* ── «الانتظار عند البوابات» ─────────────────────────────────────────────── */
+.wr-over { color: var(--warn-ink, var(--warn)) }
+.wr-tabs { padding: 10px 16px 0 }

@@ -1,16 +1,17 @@
 // «العقود والتعرفة»: customer contracts (validity, payment terms, support terms) and the tariff lines that price the work —
 // sell (customer), buy (carrier) and driver allowance («رد السائق»). A price change is a new line with its own validity: the old one is closed,
 // never edited, so every order keeps the line it was priced with. Sales: View to read, Sales: Edit to change.
+// A row opens «تفاصيل العقد» (/contracts/:id, ContractView.tsx): one page for sales and project contracts — terms, tariffs, items, versions, invoices.
 import { useState, type FormEvent } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { CalendarX2, FileSignature, History, Plus, Save, Tags } from 'lucide-react'
+import { CalendarX2, FileSignature, History, Plus, Save, Trash2 } from 'lucide-react'
 import { api, can, post } from '../api'
 import { useMe } from '../App'
 import { useAction, useCustomers, useStations } from '../ui'
-import { Badge, Button, CellText, DataTable, Drawer, Field, ListCard, Modal, PageHeader, SearchInput, SideCard, SplitLayout, StatusTabs, Tabs, Toolbar, type Column } from '../ds'
+import { Badge, Button, CellText, DataTable, Field, ListCard, Modal, PageHeader, SearchInput, SideCard, SplitLayout, StatusTabs, Tabs, Toolbar, type Column } from '../ds'
 import { matches } from './adminKit'
-import { BASIS, CONTRACT_STATUS, CONTRACT_TONE, SIDES, Validity, addDays, rateText, today, useCarriers, useContracts, type Contract, type Side, type Tariff } from '../sales'
+import { BASIS, CONTRACT_STATUS, CONTRACT_TONE, SIDES, VERSION_TONE, Validity, addDays, rateText, today, useCarriers, useContracts, type Contract, type Side, type Tariff } from '../sales'
 
 export default function Contracts() {
   const { data: me } = useMe()
@@ -30,63 +31,136 @@ export default function Contracts() {
 
 function ContractsTab({ edit }: { edit: boolean }) {
   const list = useContracts()
+  const nav = useNavigate()
+  const [params] = useSearchParams()
   const [q, setQ] = useState('')
-  const [st, setSt] = useState('')
-  const [open, setOpen] = useState<Contract | null>(null)
+  const [st, setSt] = useState(params.get('type') === 'project' ? 'project' : '')
   const rows = list.data ?? []
-  const shown = rows.filter(c => (!st || (st === 'force' ? c.inForce : c.status === st)) && matches(q, c.no, c.customerName, c.title))
+  const match = (c: Contract, k = st) => !k || (k === 'force' ? c.inForce : k === 'project' ? (c.items ?? 0) > 0 : k === 'flow' ? !!c.openVersion : c.status === k)
+  const shown = rows.filter(c => match(c) && matches(q, c.no, c.customerName, c.title))
   const cols: Column<Contract>[] = [
     { key: 'no', header: 'العقد', sm: 'lead', render: c => <CellText main={c.no} sub={c.title} mainNum strong /> },
     { key: 'cu', header: 'العميل', render: c => c.customerName },
     { key: 'v', header: 'السريان', render: c => <Validity from={c.from} to={c.to} active={c.status !== 'Suspended' && c.status !== 'Ended'} /> },
     { key: 'p', header: 'السداد', num: true, render: c => <span className="num">{c.paymentDays} يوم</span> },
-    { key: 't', header: 'أسطر التعرفة', num: true, render: c => <span className="num">{c.tariffs}</span> },
+    { key: 'm', header: 'النمط', sm: 'hide', render: c => <span className="row" style={{ gap: 4, flexWrap: 'wrap' }}>
+      {(c.items ?? 0) > 0 && <span className="sl-tag">مشروع · <span className="num">{c.items}</span> بند</span>}
+      {c.bundleUnit && <span className="sl-tag">باقة <span className="num">{c.bundleQty}</span> {c.bundleUnit === 'Trips' ? 'رحلة' : 'لتر'}</span>}
+      {c.weeklyTrips ? <span className="sl-tag">حجز <span className="num">{c.weeklyTrips}</span> رحلة/أسبوع</span> : null}
+      {!(c.items ?? 0) && !c.bundleUnit && !c.weeklyTrips && <span className="sub">حسب الطلب · <span className="num">{c.tariffs}</span> سطر تعرفة</span>}</span> },
+    { key: 'ver', header: 'الإصدار', render: c => <span className="row" style={{ gap: 4, flexWrap: 'wrap' }}>{c.version ? <span className="num sub">ساري: إ{c.version}</span> : null}
+      {c.openVersion && <Badge tone={VERSION_TONE[c.openVersion.status]} data-version={c.openVersion.status}>{`إ${c.openVersion.no} ${c.openVersion.statusLabel}`}</Badge>}</span> },
+    { key: 'w', header: 'الانتظار', sm: 'hide', render: c => c.waitRatePerHour != null ? <span className="num" title="دقائق مجانية ثم سعر الساعة">{c.waitFreeMinutes} د ثم {c.waitRatePerHour}/س</span> : <span className="sub">—</span> },
     { key: 's', header: 'الحالة', sm: 'full', render: c => <span className="row" style={{ gap: 6 }}><Badge tone={CONTRACT_TONE[c.status]} dot>{c.statusLabel}</Badge>{c.inForce && <span className="sl-tag ok">نافذ اليوم</span>}</span> },
   ]
   return (
-    <><SplitLayout side={edit && <SideCard title="عقد جديد" icon={Plus} id="ct-add" sub="بعد الحفظ افتح العقد وأضف أسعاره (تعرفة البيع)."><ContractForm onDone={c => setOpen(c)} /></SideCard>} main={
+    <SplitLayout side={edit && <SideCard title="عقد جديد" icon={Plus} id="ct-add" sub="يُنشأ مسودة (الإصدار 1)، ثم يُرسل للاعتماد الداخلي فالعميل للتوقيع. أسعاره من تبويب «التعرفة» في صفحة العقد.">
+      <ContractForm onDone={c => nav(`/contracts/${c.id}`)} /></SideCard>} main={
       <ListCard tabs={<StatusTabs label="حالة العقد" value={st} onChange={setSt} items={[
         { key: '', label: 'الكل', count: rows.length }, { key: 'force', label: 'نافذ اليوم', count: rows.filter(c => c.inForce).length },
+        { key: 'flow', label: 'إصدار قيد الاعتماد', count: rows.filter(c => match(c, 'flow')).length, tone: 'warn' },
+        { key: 'project', label: 'عقود مشاريع', count: rows.filter(c => match(c, 'project')).length },
         ...CONTRACT_STATUS.map(([k, l]) => ({ key: k, label: l, count: rows.filter(c => c.status === k).length }))]} />}
         toolbar={<Toolbar end={<span className="sub"><b className="num">{shown.length}</b> عقد</span>}>
           <SearchInput value={q} onChange={e => setQ(e.target.value)} placeholder="رقم العقد أو العميل" aria-label="بحث في العقود" maxLength={60} />
         </Toolbar>}>
-        <DataTable columns={cols} rows={list.data ? shown : undefined} rowKey={c => c.id} loading={list.isLoading} error={list.error} onRowClick={setOpen} rowAttrs={c => ({ 'data-id': c.id })}
+        <DataTable columns={cols} rows={list.data ? shown : undefined} rowKey={c => c.id} loading={list.isLoading} error={list.error} onRowClick={c => nav(`/contracts/${c.id}`)} rowAttrs={c => ({ 'data-id': c.id })}
           empty={rows.length ? 'لا عقود مطابقة.' : 'لا توجد عقود بعد.'} />
       </ListCard>} />
-      <Drawer open={!!open} onClose={() => setOpen(null)} width={860} title={open ? `${open.no} — ${open.customerName}` : ''}>
-        {open && <ContractPanel key={open.id} contract={rows.find(c => c.id === open.id) ?? open} edit={edit} />}
-      </Drawer></>
   )
 }
 
-function ContractForm({ contract, onDone }: { contract?: Contract; onDone?: (c: Contract) => void }) {
+interface Alloc { siteId: string; tripsPerWeek: string }
+
+/**
+ * Create or edit a contract. Created as a draft (version 1); «ساري» on create registers a contract already signed on paper (Approve: Edit).
+ * Editing a signed contract opens a new draft version (the signed one stays in force until the new one is signed); Suspend / End apply at once.
+ */
+export function ContractForm({ contract, onDone }: { contract?: Contract; onDone?: (c: Contract & { message?: string }) => void }) {
   const act = useAction()
+  const { data: me } = useMe()
   const customers = useCustomers()
+  const signed = !!contract?.version
+  const [mode, setMode] = useState<'' | 'Trips' | 'Liters'>(contract?.bundleUnit ?? '')
+  const [weekly, setWeekly] = useState(!!contract?.weeklyTrips)
+  const [custId, setCustId] = useState(contract?.customerId ?? '')
+  const [alloc, setAlloc] = useState<Alloc[]>(contract?.allocations?.map(a => ({ siteId: a.siteId, tripsPerWeek: String(a.tripsPerWeek) })) ?? [])
+  const cust = customers.data?.find(c => c.id === custId)
+  // the customer's sites first (same name, or a name that starts with it), then every other site
+  const own = (c: { name: string }) => !!cust && (c.name === cust.name || c.name.startsWith(cust.name) || cust.name.startsWith(c.name))
+  const sites = [...(customers.data ?? [])].sort((a, b) => Number(own(b)) - Number(own(a)))
+  const statuses: [string, string][] = !contract
+    ? [['Draft', 'مسودة — تمر بالاعتماد والتوقيع'], ...(can(me, 'Approve', 'Edit') ? [['Active', 'ساري — عقد موقّع ورقيًا (تسجيل مباشر)'] as [string, string]] : [])]
+    : signed ? CONTRACT_STATUS.filter(([k]) => k !== 'Draft') : [['Draft', 'مسودة'], ['Ended', 'إلغاء المسودة (منتهٍ)']]
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const form = e.currentTarget, f = new FormData(form)
     const g = (k: string) => String(f.get(k) ?? '').trim() || undefined
-    const body = { customerId: g('customerId'), title: g('title'), from: g('from'), to: g('to') ?? null, paymentDays: Number(f.get('paymentDays') || 30), status: g('status'),
-      supportTerms: g('supportTerms'), notes: g('notes') }
+    const n = (k: string) => g(k) ? Number(g(k)) : null
+    const body = {
+      customerId: custId || undefined, title: g('title'), from: g('from'), to: g('to') ?? null, paymentDays: Number(f.get('paymentDays') || 0), status: g('status'),
+      supportTerms: g('supportTerms'), notes: g('notes'),
+      bundleUnit: mode || null, bundleQty: mode ? n('bundleQty') : null, bundleFrom: mode ? g('bundleFrom') ?? null : null, bundleTo: mode ? g('bundleTo') ?? null : null,
+      bundlePrice: mode ? n('bundlePrice') : null, weeklyTrips: weekly ? n('weeklyTrips') : null,
+      waitFreeMinutes: n('waitFreeMinutes'), waitRatePerHour: n('waitRatePerHour'), waitCarrierRatePerHour: n('waitCarrierRatePerHour'),
+      allocations: weekly ? alloc.filter(a => a.siteId && Number(a.tripsPerWeek) > 0).map(a => ({ siteId: a.siteId, tripsPerWeek: Number(a.tripsPerWeek) })) : [],
+    }
     act.run(async () => {
-      const c = contract ? await api<Contract>(`/api/contracts/${contract.id}`, { method: 'PUT', body: JSON.stringify(body) }) : await post<Contract>('/api/contracts', body)
-      if (!contract) form.reset()
-      onDone?.({ ...contract, ...c } as Contract)
-    }, contract ? 'حُفظ العقد.' : 'أُنشئ العقد.')
+      const c = contract ? await api<Contract & { message?: string }>(`/api/contracts/${contract.id}`, { method: 'PUT', body: JSON.stringify(body) })
+        : await post<Contract & { message?: string }>('/api/contracts', body)
+      if (!contract) { form.reset(); setMode(''); setWeekly(false); setAlloc([]); setCustId('') }
+      onDone?.({ ...contract, ...c } as Contract & { message?: string })
+    }, contract ? (signed ? 'حُفظ. تعديل الشروط يفتح إصدارًا جديدًا (مسودة)، والإصدار الموقّع يبقى ساريًا حتى توقيع الجديد.' : 'حُفظت المسودة.') : 'أُنشئ العقد.')
   }
   return (
     <form className="adm-form" onSubmit={submit} data-contract-form>
       {act.banner}
-      <Field label="العميل" required><select name="customerId" required defaultValue={contract?.customerId ?? ''} key={customers.data ? 'l' : 'w'}><option value="">اختر</option>
-        {customers.data?.map(c => <option key={c.id} value={c.id}>{c.name} — {c.site}</option>)}</select></Field>
+      <Field label="العميل" required hint={signed ? 'لا يتغير عميل عقد موقّع.' : undefined}>
+        <select name="customerId" required value={custId} disabled={signed} onChange={e => setCustId(e.target.value)}><option value="">اختر</option>
+          {customers.data?.map(c => <option key={c.id} value={c.id}>{c.name} — {c.site}</option>)}</select></Field>
       <Field label="عنوان العقد" required><input name="title" required maxLength={150} defaultValue={contract?.title} placeholder="مثال: نقل ديزل لمشاريع 2027" /></Field>
       <div className="adm-grid two">
         <Field label="يبدأ" required><input name="from" type="date" required defaultValue={contract?.from ?? today()} /></Field>
         <Field label="ينتهي" hint="فارغ = مفتوح"><input name="to" type="date" defaultValue={contract?.to ?? ''} /></Field>
-        <Field label="مهلة السداد (يوم)"><input name="paymentDays" type="number" min={0} max={365} defaultValue={contract?.paymentDays ?? 30} /></Field>
-        <Field label="الحالة"><select name="status" defaultValue={contract?.status ?? 'Active'}>{CONTRACT_STATUS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
+        <Field label="مهلة السداد (يوم)" hint="استحقاق الفاتورة = تاريخ إصدارها + المهلة؛ 0 = مستحقة عند الإصدار."><input name="paymentDays" type="number" min={0} max={365} defaultValue={contract?.paymentDays ?? 30} /></Field>
+        <Field label="الحالة"><select name="status" defaultValue={contract?.status ?? 'Draft'}>{statuses.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
       </div>
+      <fieldset className="ct-modes" data-modes>
+        <legend>نمط التعاقد</legend>
+        <div className="seg" role="radiogroup" aria-label="الباقة">
+          {([['', 'بلا باقة'], ['Trips', 'باقة رحلات'], ['Liters', 'باقة لترات']] as const).map(([k, l]) =>
+            <button key={k} type="button" role="radio" aria-checked={mode === k} className={mode === k ? 'on' : ''} onClick={() => setMode(k)}>{l}</button>)}
+        </div>
+        {mode && <div className="adm-grid two">
+          <Field label={mode === 'Trips' ? 'عدد الرحلات' : 'عدد اللترات'} required><input name="bundleQty" type="number" min={1} step={mode === 'Trips' ? 1 : 'any'} required defaultValue={contract?.bundleQty ?? ''} inputMode="decimal" /></Field>
+          <Field label="سعر الباقة (ر.س)" hint="اختياري"><input name="bundlePrice" type="number" min={0} step="0.01" defaultValue={contract?.bundlePrice ?? ''} inputMode="decimal" /></Field>
+          <Field label="الباقة من" required><input name="bundleFrom" type="date" required defaultValue={contract?.bundleFrom ?? contract?.from ?? today()} /></Field>
+          <Field label="الباقة حتى" required><input name="bundleTo" type="date" required defaultValue={contract?.bundleTo ?? addDays(today(), 90)} /></Field>
+        </div>}
+        <label className="fl inline"><input type="checkbox" name="weekly" checked={weekly} onChange={e => setWeekly(e.target.checked)} /><span>حجز سعة أسبوعي (رحلات في الأسبوع)</span></label>
+        {weekly && <>
+          <Field label="رحلات في الأسبوع" required hint="الأسبوع من الأحد إلى السبت."><input name="weeklyTrips" type="number" min={1} max={500} required defaultValue={contract?.weeklyTrips ?? ''} /></Field>
+          <div className="ct-alloc" data-alloc>
+            <span className="sub">التوزيع على مواقع العميل (اختياري؛ المجموع لا يتجاوز الحجز)</span>
+            {alloc.map((a, i) => <div key={i} className="ct-alloc-row">
+              <select value={a.siteId} aria-label={`موقع التوزيع ${i + 1}`} onChange={e => setAlloc(alloc.map((x, j) => j === i ? { ...x, siteId: e.target.value } : x))}><option value="">اختر الموقع</option>
+                {sites.map(c => <option key={c.id} value={c.id}>{c.site} — {c.name}</option>)}</select>
+              <input type="number" min={1} max={500} value={a.tripsPerWeek} aria-label={`رحلات الموقع ${i + 1}`} placeholder="رحلة/أسبوع" onChange={e => setAlloc(alloc.map((x, j) => j === i ? { ...x, tripsPerWeek: e.target.value } : x))} />
+              <Button size="sm" variant="quiet" iconOnly icon={Trash2} aria-label="حذف التوزيع" onClick={() => setAlloc(alloc.filter((_, j) => j !== i))} />
+            </div>)}
+            <div><Button size="sm" icon={Plus} onClick={() => setAlloc([...alloc, { siteId: '', tripsPerWeek: '' }])}>توزيع على موقع</Button></div>
+          </div>
+        </>}
+      </fieldset>
+      <fieldset className="ct-wait" data-wait-tariff>
+        <legend>تعرفة الانتظار عند البوابة</legend>
+        <div className="sub">تُحتسب لكل بوابة (التحميل وكل محطة تفريغ) من الوصول حتى بدء التحميل أو التفريغ، وتُقترح رسوم الانتظار تلقائيًا بعد الدقائق المجانية.</div>
+        <div className="adm-grid two">
+          <Field label="الدقائق المجانية"><input name="waitFreeMinutes" type="number" min={0} max={1440} defaultValue={contract?.waitFreeMinutes ?? ''} placeholder="مثال: 60" /></Field>
+          <Field label="سعر الساعة للعميل (ريال)"><input name="waitRatePerHour" type="number" min={0} step="0.01" defaultValue={contract?.waitRatePerHour ?? ''} /></Field>
+          <Field label="سعر الساعة للناقل (ريال)" hint="اختياري: حصة الناقل، تُحسب تكلفةً عند الاعتماد"><input name="waitCarrierRatePerHour" type="number" min={0} step="0.01" defaultValue={contract?.waitCarrierRatePerHour ?? ''} /></Field>
+        </div>
+      </fieldset>
       <Field label="شروط الدعم" hint="ساعات التغطية وزمن الاستجابة المتفق عليها."><textarea name="supportTerms" rows={2} maxLength={1000} defaultValue={contract?.supportTerms} /></Field>
       <Field label="ملاحظات"><textarea name="notes" rows={2} maxLength={1000} defaultValue={contract?.notes} /></Field>
       <div><Button type="submit" variant="primary" icon={contract ? Save : Plus} loading={act.busy}>{contract ? 'حفظ العقد' : 'إنشاء العقد'}</Button></div>
@@ -94,22 +168,20 @@ function ContractForm({ contract, onDone }: { contract?: Contract; onDone?: (c: 
   )
 }
 
-function ContractPanel({ contract, edit }: { contract: Contract; edit: boolean }) {
+/** The tariff lines of one contract (sell side): add a line, end a line, show the ended ones (history). */
+export function ContractTariffs({ contract, edit }: { contract: Contract; edit: boolean }) {
   const [all, setAll] = useState(true)
   const lines = useQuery({ queryKey: ['tariffs', 'contract', contract.id, all], queryFn: () => api<Tariff[]>(`/api/tariffs?contractId=${contract.id}&all=${all}`) })
   const [adding, setAdding] = useState(false)
   return (
-    <div className="adm-form">
-      <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}><Badge tone={CONTRACT_TONE[contract.status]} dot>{contract.statusLabel}</Badge>
-        {contract.inForce ? <span className="sl-tag ok">نافذ اليوم — يسعّر عروض العميل</span> : <span className="sl-tag warn">غير نافذ اليوم — لا يسعّر العروض</span>}</div>
-      <h3 className="sl-sec"><Tags size={16} aria-hidden />أسعار العقد (تعرفة البيع)</h3>
+    <div className="adm-form" data-contract-tariffs>
+      <p className="sl-note">{contract.inForce ? 'العقد نافذ اليوم: أسعاره تسعّر عروض العميل وطلباته.' : 'العقد غير نافذ اليوم: لا تسعّر أسعاره العروض حتى يُوقّع ويسري.'} تُحفظ صورة من الأسطر في الإصدار عند إرساله للاعتماد.</p>
       <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
         {edit && <Button size="sm" variant={adding ? 'secondary' : 'primary'} icon={Plus} onClick={() => setAdding(!adding)}>{adding ? 'إغلاق' : 'سطر سعر جديد'}</Button>}
         <label className="fl inline"><input type="checkbox" checked={all} onChange={e => setAll(e.target.checked)} /><span>إظهار الأسطر المنتهية (السجل)</span></label>
       </div>
       {adding && <div className="ds-card" style={{ padding: 14 }}><TariffForm side="Sell" contract={contract} onDone={() => setAdding(false)} /></div>}
       <TariffTable rows={lines.data} loading={lines.isLoading} error={lines.error} side="Sell" edit={edit} empty="لا أسعار على هذا العقد بعد؛ العروض ستحتاج سعرًا يدويًا بسبب." />
-      {edit && <><h3 className="sl-sec"><FileSignature size={16} aria-hidden />بيانات العقد</h3><ContractForm contract={contract} /></>}
     </div>
   )
 }
@@ -133,7 +205,7 @@ function TariffsTab({ edit }: { edit: boolean }) {
   )
 }
 
-function TariffTable({ rows, loading, error, side, edit, empty }: { rows?: Tariff[]; loading?: boolean; error?: unknown; side: Side; edit: boolean; empty: string }) {
+export function TariffTable({ rows, loading, error, side, edit, empty }: { rows?: Tariff[]; loading?: boolean; error?: unknown; side: Side; edit: boolean; empty: string }) {
   const [ending, setEnding] = useState<Tariff | null>(null)
   const party: Column<Tariff> = side === 'Buy'
     ? { key: 'party', header: 'الناقل', sm: 'lead', render: t => <span className="sl-lane"><b>{t.carrier ?? '—'}</b>{t.customer && <span>للعميل: {t.customer}</span>}</span> }
