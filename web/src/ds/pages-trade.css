@@ -56,3 +56,9 @@
   .trade-board { grid-auto-flow: row; grid-auto-columns: auto; overflow-x: visible }
   .trade-groups { grid-template-columns: 1fr }
 }
+
+/* ── report tables: columns come from the data, so the table scrolls inside its card instead of the page ── */
+.trade-wide { overflow-x: auto; max-width: 100%; min-width: 0 }
+.trade-wide td, .trade-wide th { max-width: 320px; overflow-wrap: anywhere }
+.ds-stack:has(> [data-section]) { min-width: 0 }
+[data-section] { min-width: 0; max-width: 100% }

@@ -139,6 +139,9 @@ public class TradeRulesTests
         Assert.NotNull(ClearanceRules.CanMove(ClearanceStage.Released, ClearanceStage.Inspection));
         Assert.NotNull(ClearanceRules.CanMove(ClearanceStage.Delivered, ClearanceStage.Cancelled));
         Assert.Null(ClearanceRules.CanMove(ClearanceStage.Inspection, ClearanceStage.Cancelled));
+        Assert.NotNull(ClearanceRules.CanMove(ClearanceStage.DocsReceived, ClearanceStage.Released)); // the declaration is never skipped
+        Assert.NotNull(ClearanceRules.CanMove(ClearanceStage.DutiesPaid, ClearanceStage.Delivered)); // no delivery before release
+        Assert.Null(ClearanceRules.CanMove(ClearanceStage.DeclarationFiled, ClearanceStage.Released)); // inspection and duties may be skipped
         var t = new ClearanceTxn();
         Assert.NotNull(ClearanceRules.Requires(ClearanceStage.DeclarationFiled, t, true));
         t.DeclarationNo = "DEC-1";

@@ -658,6 +658,9 @@ public static class ClearanceRules
         if (from is ClearanceStage.Delivered) return "المعاملة سُلّمت ولا تتغير مرحلتها.";
         if (to == ClearanceStage.Cancelled) return null;
         if (Array.IndexOf(Flow, to) <= Array.IndexOf(Flow, from)) return $"لا يمكن الرجوع من «{Label(from)}» إلى «{Label(to)}».";
+        // inspection and duties may be skipped (not inspected, duty-exempt); the declaration and the release may not
+        if (to > ClearanceStage.DeclarationFiled && from < ClearanceStage.DeclarationFiled) return "قدّم البيان الجمركي أولًا («تقديم البيان»).";
+        if (to == ClearanceStage.Delivered && from < ClearanceStage.Released) return "لا تسليم قبل «الإفراج».";
         return null;
     }
 

@@ -531,7 +531,7 @@ export function ReportPage({ module, api: base, reports, back, rowLink }: { modu
         return (
           <Card key={key} title={SEC[key] ?? LABELS[key] ?? key} flush data-section={key} actions={<ExportButton title={`${def.title} — ${SEC[key] ?? key}`} path={`${base}?${qs}`} rows={Array.isArray(data) ? undefined : key}
             columns={cols.map(c => ({ path: c.key, label: LABELS[c.key] ?? c.key, type: c.num ? 'number' : undefined, sum: c.num && !/pct|rate|days|avg|index|probability/i.test(c.key) ? true : undefined }))} filters={filterText([['من', from], ['إلى', to]])} />}>
-            {rows.length === 0 ? <EmptyState title="لا بيانات." /> : <div className="ds-list"><DataTable className="ds-table stack" rows={rows} rowKey={(r, i) => String(r.id ?? i)}
+            {rows.length === 0 ? <EmptyState title="لا بيانات." /> : <div className="ds-list trade-wide"><DataTable className="ds-table stack" rows={rows} rowKey={(r, i) => String(r.id ?? i)}
               onRowClick={rowLink ? r => { const l = rowLink(r); if (l) nav(l) } : undefined}
               columns={cols.map((c, i) => ({ key: c.key, header: LABELS[c.key] ?? c.key, num: c.num, sm: i === 0 ? 'lead' as const : undefined, render: (r: Row) => show(r[c.key], c.num) }))} /></div>}
           </Card>)
