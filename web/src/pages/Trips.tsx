@@ -5,7 +5,7 @@ import { NextActorChip, type NextActor } from '../work'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, can, fmt, ksa, post, signed, type Paged, type Trip, type TripPhase, type TripStatus, type TripView } from '../api'
 import { useMe } from '../App'
-import { formData, useAction, useCustomers, useDrivers, useStations, useVehicles } from '../ui'
+import { DriverLink, formData, useAction, useCustomers, useDrivers, useStations, useVehicles } from '../ui'
 import { fromLocalInput } from '../orders'
 import { CheckNotice, PhaseChip, RefusalView } from '../readiness'
 import { PHASES, useReadinessCheck } from '../readinessData'
@@ -71,7 +71,7 @@ export default function Trips() {
       x: [{ path: 'statusLabel' }, { path: 'phaseLabel', label: 'التصنيف' }, { path: 'staleReason', label: 'سبب التصنيف' }] },
     { key: 'cust', header: 'العميل', render: v => <CellText main={v.trip.snapshot?.customerName ?? '—'} sub={v.trip.snapshot?.site} />,
       x: [{ path: 'trip.snapshot.customerName' }, { path: 'trip.snapshot.site', label: 'الموقع' }, { path: 'trip.snapshot.stationName', label: 'موقع التحميل' }] },
-    { key: 'drv', header: 'السائق / المركبة', render: v => <PersonCell name={v.trip.snapshot?.driverName} sub={v.trip.snapshot?.plate} />,
+    { key: 'drv', header: 'السائق / المركبة', render: v => <PersonCell name={v.trip.snapshot?.driverName && <DriverLink id={v.trip.driverId} name={v.trip.snapshot.driverName} />} sub={v.trip.snapshot?.plate} />,
       x: [{ path: 'trip.snapshot.driverName', label: 'السائق' }, { path: 'trip.snapshot.plate', label: 'المركبة' }] },
     { key: 'q', header: <>{TERMS.loaded} ← {TERMS.delivered} <Hint text={DEF.loadedVsDelivered} /></>, smLabel: 'الكميات', title: DEF.loadedVsDelivered,
       className: v => v.reconciliation.differenceFlag ? 'diff' : undefined,

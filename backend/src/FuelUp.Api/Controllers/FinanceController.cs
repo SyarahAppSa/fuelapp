@@ -66,6 +66,24 @@ public class AllowancesController(FuelUpDb db, ActorAccessor actor, AuditWriter 
             totals = new { pending = byDriver.Sum(x => x.pending), approved = byDriver.Sum(x => x.approved), paid = byDriver.Sum(x => x.paid), remaining = byDriver.Sum(x => x.remaining) } });
     }
 
+    /// <summary>«رد السائق»: one allowance with its payments (the record drawer of «ردود السائقين»). Same right as the list.</summary>
+    [HttpGet("{id:guid}")]
+    public async Task<IActionResult> Get(Guid id)
+    {
+        var a = await actor.GetAsync(); a.Require(Section.Costs, PermissionLevel.View);
+        var x = await db.DriverAllowances.FirstOrDefaultAsync(r => r.Id == id) ?? throw new NotFoundException("رد السائق");
+        var payments = await db.Payments.Where(p => p.Kind == "allowance" && p.DocId == id).OrderBy(p => p.Date).ThenBy(p => p.CreatedAt)
+            .Select(p => new { p.Id, p.Amount, p.Date, p.Method, p.Ref, p.Note, p.CreatedAt }).ToListAsync();
+        var trip = await db.Trips.Where(t => t.Id == x.TripId).Select(t => new { t.Id, t.No, t.Status, t.Product, t.QtyRequested, t.Snapshot }).FirstOrDefaultAsync();
+        var users = await db.Users.Where(u => u.Id == x.CreatedBy || u.Id == x.DecidedBy).ToDictionaryAsync(u => u.Id, u => u.DisplayName);
+        return Ok(new
+        {
+            allowance = View(x), payments,
+            trip = trip is null ? null : new { trip.Id, trip.No, status = trip.Status, trip.Product, trip.QtyRequested, customer = trip.Snapshot?.CustomerName, site = trip.Snapshot?.Site, plate = trip.Snapshot?.Plate },
+            createdBy = users.GetValueOrDefault(x.CreatedBy), decidedBy = x.DecidedBy is { } u ? users.GetValueOrDefault(u) : null,
+        });
+    }
+
     private static object View(DriverAllowance x) => new
     {
         x.Id, x.TripId, x.TripNo, x.DriverId, x.DriverName, x.Amount, x.Source, status = x.Status, statusLabel = x.Status switch { ApprovalState.Approved => "معتمد", ApprovalState.Rejected => "مرفوض", _ => "بانتظار الاعتماد" },

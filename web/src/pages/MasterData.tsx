@@ -2,11 +2,12 @@
 // Each tab is the list (with a quick filter) beside its «add» form; the server validates every entry.
 import { useState, type FormEvent } from 'react'
 import { Database, Fuel, Gauge, IdCard, MapPin, Plus, Truck, UserRound } from 'lucide-react'
+import { useSearchParams } from 'react-router-dom'
 import { api, can, fmt, post } from '../api'
 import { useMe } from '../App'
 import { DocsPanel } from './Documents'
 import CompanySettingsForm from './CompanySettings'
-import { driverTypes, formData, stationTypes, useAction, useCustomers, useDrivers, useMeters, useStations, useVehicles, type Customer, type Driver, type Meter, type Station, type Vehicle } from '../ui'
+import { DriverLink, driverTypes, formData, stationTypes, useAction, useCustomers, useDrivers, useMeters, useStations, useVehicles, type Customer, type Driver, type Meter, type Station, type Vehicle } from '../ui'
 import { Badge, Button, CellText, DataTable, Drawer, ExportButton, Field, ListCard, type XField, Modal, PageHeader, SearchInput, SideCard, SplitLayout, Tabs, Toolbar, type Column } from '../ds'
 import { matches } from './adminKit'
 import { useCarriers } from '../sales'
@@ -37,7 +38,8 @@ function Split({ title, icon: Icon, count, shown, unit, q, setQ, table, form, x 
 
 export default function MasterData() {
   const { data: me } = useMe()
-  const [tab, setTab] = useState<Tab>('stations')
+  const [sp] = useSearchParams()   // ?tab=drivers (from «ملف السائق»)
+  const [tab, setTab] = useState<Tab>(() => (['stations', 'vehicles', 'drivers', 'customers', 'meters', 'company'] as const).find(t => t === sp.get('tab')) ?? 'stations')
   const [docsOf, setDocsOf] = useState<string | null>(null)
   const [codeOf, setCodeOf] = useState<Customer | null>(null)
   const [q, setQ] = useState('')
@@ -78,7 +80,7 @@ export default function MasterData() {
     { key: 'f', header: <span className="sr">ملف الشاحنة</span>, smLabel: 'ملف الشاحنة', sm: 'hide', render: v => <Button size="sm" variant="quiet" icon={Truck} to={`/custody/truck/${v.id}`}>ملف الشاحنة</Button> },
   ]
   const driverCols: Column<Driver>[] = [
-    { key: 'n', header: 'الاسم', sm: 'lead', render: d => <b>{d.name}</b> },
+    { key: 'n', header: 'الاسم', sm: 'lead', render: d => <b><DriverLink id={d.id} name={d.name} /></b> },
     { key: 'e', header: 'الرقم الوظيفي', render: d => <span className="num">{d.empNo ?? '—'}</span> },
     { key: 'p', header: 'الجوال', render: d => <span className="num">{d.phone ?? '—'}</span> },
     { key: 't', header: 'النوع', render: d => <span className="row" style={{ gap: 4, flexWrap: 'wrap' }}><Badge tone={d.type === 'Aramco' ? 'info' : 'neutral'}>{driverTypes[d.type]}</Badge>{d.carrierId && <Badge tone="info">{carrierName(d.carrierId)}</Badge>}</span> },
