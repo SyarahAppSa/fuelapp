@@ -1,0 +1,18 @@
+/* «المشتريات والمستودعات» + «الصيانة»: the lines editor and small grids. Tokens only (dark mode), phone-width safe. */
+.pu-lines { display: flex; flex-direction: column; gap: 8px; min-width: 0 }
+.pu-line { display: grid; grid-template-columns: minmax(180px, 2.4fr) repeat(auto-fit, minmax(96px, 1fr)) auto; gap: 8px; align-items: end;
+  padding: 8px; border: 1px solid var(--line); border-radius: var(--r-md, 10px); min-width: 0 }
+.pu-line .fl, .pu-line select, .pu-line input { min-width: 0; width: 100% }
+.pu-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; align-items: end }
+.pu-grid .fl input, .pu-grid .fl select, .pu-grid .fl textarea { width: 100% }
+.pu-grid .wide { grid-column: 1 / -1 }
+.pu-cmp td.best { background: var(--ok-soft); font-weight: 600 }
+.pu-note { color: var(--ink-3); font-size: var(--fs-sm, 13px) }
+.pu-kpis { display: flex; flex-wrap: wrap; gap: 6px }
+.pu-scroll { overflow-x: auto; max-width: 100% }
+.pu-photos { display: flex; flex-wrap: wrap; gap: 8px }
+.pu-photos img { width: 120px; height: 90px; object-fit: cover; border-radius: var(--r-sm, 6px); border: 1px solid var(--line) }
+@media (max-width: 640px) {
+  .pu-line { grid-template-columns: 1fr 1fr; }
+  .pu-line > .fl:first-child { grid-column: 1 / -1 }
+}

@@ -6,6 +6,7 @@ import {
   Building, Camera, ChartColumn, CircleX, ClipboardList, Clock, Database, Eye, EyeOff, FileChartColumn, FileCheck, Gauge, IdCard, KeyRound, ListTodo, LoaderCircle,
   Lock, LogIn, Package, FileText, ReceiptText, FileSignature, Handshake, Wallet, Receipt, CircleDollarSign, ChartNoAxesCombined, PackageCheck, Scale, ShieldCheck, Siren, Truck, User, UserRoundCheck, Users as UsersIcon, Workflow, type LucideIcon,
   ClipboardCheck, GitCompareArrows, HardHat, PauseCircle, Landmark, Boxes, Cog, FileSpreadsheet, LayoutGrid, Timer,
+  ShoppingCart, FileSearch, PackageOpen, Undo2, Ship, BadgeCheck, Warehouse, ArrowLeftRight, PackageMinus, ClipboardPen, Wrench, CalendarClock, Coins,
 } from 'lucide-react'
 import { api, can, enrollMfa, login, moduleOn, verifyMfa, type LoginStep, type Me } from './api'
 import { Sidebar, Topbar, type NavItem } from './shell'
@@ -57,6 +58,9 @@ import DriverFile from './pages/DriverFile'
 import { Gate } from './sitegaps'
 import { CertificatesList, CertificateView, ChangeOrderForm, ChangeOrderView, ChangeOrdersList } from './pages/Projects'
 import { CostCenterView, CostCenters, Downtime } from './pages/ProjectOps'
+import { AdjustmentView, AdjustmentsPage, IssueView, IssuesPage, ItemView, ItemsPage, StockPage, StocktakeView, StocktakesPage, TransferView, TransfersPage, WarehousesPage } from './purchasing/Inventory'
+import { LandedCostsPage, MatchesPage, OrderView, OrdersPage, ReceiptView, ReceiptsPage, RequestView, RequestsPage, ReturnsPage, RfqView, RfqsPage, SuppliersPage } from './purchasing/Purchasing'
+import { MaintenanceCosts, PlansPage, VehicleHistory, WorkOrderView, WorkOrdersPage } from './purchasing/Maintenance'
 
 export function useMe() {
   return useQuery({ queryKey: ['me'], queryFn: () => api<Me>('/api/me'), staleTime: 60_000, retry: false })
@@ -175,6 +179,10 @@ function Layout() {
   if (me && isPortalRole(me.role)) return <Portal me={me} />
   // «وحدات النظام»: a module the company turned off leaves the menu (its pages show «غير مفعّلة», its API answers 403)
   const logi = moduleOn(me, 'logistics'), proj = moduleOn(me, 'projects')
+  // «المشتريات» / «المستودعات» / «الصيانة»: each a module of its own, with separate duties (request, approve, buy, receive, keep, approve adjustments)
+  const purOn = moduleOn(me, 'purchasing'), whOn = moduleOn(me, 'warehouses'), mntOn = moduleOn(me, 'maintenance')
+  const buyer = can(me, 'Purchasing'), anyPur = buyer || can(me, 'PurchaseRequest') || can(me, 'PurchaseApprove') || can(me, 'Receiving')
+  const anyWh = can(me, 'Warehouses') || can(me, 'StockApprove') || can(me, 'Receiving') || buyer
   const links: NavItem[] = [
     // «لوحة عملي»: every office account starts here (its items are filtered by permission on the server); drivers keep their own pages
     { to: '/', label: 'لوحة عملي', icon: ListTodo, group: 'يومي', show: me?.role !== 'Driver', badge: 'inbox' },
@@ -204,6 +212,24 @@ function Layout() {
     { to: '/meters', label: 'العدادات', icon: Gauge, group: 'الأسطول والعهد', show: can(me, 'Meters') },
     { to: '/custody', label: 'العُهد وقطع الغيار', icon: Package, group: 'الأسطول والعهد', show: can(me, 'Custody') },
     { to: '/my-custody', label: 'عهدتي', icon: PackageCheck, group: 'الأسطول والعهد', show: !!me?.driverId },
+    { to: '/purchasing/requests', label: 'طلبات الشراء', icon: ShoppingCart, group: 'المشتريات', show: purOn && anyPur },
+    { to: '/purchasing/rfqs', label: 'طلبات عروض الأسعار', icon: FileSearch, group: 'المشتريات', show: purOn && (buyer || can(me, 'PurchaseApprove')) },
+    { to: '/purchasing/orders', label: 'أوامر الشراء', icon: FileSignature, group: 'المشتريات', show: purOn && anyPur },
+    { to: '/purchasing/receipts', label: 'استلام المشتريات', icon: PackageOpen, group: 'المشتريات', show: purOn && (can(me, 'Receiving') || buyer || can(me, 'Warehouses')) },
+    { to: '/purchasing/returns', label: 'مرتجعات المشتريات', icon: Undo2, group: 'المشتريات', show: purOn && (can(me, 'Receiving') || buyer) },
+    { to: '/purchasing/landed-costs', label: 'تكاليف الشحن والاستيراد', icon: Ship, group: 'المشتريات', show: purOn && buyer },
+    { to: '/purchasing/matches', label: 'مطابقة فواتير الموردين', icon: BadgeCheck, group: 'المشتريات', show: purOn && (buyer || can(me, 'Costs')) },
+    { to: '/purchasing/suppliers', label: 'الموردون', icon: Handshake, group: 'المشتريات', show: purOn && (buyer || can(me, 'PurchaseApprove')) },
+    { to: '/inventory/items', label: 'دليل الأصناف', icon: Boxes, group: 'المستودعات', show: (whOn || purOn) && (anyWh || anyPur) },
+    { to: '/inventory/stock', label: 'الأرصدة والتقارير', icon: Coins, group: 'المستودعات', show: whOn && anyWh },
+    { to: '/inventory/issues', label: 'أذونات الصرف', icon: PackageMinus, group: 'المستودعات', show: whOn && anyWh },
+    { to: '/inventory/transfers', label: 'التحويلات', icon: ArrowLeftRight, group: 'المستودعات', show: whOn && anyWh },
+    { to: '/inventory/adjustments', label: 'تسويات المخزون', icon: Scale, group: 'المستودعات', show: whOn && anyWh },
+    { to: '/inventory/stocktakes', label: 'الجرد', icon: ClipboardPen, group: 'المستودعات', show: whOn && anyWh },
+    { to: '/inventory/warehouses', label: 'المستودعات', icon: Warehouse, group: 'المستودعات', show: whOn && anyWh },
+    { to: '/maintenance/work-orders', label: 'أوامر الصيانة', icon: Wrench, group: 'الصيانة', show: mntOn && can(me, 'Maintenance') },
+    { to: '/maintenance/plans', label: 'الصيانة الوقائية', icon: CalendarClock, group: 'الصيانة', show: mntOn && can(me, 'Maintenance') },
+    { to: '/maintenance/costs', label: 'تكاليف الصيانة', icon: ChartColumn, group: 'الصيانة', show: mntOn && can(me, 'Maintenance') },
     { to: '/invoices', label: 'الفواتير', icon: ReceiptText, group: 'المالية', show: can(me, 'Costs') },
     { to: '/aging', label: 'أعمار الديون', icon: Scale, group: 'المالية', show: can(me, 'Costs') },
     { to: '/allowances', label: 'ردود السائقين', icon: Wallet, group: 'المالية', show: can(me, 'Costs') && logi },
@@ -286,6 +312,35 @@ function Layout() {
             <Route path="/quotes/:id/edit" element={<Gate me={me} module="logistics"><QuoteNew /></Gate>} />
             <Route path="/contracts" element={<Gate me={me} module={['logistics', 'projects']}><Contracts /></Gate>} />
             <Route path="/contracts/:id" element={<Gate me={me} module={['logistics', 'projects']}><ContractView /></Gate>} />
+            <Route path="/purchasing/requests" element={<Gate me={me} module="purchasing"><RequestsPage /></Gate>} />
+            <Route path="/purchasing/requests/:id" element={<Gate me={me} module="purchasing"><RequestView /></Gate>} />
+            <Route path="/purchasing/rfqs" element={<Gate me={me} module="purchasing"><RfqsPage /></Gate>} />
+            <Route path="/purchasing/rfqs/:id" element={<Gate me={me} module="purchasing"><RfqView /></Gate>} />
+            <Route path="/purchasing/orders" element={<Gate me={me} module="purchasing"><OrdersPage /></Gate>} />
+            <Route path="/purchasing/orders/:id" element={<Gate me={me} module="purchasing"><OrderView /></Gate>} />
+            <Route path="/purchasing/receipts" element={<Gate me={me} module="purchasing"><ReceiptsPage /></Gate>} />
+            <Route path="/purchasing/receipts/:id" element={<Gate me={me} module="purchasing"><ReceiptView /></Gate>} />
+            <Route path="/purchasing/returns" element={<Gate me={me} module="purchasing"><ReturnsPage /></Gate>} />
+            <Route path="/purchasing/landed-costs" element={<Gate me={me} module="purchasing"><LandedCostsPage /></Gate>} />
+            <Route path="/purchasing/matches" element={<Gate me={me} module="purchasing"><MatchesPage /></Gate>} />
+            <Route path="/purchasing/suppliers" element={<Gate me={me} module="purchasing"><SuppliersPage /></Gate>} />
+            <Route path="/inventory/items" element={<Gate me={me} module={['warehouses', 'purchasing']}><ItemsPage /></Gate>} />
+            <Route path="/inventory/items/:id" element={<Gate me={me} module={['warehouses', 'purchasing']}><ItemView /></Gate>} />
+            <Route path="/inventory/stock" element={<Gate me={me} module="warehouses"><StockPage /></Gate>} />
+            <Route path="/inventory/issues" element={<Gate me={me} module="warehouses"><IssuesPage /></Gate>} />
+            <Route path="/inventory/issues/:id" element={<Gate me={me} module="warehouses"><IssueView /></Gate>} />
+            <Route path="/inventory/transfers" element={<Gate me={me} module="warehouses"><TransfersPage /></Gate>} />
+            <Route path="/inventory/transfers/:id" element={<Gate me={me} module="warehouses"><TransferView /></Gate>} />
+            <Route path="/inventory/adjustments" element={<Gate me={me} module="warehouses"><AdjustmentsPage /></Gate>} />
+            <Route path="/inventory/adjustments/:id" element={<Gate me={me} module="warehouses"><AdjustmentView /></Gate>} />
+            <Route path="/inventory/stocktakes" element={<Gate me={me} module="warehouses"><StocktakesPage /></Gate>} />
+            <Route path="/inventory/stocktakes/:id" element={<Gate me={me} module="warehouses"><StocktakeView /></Gate>} />
+            <Route path="/inventory/warehouses" element={<Gate me={me} module="warehouses"><WarehousesPage /></Gate>} />
+            <Route path="/maintenance/work-orders" element={<Gate me={me} module="maintenance"><WorkOrdersPage /></Gate>} />
+            <Route path="/maintenance/work-orders/:id" element={<Gate me={me} module="maintenance"><WorkOrderView /></Gate>} />
+            <Route path="/maintenance/plans" element={<Gate me={me} module="maintenance"><PlansPage /></Gate>} />
+            <Route path="/maintenance/costs" element={<Gate me={me} module="maintenance"><MaintenanceCosts /></Gate>} />
+            <Route path="/maintenance/vehicles/:id" element={<Gate me={me} module="maintenance"><VehicleHistory /></Gate>} />
             <Route path="/invoices" element={<Invoices />} />
             <Route path="/invoices/:id" element={<InvoiceView />} />
             <Route path="/aging" element={<AgingPage />} />
