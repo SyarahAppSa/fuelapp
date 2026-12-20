@@ -49,6 +49,11 @@ android {
         }
     }
 
+    // release lint («lintVital») crashes inside image_picker_android on CI's toolchain; lint runs in flutter analyze instead
+    lint {
+        checkReleaseBuilds = false
+    }
+
     buildTypes {
         release {
             signingConfig = if (keyProps.getProperty("storeFile") != null) signingConfigs.getByName("upload") else signingConfigs.getByName("debug")

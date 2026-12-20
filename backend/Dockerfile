@@ -4,6 +4,8 @@ COPY . .
 RUN dotnet publish src/FuelUp.Api/FuelUp.Api.csproj -c Release -o /out
 
 FROM mcr.microsoft.com/dotnet/aspnet:8.0
+# OS security fixes published after the base image was built (image scan blocks on fixable HIGH/CRITICAL)
+RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=build /out .
 # no secrets or settings files with credentials in the image: everything comes from the environment
