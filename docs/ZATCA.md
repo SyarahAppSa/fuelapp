@@ -219,7 +219,10 @@ public interface IEInvoiceEvents { Task AcceptedAsync(EInvoiceDocument d, Cancel
 | `zatca-e2e.mjs` (بيئة المطورين) | 39 / 39 |
 | `zatca-web.mjs` (المتصفح 1440 و390) | 25 / 25 |
 | `roles-matrix.mjs` | كل الفحوص ناجحة، بما فيها 21 صفًا جديدًا للفوترة الإلكترونية، وعزل الشركات على `/api/invoices/{id}/einvoice` |
-| `security.mjs` و`finance-gaps-web.mjs` و`exports-web.mjs` و`official-pdf.mjs` | انظر تقرير التسليم |
+| `security.mjs` | 117 / 117 |
+| `finance-gaps-web.mjs` | 68 / 68 |
+| `exports-web.mjs` | 36 / 36 (التشغيل الأول تعثّر عند تسجيل دخول حساب بلا صلاحية التصدير بعد انتهاء المهلة، ثم نجح كاملًا على قاعدة جديدة) |
+| `official-pdf.mjs` | 35 / 35 (الفاتورة بلا مستند إلكتروني تبقى «فاتورة ضريبية مبسطة» برمز المرحلة الأولى كما كانت) |
 
 تشغيل الاختبارات:
 
