@@ -212,7 +212,9 @@ section('12. HTTP hardening');
 const h = (await fetch(B + '/api/me', { headers: { authorization: 'Bearer ' + admin } })).headers;
 ok(h.get('x-content-type-options') === 'nosniff' && h.get('x-frame-options') === 'DENY' && /default-src 'none'/.test(h.get('content-security-policy') || '') && h.get('cache-control') === 'no-store', 'API answers carry nosniff, DENY framing, CSP, no-store');
 ok(!/\d/.test(h.get('server') || ''), 'Server header reveals no product version: ' + (h.get('server') || 'absent'));
+// One check either way, so the suite counts the same on a local HTTP run and on HTTPS staging.
 if (B.startsWith('https:')) ok(/max-age=31536000/.test(h.get('strict-transport-security') || ''), 'HTTPS: Strict-Transport-Security on API answers (browsers refuse plain HTTP afterwards)');
+else ok(!h.get('strict-transport-security'), 'plain HTTP: no Strict-Transport-Security header (RFC 6797 §7.2: sent over HTTPS only; staging checks it is present)');
 const pre = await fetch(B + '/api/trips', { method: 'OPTIONS', headers: { origin: 'https://evil.example', 'access-control-request-method': 'POST' } });
 ok(!pre.headers.get('access-control-allow-origin'), 'CORS: foreign origin not allowed');
 const bad = await fetch(B + '/api/trips', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + sup }, body: '{"broken": ' });
