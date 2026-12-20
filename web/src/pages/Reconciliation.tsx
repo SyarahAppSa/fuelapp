@@ -10,7 +10,7 @@ import { ApiError, api, blobUrl, download, post } from '../api'
 import { useAction } from '../ui'
 import { DEFAULT_SETTINGS, formatters, type CompanySettings } from '../company'
 import { CHAIN_DEF } from '../glossary'
-import { AsidePanel, Badge, Button, Card, Confirm, DataTable, DetailLayout, EmptyState, FactList, Field, Modal, PageHeader, Skeleton, StatusChip, type Tone } from '../ds'
+import { AsidePanel, Badge, Button, Card, Confirm, DataTable, DetailLayout, EmptyState, FactList, Field, Modal, PageHeader, Skeleton, StatusChip, type Tone, DocExport, type XField, type XSheet } from '../ds'
 
 type StageKey = 'requested' | 'loaded' | 'delivered' | 'receipt' | 'tank' | 'invoiced'
 interface Evidence { kind: 'photo' | 'document' | 'movement' | 'invoice'; label: string; attachmentId?: string; url?: string; at?: string; by?: string; canOpen: boolean; ref?: string }
@@ -25,6 +25,20 @@ interface TripRow {
 }
 interface InvoiceLine { id: string; lineNo: number; kind: 'Trip' | 'Charge'; tripId: string; description: string; qty: number; unitPrice: number; amount: number }
 interface Invoice { id: string; no: string; status: 'Draft' | 'Issued'; statusLabel: string; currency: string; vatRate: number; subtotal: number; vat: number; total: number; createdAt: string; createdBy?: string; issuedAt?: string; issuedBy?: string; lines: InvoiceLine[] }
+// «تنزيل Excel»: the order, the quantity at each stage, the trips with their first difference, charges and invoices
+const RECON_FIELDS: XField[] = [{ path: 'order.no', label: 'الطلب' }, { path: 'order.customerName', label: 'العميل' }, { path: 'order.site', label: 'الموقع' }, { path: 'order.typeLabel', label: 'النوع' },
+  { path: 'order.product', label: 'المنتج' }, { path: 'order.qtyRequested', label: 'المطلوب', type: 'number' }, { path: 'order.statusLabel', label: 'الحالة' }]
+const RECON_SHEETS: XSheet[] = [
+  { name: 'الكميات حسب المرحلة', rows: 'totals', columns: [{ path: 'label', label: 'المرحلة' }, { path: 'qty', label: 'الكمية', type: 'number' }] },
+  { name: 'الرحلات', rows: 'trips', columns: [{ path: 'no', label: 'الرحلة' }, { path: 'statusLabel', label: 'الحالة' }, { path: 'driver', label: 'السائق' }, { path: 'plate', label: 'الشاحنة' },
+    { path: 'tolerance', label: 'السماحية', type: 'number' }, { path: 'firstDiffLabel', label: 'أول فرق عند', fallback: 'متطابقة' }, { path: 'fillReport.no', label: 'تقرير التعبئة' },
+    { path: 'stages[].qty', label: 'كميات المراحل (مجموع)', type: 'number' }, { path: 'charges.length', label: 'الرسوم', type: 'count' }] },
+  { name: 'الرسوم', rows: 'trips[].charges[]', columns: [{ path: 'kindLabel', label: 'النوع' }, { path: 'amount', label: 'المبلغ', type: 'money', sum: true },
+    { path: 'status', label: 'الحالة', map: { Pending: 'بانتظار الاعتماد', Approved: 'معتمدة', Rejected: 'مرفوضة' } }, { path: 'note', label: 'ملاحظة' }, { path: 'createdAt', label: 'التاريخ', type: 'datetime' },
+    { path: 'decidedBy', label: 'قرّره' }, { path: 'invoiced', label: 'مفوترة', type: 'bool' }] },
+  { name: 'الفواتير', rows: 'invoices', columns: [{ path: 'no', label: 'الفاتورة' }, { path: 'statusLabel', label: 'الحالة' }, { path: 'subtotal', label: 'قبل الضريبة', type: 'money', sum: true },
+    { path: 'vat', label: 'الضريبة', type: 'money', sum: true }, { path: 'total', label: 'الإجمالي', type: 'money', sum: true }, { path: 'issuedAt', label: 'أُصدرت', type: 'date' }] },
+]
 interface Recon {
   order: { id: string; no: string; customerId: string; customerName: string; site: string; typeLabel: string; product: string; qtyRequested: number; tankId?: string; statusLabel: string }
   settings: CompanySettings
@@ -88,7 +102,7 @@ export default function Reconciliation() {
         title={<>مطابقة الشحنة <span className="num">{r.order.no}</span></>}
         chips={<><Badge tone="info" dot>{r.order.statusLabel}</Badge>{diffTrips > 0 ? <Badge tone="crit" icon={TriangleExclamationPoint}>فروق في {diffTrips} رحلة</Badge> : r.trips.length > 0 && <Badge tone="ok" icon={CircleCheck}>الكميات متطابقة</Badge>}</>}
         subtitle={<>{r.order.customerName} · {r.order.site} · {r.order.typeLabel} {r.order.product} · المطلوب <span className="num">{f.qty(r.order.qtyRequested)}</span></>}
-        actions={<span className="row noprint"><Button variant="quiet" icon={ArrowRight} onClick={() => nav(-1)}>رجوع</Button><Button icon={ClipboardList} to={`/orders/${r.order.id}`}>مركز الطلب</Button><Button variant="quiet" icon={Printer} onClick={() => window.print()}>طباعة</Button></span>} />
+        actions={<span className="row noprint"><DocExport print={false} title="مطابقة الشحنة" no={r.order.no} path={`/api/orders/${r.order.id}/reconciliation`} data={r} fields={RECON_FIELDS} sheets={RECON_SHEETS} /><Button variant="quiet" icon={ArrowRight} onClick={() => nav(-1)}>رجوع</Button><Button icon={ClipboardList} to={`/orders/${r.order.id}`}>مركز الطلب</Button><Button variant="quiet" icon={Printer} onClick={() => window.print()}>طباعة</Button></span>} />
       {act.banner}
       {openErr && <div className="err" role="alert" style={{ margin: '8px 0' }}>{openErr}</div>}
 

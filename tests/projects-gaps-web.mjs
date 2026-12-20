@@ -62,7 +62,8 @@ await P(admin, '/api/users', { username: contrUser, displayName: 'مهندس م�
 await login(contrUser, pass, 'web');   // enrol two-step verification once
 
 // ── browser ───────────────────────────────────────────────────────────────────────────────────────────────────────
-const browser = await pw.chromium.launch();
+// a UTF-8 locale: headless Chromium under LANG=C saves Arabic file names («مستخلص … .xlsx») as plain «download»
+const browser = await pw.chromium.launch({ env: { ...process.env, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8' } });
 const errors = [];
 async function session(user, password, { scheme = 'light', width = 1440, portal = false } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height: 1000 }, colorScheme: scheme, locale: 'ar-SA', acceptDownloads: true });

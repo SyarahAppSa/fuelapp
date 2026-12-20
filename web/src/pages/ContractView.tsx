@@ -12,7 +12,7 @@ import { BadgeCheck, CalendarRange, ChevronLeft, ChevronRight, FilePlus2, FileSi
 import { api, can, download, post, upload } from '../api'
 import { useMe } from '../App'
 import { useAction } from '../ui'
-import { Alert, Badge, Button, Card, DataTable, EmptyState, Field, FactList, Modal, PageHeader, StageTimeline, StatStrip, StatTile, Tabs } from '../ds'
+import { Alert, Badge, Button, Card, DataTable, EmptyState, Field, FactList, Modal, PageHeader, StageTimeline, StatStrip, StatTile, Tabs, selectColumn, type Column, type Selection, DocExport, type XField, type XSheet } from '../ds'
 import { CONTRACT_TONE, VERSION_TONE, Validity, addDays, sr, today, type Contract, type VersionStatus } from '../sales'
 import { ContractForm, ContractTariffs } from './Contracts'
 import { ContractItems } from './Projects'
@@ -56,6 +56,24 @@ const qty = (v?: number | null) => v == null ? '—' : n0.format(v)
 const when = (iso?: string) => iso ? new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Riyadh', dateStyle: 'short', timeStyle: 'short' }).format(new Date(iso)) : '—'
 export const STATE_TONE: Record<InvoiceListRow['state'], 'neutral' | 'warn' | 'info' | 'ok'> = { draft: 'neutral', open: 'warn', partial: 'info', paid: 'ok' }
 
+const CONTRACT_FIELDS: XField[] = [
+  { path: 'contract.no', label: 'رقم العقد' }, { path: 'contract.title', label: 'العنوان' }, { path: 'contract.customerName', label: 'العميل' },
+  { path: 'contract.statusLabel', label: 'الحالة' }, { path: 'current.no', label: 'الإصدار الساري', type: 'int' as const }, { path: 'current.signedOn', label: 'تاريخ التوقيع', type: 'date' as const },
+  { path: 'current.signedByName', label: 'وقّعه' }, { path: 'contract.from', label: 'السريان من', type: 'date' as const }, { path: 'contract.to', label: 'السريان إلى', type: 'date' as const, fallback: 'مفتوح' },
+  { path: 'contract.paymentDays', label: 'مهلة السداد (يوم)', type: 'int' as const },
+  { path: 'contract.bundleQty', label: 'الباقة', type: 'number' as const }, { path: 'contract.bundleUnit', label: 'وحدة الباقة', map: { Trips: 'رحلة', Liters: 'لتر' } },
+  { path: 'contract.bundleFrom', label: 'الباقة من', type: 'date' as const }, { path: 'contract.bundleTo', label: 'الباقة إلى', type: 'date' as const }, { path: 'contract.bundlePrice', label: 'سعر الباقة (ر.س)', type: 'money' as const },
+  { path: 'contract.weeklyTrips', label: 'حجز رحلات/أسبوع', type: 'int' as const }, { path: 'contract.supportTerms', label: 'شروط الدعم' }, { path: 'contract.notes', label: 'ملاحظات' },
+  { path: 'contract.createdBy', label: 'أنشأه' },
+]
+const CONTRACT_SHEETS: XSheet[] = [
+  { name: 'تعرفة الإصدار الساري', rows: 'current.tariffs', columns: [{ path: 'side', label: 'النوع', map: { Sell: 'بيع', Buy: 'شراء (ناقل)', Allowance: 'رد السائق' } }, { path: 'lane', label: 'المسار' },
+    { path: 'rate', label: 'السعر (ر.س)', type: 'number' as const }, { path: 'basis', label: 'الوحدة', map: { PerLiter: 'للتر', PerTrip: 'للرحلة' } }, { path: 'from', label: 'من', type: 'date' as const }, { path: 'to', label: 'إلى', type: 'date' as const }] },
+  { name: 'توزيع الحجز', rows: 'contract.allocations', columns: [{ path: 'siteName', label: 'الموقع' }, { path: 'tripsPerWeek', label: 'رحلات/أسبوع', type: 'int' as const, sum: true }] },
+  { name: 'الطلبات', rows: 'orders', columns: [{ path: 'no', label: 'الطلب' }, { path: 'site', label: 'الموقع' }, { path: 'qtyRequested', label: 'المطلوب (لتر)', type: 'number' as const, sum: true }, { path: 'statusLabel', label: 'الحالة' }, { path: 'createdAt', label: 'التاريخ', type: 'date' as const }] },
+  { name: 'السجل', rows: 'history', columns: [{ path: 'at', label: 'الوقت', type: 'datetime' as const }, { path: 'versionNo', label: 'الإصدار', type: 'int' as const }, { path: 'action', label: 'الإجراء' }, { path: 'by', label: 'بواسطة' }, { path: 'note', label: 'ملاحظة' }] },
+]
+
 export default function ContractView() {
   const { id = '' } = useParams()
   const { data: me } = useMe()
@@ -81,7 +99,8 @@ export default function ContractView() {
         chips={<span className="row" style={{ gap: 6, flexWrap: 'wrap' }}><Badge tone={CONTRACT_TONE[c.status]} dot data-status={c.status}>{c.statusLabel}</Badge>
           {c.inForce && <span className="sl-tag ok">نافذ اليوم</span>}
           {d.inForceVersion && <span className="sl-tag" data-in-force={d.inForceVersion}>الساري: الإصدار <span className="num">{d.inForceVersion}</span></span>}
-          {open && <Badge tone={VERSION_TONE[open.status]} data-open-version={open.status}>{`الإصدار ${open.no}: ${open.statusLabel}`}</Badge>}</span>} />
+          {open && <Badge tone={VERSION_TONE[open.status]} data-open-version={open.status}>{`الإصدار ${open.no}: ${open.statusLabel}`}</Badge>}</span>}
+        actions={<DocExport title="عقد" no={c.no} path={`/api/contracts/${c.id}`} data={d} date={c.from} fields={CONTRACT_FIELDS} sheets={CONTRACT_SHEETS} />} />
       <div className="adm-pagetabs"><Tabs label="أقسام العقد" value={tab} onChange={setTab} items={tabs} /></div>
       {tab === 'terms' && <TermsTab d={d} edit={edit} onVersions={() => setTab('versions')} />}
       {tab === 'tariffs' && <Card><ContractTariffs contract={c} edit={edit} /></Card>}
@@ -331,19 +350,29 @@ function AttachDialog({ cid, no, signedOnly, onClose }: { cid: string; no: numbe
 
 // ───────────── الفواتير ─────────────
 
-export function InvoiceRows({ rows, empty, showCustomer = true }: { rows?: InvoiceListRow[]; empty: ReactNode; showCustomer?: boolean }) {
+/** Columns of an invoice list (the register and a contract's invoices); `x` = the same values in «تنزيل Excel». */
+export function invoiceColumns(showCustomer = true, sel?: Selection, rows?: InvoiceListRow[]): Column<InvoiceListRow>[] {
+  return [
+    ...(sel ? [selectColumn(sel, rows, (r: InvoiceListRow) => r.id, 'تحديد الفاتورة')] : []),
+    { key: 'no', header: 'الفاتورة', sm: 'lead', render: r => <span className="sl-lane"><b className="num">{r.no}</b><span className="num">{r.orderNo ?? ''}{r.contractNo ? ` · ${r.contractNo}` : ''}</span></span>,
+      x: [{ path: 'no' }, { path: 'orderNo', label: 'الطلب' }, { path: 'contractNo', label: 'العقد' }] },
+    ...(showCustomer ? [{ key: 'cu', header: 'العميل', render: (r: InvoiceListRow) => r.customerName, x: { path: 'customerName' } }] : []),
+    { key: 'd', header: 'الإصدار / الاستحقاق', render: r => r.state === 'draft' ? <span className="sub">لم تصدر</span>
+      : <span className="sl-lane"><span className="num">{r.issueDate}</span><span className={r.overdue ? 'sl-neg' : undefined}>يستحق <span className="num">{r.dueDate}</span>{r.overdue && <> · متأخرة <b className="num">{r.daysOverdue}</b> يوم</>}</span></span>,
+      x: [{ path: 'issueDate', label: 'تاريخ الإصدار', type: 'date' }, { path: 'paymentDays', label: 'مهلة السداد (يوم)', type: 'int' }, { path: 'dueDate', label: 'تاريخ الاستحقاق', type: 'date' },
+        { path: 'daysOverdue', label: 'أيام التأخير', type: 'int' }] },
+    { key: 't', header: 'الإجمالي', num: true, render: r => <span className="num">{sr(r.total)}</span>,
+      x: [{ path: 'subtotal', label: 'قبل الضريبة', type: 'money', sum: true }, { path: 'vat', label: 'الضريبة', type: 'money', sum: true }, { path: 'total', label: 'الإجمالي', type: 'money', sum: true }] },
+    { key: 'c', header: 'المحصل', num: true, sm: 'hide', render: r => <span className="num">{sr(r.collected)}</span>, x: { path: 'collected', type: 'money', sum: true } },
+    { key: 'o', header: 'المتبقي', num: true, render: r => <b className="num" data-outstanding={r.outstanding}>{sr(r.outstanding)}</b>, x: { path: 'outstanding', type: 'money', sum: true } },
+    { key: 's', header: 'الحالة', sm: 'full', render: r => <span className="row" style={{ gap: 6 }}><Badge tone={STATE_TONE[r.state]} dot>{r.stateLabel}</Badge>{r.overdue && <span className="chip tone-crit">متأخرة</span>}</span>,
+      x: [{ path: 'stateLabel' }, { path: 'overdue', label: 'متأخرة', type: 'bool' }] },
+  ]
+}
+export function InvoiceRows({ rows, empty, showCustomer = true, sel }: { rows?: InvoiceListRow[]; empty: ReactNode; showCustomer?: boolean; sel?: Selection }) {
   const nav = useNavigate()
   return <DataTable rows={rows} rowKey={r => r.id} onRowClick={r => nav(`/invoices/${r.id}`)} rowAttrs={r => ({ 'data-id': r.id, 'data-state': r.state })} empty={empty}
-    rowClass={r => r.overdue ? 'flag' : r.state === 'draft' ? 'warnrow' : undefined} columns={[
-      { key: 'no', header: 'الفاتورة', sm: 'lead', render: r => <span className="sl-lane"><b className="num">{r.no}</b><span className="num">{r.orderNo ?? ''}{r.contractNo ? ` · ${r.contractNo}` : ''}</span></span> },
-      ...(showCustomer ? [{ key: 'cu', header: 'العميل', render: (r: InvoiceListRow) => r.customerName }] : []),
-      { key: 'd', header: 'الإصدار / الاستحقاق', render: r => r.state === 'draft' ? <span className="sub">لم تصدر</span>
-        : <span className="sl-lane"><span className="num">{r.issueDate}</span><span className={r.overdue ? 'sl-neg' : undefined}>يستحق <span className="num">{r.dueDate}</span>{r.overdue && <> · متأخرة <b className="num">{r.daysOverdue}</b> يوم</>}</span></span> },
-      { key: 't', header: 'الإجمالي', num: true, render: r => <span className="num">{sr(r.total)}</span> },
-      { key: 'c', header: 'المحصل', num: true, sm: 'hide', render: r => <span className="num">{sr(r.collected)}</span> },
-      { key: 'o', header: 'المتبقي', num: true, render: r => <b className="num" data-outstanding={r.outstanding}>{sr(r.outstanding)}</b> },
-      { key: 's', header: 'الحالة', sm: 'full', render: r => <span className="row" style={{ gap: 6 }}><Badge tone={STATE_TONE[r.state]} dot>{r.stateLabel}</Badge>{r.overdue && <span className="chip tone-crit">متأخرة</span>}</span> },
-    ]} />
+    rowClass={r => r.overdue ? 'flag' : r.state === 'draft' ? 'warnrow' : undefined} columns={invoiceColumns(showCustomer, sel, rows)} />
 }
 
 function InvoicesTab({ inv }: { inv: NonNullable<Detail['invoices']> }) {

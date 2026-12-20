@@ -5,8 +5,8 @@ import { useQuery } from '@tanstack/react-query'
 import { ArrowRight, Gauge, History, MapPin, Package, Pencil, Printer, QrCode, Route, Truck, Zap } from 'lucide-react'
 import { api, ksa, post } from '../api'
 import { useAction } from '../ui'
-import { ActionMenu, Alert, AsidePanel, Badge, Button, Card, CellText, Collapsible, DataTable, DetailLayout, Drawer, FactList, Field, PageHeader, Skeleton } from '../ds'
-import { day, fateOf, money, num, parseHolder, qrDataUrl, str, useMeta, useParts, type Movement, type Part, type PartStatus, type Transfer } from '../custody'
+import { ActionMenu, Alert, AsidePanel, Badge, Button, Card, CellText, Collapsible, DataTable, DetailLayout, DocExport, Drawer, FactList, Field, PageHeader, Skeleton, type XSheet } from '../ds'
+import { MOVE_X, PART_X, TRANSFER_X, day, fateOf, money, num, parseHolder, qrDataUrl, str, useMeta, useParts, type Movement, type Part, type PartStatus, type Transfer } from '../custody'
 import { FateFields, HolderSelect, PartPicker, VehicleSelect, WarehouseSelect, WoOrReason } from './CustodyForms'
 import { MovesTable, TransfersTable } from './Custody'
 import { PartChip } from './adminKit'
@@ -17,6 +17,14 @@ interface Detail {
   meter?: { id: string; serial: string; kind?: string; lastCalibration?: string; nextCalibration?: string }; meterResets: { at: string; type: string; reason: string; newBaseline: number }[]
   life: { plate: string; position?: string; from: string; to?: string; days: number; km?: number; hours?: number; endReason?: string }[]; totalKm: number; totalDays: number
 }
+
+const PART_FIELDS = PART_X.map(c => ({ ...c, path: `part.${c.path}`, sum: undefined }))
+const PART_SHEETS: XSheet[] = [
+  { name: 'سجل الحركات', rows: 'movements', columns: MOVE_X }, { name: 'التسليمات', rows: 'transfers', columns: TRANSFER_X },
+  { name: 'فترات التركيب', rows: 'life', columns: [{ path: 'plate', label: 'الشاحنة' }, { path: 'position', label: 'الموضع' }, { path: 'from', label: 'من', type: 'date' }, { path: 'to', label: 'إلى', type: 'date' },
+    { path: 'days', label: 'الأيام', type: 'int', sum: true }, { path: 'km', label: 'الكيلومترات', type: 'number', sum: true }, { path: 'hours', label: 'الساعات', type: 'number', sum: true }, { path: 'endReason', label: 'سبب الانتهاء' }] },
+  { name: 'تصفير العداد', rows: 'meterResets', columns: [{ path: 'at', label: 'الوقت', type: 'datetime' }, { path: 'type', label: 'النوع' }, { path: 'reason', label: 'السبب' }, { path: 'newBaseline', label: 'القراءة الجديدة', type: 'number' }] },
+]
 
 const actionsFor: Record<PartStatus, [string, string][]> = {
   Stock: [['issue', 'صرف عهدة لشخص'], ['install', 'تركيب على شاحنة'], ['transfer', 'نقل لمستودع آخر'], ['repair', 'إرسال للإصلاح'], ['claim', 'مطالبة ضمان'], ['damaged', 'تسجيل تالف'], ['lost', 'تسجيل مفقود'], ['scrap', 'إتلاف معتمد'], ['inspect', 'فحص دوري']],
@@ -111,6 +119,7 @@ export default function PartView() {
         title={<span className="num">{p.internalNo}</span>} chips={<PartChip s={p.status} label={p.statusLabel} />}
         subtitle={<>{p.name} · <span className="num">{p.serial ?? 'بدون رقم مصنع'}</span>{p.location ? <> · {p.location}</> : ''}</>}
         actions={<><Button icon={Printer} onClick={() => window.print()}>طباعة السجل</Button>
+          <DocExport print={false} title="سجل العهدة" no={p.internalNo} path={`/api/custody/parts/${p.id}`} data={d} fields={PART_FIELDS} sheets={PART_SHEETS} />
           <ActionMenu items={[{ label: 'طباعة الملصق', icon: QrCode, onClick: () => nav(`/custody/labels?ids=${p.id}`) }, { label: 'كل القطع', icon: Package, to: '/custody?tab=parts' }, { label: 'رجوع', icon: ArrowRight, onClick: () => nav(-1) }]} /></>} />
       <DetailLayout className="pv-detail" main={main} aside={aside} />
     </>

@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { CircleCheck, ClipboardList, ExternalLink, Droplet, Droplets, FileText, Gauge, History, Plus, Route, Scale, TriangleExclamationPoint, UserRoundCog, X, XCircle, Archive } from 'lucide-react'
 import { NextActorChip, type NextActor } from '../work'
@@ -11,7 +11,8 @@ import { CheckNotice, PhaseChip, RefusalView } from '../readiness'
 import { PHASES, useReadinessCheck } from '../readinessData'
 import { DEF, TERMS } from '../glossary'
 import { DayChart, Donut, InsightBand, InsightCard, RankBars, TrendKey, compact, daysText, type Slice } from '../ds'
-import { Alert, Badge, Button, Card, CellText, DataTable, Drawer, Field, Hint, ListCard, PageHeader, Pager, PersonCell, QtyFlow, Skeleton, StatStrip, StatTile, StatusCell, StatusChip, StatusTabs, fullDate, shortDate, type Column } from '../ds'
+import { Alert, Badge, Button, Card, CellText, DataTable, Drawer, Field, Hint, ListCard, PageHeader, Pager, PersonCell, QtyFlow, Skeleton, StatStrip, StatTile, StatusCell, StatusChip, StatusTabs, fullDate, shortDate, type Column,
+  ExportButton, Toolbar, xcols, selectColumn, useSelection, statusMap } from '../ds'
 
 const STATUS_LABEL: Record<TripStatus, string> = {
   WaitingLoad: 'بانتظار التحميل', Loaded: 'محمّلة', EnRoute: 'في الطريق', Arrived: 'وصلت', Unloading: 'قيد التفريغ',
@@ -57,18 +58,34 @@ export default function Trips() {
   const { data: me } = useMe()
   const [creating, setCreating] = useState(false)
 
+  const sel = useSelection()
+  useEffect(() => { sel.clear() }, [fq])   // eslint-disable-line react-hooks/exhaustive-deps
   const cols: Column<TripView>[] = [
-    { key: 'no', header: 'رقم الرحلة', sm: 'lead', render: v => <CellText main={<Link to={`/trips/${v.trip.id}`} className="num" onClick={e => e.stopPropagation()} data-trip-link>{v.trip.no}</Link>} strong sub={<span title={fullDate(v.trip.createdAt)}>{shortDate(v.trip.createdAt, false)}</span>} /> },
-    { key: 'order', header: 'طلب العميل', render: v => v.orderNo && v.trip.orderId ? <Link className="num" to={`/orders/${v.trip.orderId}`} onClick={e => e.stopPropagation()}>{v.orderNo}</Link> : <span className="sub">—</span> },
+    selectColumn(sel, isLoading ? undefined : data?.items, v => v.trip.id, 'تحديد الرحلة'),
+    { key: 'no', header: 'رقم الرحلة', sm: 'lead', render: v => <CellText main={<Link to={`/trips/${v.trip.id}`} className="num" onClick={e => e.stopPropagation()} data-trip-link>{v.trip.no}</Link>} strong sub={<span title={fullDate(v.trip.createdAt)}>{shortDate(v.trip.createdAt, false)}</span>} />,
+      x: [{ path: 'trip.no' }, { path: 'trip.createdAt', label: 'تاريخ الإنشاء', type: 'datetime' }] },
+    { key: 'order', header: 'طلب العميل', render: v => v.orderNo && v.trip.orderId ? <Link className="num" to={`/orders/${v.trip.orderId}`} onClick={e => e.stopPropagation()}>{v.orderNo}</Link> : <span className="sub">—</span>,
+      x: [{ path: 'orderNo' }, { path: 'customerRef', label: 'أمر الشراء لدى العميل' }] },
     { key: 'st', header: 'الحالة', render: v => <StatusCell tone="crit" reasons={[v.staleReason]} chip={<span className="tr-st"><StatusChip kind="trip" value={v.trip.status} label={v.statusLabel} />
-      {(v.phase === 'stale' || v.phase === 'upcoming') && <PhaseChip phase={v.phase} label={v.phaseLabel} reason={v.staleReason} />}</span>} /> },
-    { key: 'cust', header: 'العميل', render: v => <CellText main={v.trip.snapshot?.customerName ?? '—'} sub={v.trip.snapshot?.site} /> },
-    { key: 'drv', header: 'السائق / المركبة', render: v => <PersonCell name={v.trip.snapshot?.driverName} sub={v.trip.snapshot?.plate} /> },
+      {(v.phase === 'stale' || v.phase === 'upcoming') && <PhaseChip phase={v.phase} label={v.phaseLabel} reason={v.staleReason} />}</span>} />,
+      x: [{ path: 'statusLabel' }, { path: 'phaseLabel', label: 'التصنيف' }, { path: 'staleReason', label: 'سبب التصنيف' }] },
+    { key: 'cust', header: 'العميل', render: v => <CellText main={v.trip.snapshot?.customerName ?? '—'} sub={v.trip.snapshot?.site} />,
+      x: [{ path: 'trip.snapshot.customerName' }, { path: 'trip.snapshot.site', label: 'الموقع' }, { path: 'trip.snapshot.stationName', label: 'موقع التحميل' }] },
+    { key: 'drv', header: 'السائق / المركبة', render: v => <PersonCell name={v.trip.snapshot?.driverName} sub={v.trip.snapshot?.plate} />,
+      x: [{ path: 'trip.snapshot.driverName', label: 'السائق' }, { path: 'trip.snapshot.plate', label: 'المركبة' }] },
     { key: 'q', header: <>{TERMS.loaded} ← {TERMS.delivered} <Hint text={DEF.loadedVsDelivered} /></>, smLabel: 'الكميات', title: DEF.loadedVsDelivered,
       className: v => v.reconciliation.differenceFlag ? 'diff' : undefined,
       render: v => <CellText main={<QtyFlow loaded={v.reconciliation.loaded} delivered={v.reconciliation.delivered} diff={v.reconciliation.difference} flagged={v.reconciliation.differenceFlag} fmt={fmt} />}
-        sub={v.reconciliation.receipt != null ? <>{TERMS.receipt} <span className="num" data-q="receipt">{fmt(v.reconciliation.receipt)}</span></> : undefined} /> },
+        sub={v.reconciliation.receipt != null ? <>{TERMS.receipt} <span className="num" data-q="receipt">{fmt(v.reconciliation.receipt)}</span></> : undefined} />,
+      x: [{ path: 'reconciliation.loaded', label: `${TERMS.loaded} (لتر)`, type: 'number', sum: true }, { path: 'reconciliation.delivered', label: `${TERMS.delivered} (لتر)`, type: 'number', sum: true },
+        { path: 'reconciliation.difference', label: 'الفرق (لتر)', type: 'number', sum: true }, { path: 'reconciliation.differenceFlag', label: 'خارج السماحية', type: 'bool' },
+        { path: 'reconciliation.receipt', label: `${TERMS.receipt} (لتر)`, type: 'number', sum: true }] },
   ]
+  const xextra = [{ path: 'trip.product', label: 'المنتج' }, { path: 'trip.qtyRequested', label: 'المطلوب (لتر)', type: 'number' as const, sum: true },
+    { path: 'trip.loading.docNo', label: 'سند التحميل' }, { path: 'trip.loading.at', label: 'وقت التحميل', type: 'datetime' as const },
+    { path: 'trip.deliveries[].receiptNo', label: 'سندات الاستلام' }, { path: 'trip.approvedAt', label: 'وقت الاعتماد', type: 'datetime' as const }, { path: 'trip.sourceRef', label: 'المرجع' }]
+  const exportBtn = <ExportButton title="الرحلات" path={`/api/trips?${fq}`} columns={xcols(cols, xextra)} selected={sel.ids} onClearSelection={sel.clear}
+    filters={[phase && `التصنيف: ${statusMap('phase')[phase] ?? phase}`, ...chips, vehicleId && 'مركبة واحدة'].filter(Boolean).join(' · ')} />
 
   return (
     <>
@@ -103,11 +120,11 @@ export default function Trips() {
             return { key: k, label: <><i className={`dot ph-${k}`} aria-hidden />{l}</>, count: n ?? (phase === k && data ? fmt(data.total) : undefined), tone: k === 'stale' && n ? 'crit' as const : undefined, className: k === 'stale' && n ? 'crit' : undefined }
           }),
         ]} />}
-        toolbar={(chips.length > 0 || vehicleId) && <div className="filter-chips tr-filters" data-filters={chips.length > 0 ? '' : undefined}>
+        toolbar={<Toolbar end={exportBtn}>{(chips.length > 0 || vehicleId) && <div className="filter-chips tr-filters" data-filters={chips.length > 0 ? '' : undefined}>
           {chips.map(c => <span key={c} className="chip tone-info">{c}</span>)}
           {vehicleId && <span className="chip tone-brand">رحلات مركبة واحدة <button type="button" className="tr-x" aria-label="كل المركبات" onClick={() => edit({ vehicle: null })}><X size={12} /></button></span>}
           {chips.length > 0 && <span className="sub num" data-total={data?.total}>({data?.total ?? '…'} رحلة)</span>}
-          <Button variant="quiet" size="sm" icon={X} onClick={() => { setParams({}); setPage(1) }}>إزالة الفلاتر</Button></div>}
+          <Button variant="quiet" size="sm" icon={X} onClick={() => { setParams({}); setPage(1) }}>إزالة الفلاتر</Button></div>}</Toolbar>}
         footer={data && data.total > 0 && <Pager page={page} size={data.size} total={data.total} onPage={setPage} unit="رحلة" />}>
         <DataTable columns={cols} rows={isLoading ? undefined : data?.items} loading={isLoading} error={error} rowKey={v => v.trip.id}
           onRowClick={v => setOpen(v.trip.id)} rowClass={v => v.reconciliation.differenceFlag || v.phase === 'stale' ? 'flag' : undefined} rowAttrs={v => ({ 'data-id': v.trip.id })} empty="لا توجد رحلات مطابقة." />

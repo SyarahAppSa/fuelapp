@@ -153,13 +153,37 @@ export async function upload<T>(path: string, body: FormData): Promise<T> {
   return res.json()
 }
 
-/** Downloads a server-generated file (Excel) with the current token. */
-export async function download(path: string, filename: string) {
-  const res = await raw(path)
-  if (!res.ok) throw new ApiError(res.status, 'تعذر التنزيل.')
-  const url = URL.createObjectURL(await res.blob())
-  const a = Object.assign(document.createElement('a'), { href: url, download: filename })
-  a.click(); URL.revokeObjectURL(url)
+/** The file name a server answer gives in Content-Disposition (RFC 5987 «filename*=UTF-8''…» first, then the plain «filename=»). */
+export function dispositionName(cd: string | null): string | undefined {
+  if (!cd) return undefined
+  const star = /filename\*\s*=\s*([^']*)'[^']*'([^;]+)/i.exec(cd)
+  if (star) { try { return decodeURIComponent(star[2].trim().replace(/^"|"$/g, '')) } catch { /* malformed: fall through */ } }
+  const plain = /filename\s*=\s*("([^"]*)"|[^;]+)/i.exec(cd)
+  return plain ? (plain[2] ?? plain[1]).trim() : undefined
+}
+
+/** Saves a blob under a name. The old helper clicked a detached link and revoked the object URL in the same tick: Firefox ignores a click
+ *  on a link outside the document, and Safari / Firefox can cancel a download whose URL is revoked before it starts. The link is now attached
+ *  to the page and the URL revoked a minute later. */
+export function saveBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob)
+  const a = Object.assign(document.createElement('a'), { href: url, download: filename, rel: 'noopener' })
+  a.style.display = 'none'
+  document.body.appendChild(a); a.click(); a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 60_000)
+}
+
+/** Downloads a server-generated file (Excel) with the current token. `filename` is the name the page knows (Arabic page + date);
+ *  without it the server's Content-Disposition name is used. Returns the name the file was saved under. */
+export async function download(path: string, filename?: string, headers?: Record<string, string>): Promise<string> {
+  const res = await raw(path, headers ? { headers } : {})
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}))
+    throw new ApiError(res.status, body.error || (res.status === 403 ? 'ليست لديك صلاحية التنزيل.' : 'تعذر التنزيل.'))
+  }
+  const name = filename || dispositionName(res.headers.get('content-disposition')) || 'file'
+  saveBlob(await res.blob(), name)
+  return name
 }
 
 /** UI hint only. The server re-checks every permission on every request. */

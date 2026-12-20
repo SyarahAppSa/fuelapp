@@ -6,10 +6,18 @@ import { CircleCheck, Hourglass, Package, PackageCheck, UserRound, X } from 'luc
 import { api, ksa, post } from '../api'
 import { useAction } from '../ui'
 import type { Transfer } from '../custody'
-import { Badge, Button, Card, EmptyState, PageHeader, Skeleton } from '../ds'
+import { Badge, Button, Card, DocExport, EmptyState, PageHeader, Skeleton, type XSheet } from '../ds'
+import { TRANSFER_X } from '../custody'
 import { ReasonModal } from './adminKit'
 
 interface Mine { parts: { id: string; internalNo: string; serial?: string; name: string; holderSince?: string; condition?: string }[]; quantities: { catalogId: string; name: string; unit?: string; qty: number; since: string }[]; pending: Transfer[] }
+
+const MINE_SHEETS: XSheet[] = [
+  { name: 'القطع في عهدتي', rows: 'parts', columns: [{ path: 'internalNo', label: 'رقم القطعة' }, { path: 'serial', label: 'رقم المصنع' }, { path: 'name', label: 'القطعة' },
+    { path: 'holderSince', label: 'منذ', type: 'date' }, { path: 'condition', label: 'الحالة' }] },
+  { name: 'مواد بالكمية', rows: 'quantities', columns: [{ path: 'name', label: 'الصنف' }, { path: 'qty', label: 'الكمية', type: 'number', sum: true }, { path: 'unit', label: 'الوحدة' }, { path: 'since', label: 'منذ', type: 'date' }] },
+  { name: 'بانتظار تأكيدي', rows: 'pending', columns: TRANSFER_X },
+]
 
 export default function MyCustody() {
   const q = useQuery({ queryKey: ['custody', 'my'], queryFn: () => api<Mine>('/api/custody/my') })
@@ -20,6 +28,7 @@ export default function MyCustody() {
   return (
     <div className="my-cus">
       <PageHeader title="عهدتي" icon={PackageCheck} subtitle="ما في عهدتك الآن، والتسليمات التي تنتظر تأكيد استلامك."
+        actions={m && <DocExport title="كشف عهدتي" path="/api/custody/my" data={m} fields={[{ path: 'parts.length', label: 'قطع', type: 'count' }, { path: 'quantities.length', label: 'أصناف بالكمية', type: 'count' }, { path: 'pending.length', label: 'بانتظار التأكيد', type: 'count' }]} sheets={MINE_SHEETS} />}
         chips={m && <>
           <Badge tone={m.pending.length ? 'warn' : 'ok'} dot icon={Hourglass}>{m.pending.length ? <>بانتظار تأكيدك <b className="num">{m.pending.length}</b></> : 'لا شيء بانتظار تأكيدك'}</Badge>
           <Badge tone="neutral" icon={Package}>في عهدتي <b className="num">{held}</b> · <span className="num">{m.parts.length}</span> قطعة · <span className="num">{m.quantities.length}</span> صنف بالكمية</Badge>

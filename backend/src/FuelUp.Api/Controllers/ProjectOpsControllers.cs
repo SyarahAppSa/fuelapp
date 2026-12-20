@@ -239,7 +239,7 @@ public class CostCenterController(FuelUpDb db, ActorAccessor actor, ProfitServic
     {
         var a = await actor.GetAsync(); a.Require(Section.Costs, PermissionLevel.View);
         var withItems = db.ContractItems.Select(i => i.ContractId);
-        var contracts = await db.Contracts.Where(c => withItems.Contains(c.Id) || db.Orders.Any(o => o.ContractId == c.Id)).OrderByDescending(c => c.CreatedAt).Take(200).ToListAsync();
+        var contracts = await db.Contracts.Where(c => withItems.Contains(c.Id) || db.Orders.Any(o => o.ContractId == c.Id)).OrderByDescending(c => c.CreatedAt).Take(ExportMode.Cap(HttpContext, 200)).ToListAsync();
         var list = new List<object>();
         foreach (var c in contracts)
         {

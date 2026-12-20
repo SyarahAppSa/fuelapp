@@ -222,7 +222,7 @@ await page.locator('tr[data-id]').first().waitFor({ timeout: 20000 });
 check(await page.locator('.sl-fig.est').count() > 0, 'estimated figures marked');
 const tip = await page.locator('tr[data-id] .sl-fig.est').first().getAttribute('title');
 check(/تقديري/.test(tip), `estimated figure tooltip: ${tip}`);
-const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'تصدير Excel' }).click()]);
+const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'تنزيل Excel' }).click()]);
 const file = `${OUT}/trip-profit.xlsx`; await dl.saveAs(file);
 check(fs.readFileSync(file).subarray(0, 2).toString() === 'PK' && fs.statSync(file).size > 3000, `Excel downloaded (${dl.suggestedFilename()}, ${fs.statSync(file).size} bytes)`);
 await page.getByRole('tab', { name: 'حسب الشاحنة' }).click();
@@ -230,7 +230,7 @@ await page.locator('tr[data-id]').first().waitFor({ timeout: 20000 });
 await page.locator('tr[data-id]').first().click();
 await page.locator('[data-drill]').waitFor();
 check(page.url().includes('vehicleId='), 'truck row drills into its trips');
-const [dl2] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'تصدير Excel' }).click()]);
+const [dl2] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'تنزيل Excel' }).click()]);
 const f2 = `${OUT}/trip-profit-truck.xlsx`; await dl2.saveAs(f2);
 check(fs.readFileSync(f2).subarray(0, 2).toString() === 'PK', 'trip Excel with truck filter downloaded');
 

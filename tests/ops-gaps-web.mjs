@@ -96,7 +96,7 @@ await shot(p, 'trip-staged-light');
 
 // drawer → page
 await go(p, '/trips', '[data-trip-link]');
-await p.locator(`tr[data-id="${st.T.id}"] td`).nth(2).click();
+await p.locator(`tr[data-id="${st.T.id}"] td`).nth(3).click();   // the status cell (0 = «تحديد» checkbox, 1 = trip no link, 2 = order link)
 ok(await p.waitForSelector('[data-open-page]', { timeout: 8000 }).then(() => true).catch(() => false), 'the trip drawer offers «فتح صفحة الرحلة»');
 
 // contract waiting tariff

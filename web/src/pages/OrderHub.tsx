@@ -9,7 +9,7 @@ import { Field, useAction, useBlobs } from '../ui'
 import { DEF, TERMS } from '../glossary'
 import { dateOnly, fillChip, fillLabel, sar, type Hub, type HubTrip } from '../orders'
 import { ArrowRight, Ban, Building, Camera, CircleCheck, ClipboardList, Clock, Droplets, History, Link2, Pencil, Printer, Scale, Truck } from 'lucide-react'
-import { ActionMenu, AsidePanel, Button, Card, Collapsible, DataTable, DateCell, DetailLayout, FactList, Hint, PageHeader, PhotoGallery, PhotoTile, Progress, Skeleton, StatusChip, Tooltip, useLightbox, type Column } from '../ds'
+import { ActionMenu, AsidePanel, Button, Card, Collapsible, DataTable, DateCell, DetailLayout, FactList, Hint, PageHeader, PhotoGallery, PhotoTile, Progress, Skeleton, StatusChip, Tooltip, useLightbox, type Column, DocExport } from '../ds'
 import { OrderForm } from './Orders'
 import { NextActorChip, OrderDocsPanel } from '../work'
 
@@ -169,6 +169,7 @@ export default function OrderHub() {
             { label: 'رجوع', icon: ArrowRight, onClick: () => nav(-1) },
             { label: 'إلغاء الطلب', icon: Ban, onClick: () => toggle('cancel'), hidden: !edit, danger: true, pressed: mode === 'cancel' },
           ]} />
+          <DocExport title="طلب عميل" no={o.no} path={`/api/orders/${o.id}`} data={h} date={o.createdAt} fields={ORDER_FIELDS} sheets={ORDER_SHEETS} />
         </>} />
       {act.banner}
       <DetailLayout className="hub-detail" main={main} aside={aside} />
@@ -176,3 +177,27 @@ export default function OrderHub() {
     </>
   )
 }
+
+const ORDER_FIELDS = [
+  { path: 'order.no', label: 'رقم الطلب' }, { path: 'order.statusLabel', label: 'الحالة' }, { path: 'order.statusReason', label: 'سبب الحالة' },
+  { path: 'order.createdAt', label: 'تاريخ الطلب', type: 'datetime' as const }, { path: 'createdBy', label: 'أنشأه' },
+  { path: 'order.customerName', label: 'العميل' }, { path: 'order.site', label: 'الموقع' }, { path: 'order.customerRef', label: 'أمر الشراء لدى العميل' },
+  { path: 'order.typeLabel', label: 'النوع' }, { path: 'order.product', label: 'المنتج' }, { path: 'order.priorityLabel', label: 'الأولوية' },
+  { path: 'order.requestedFrom', label: 'التسليم من', type: 'datetime' as const }, { path: 'order.requestedTo', label: 'التسليم حتى', type: 'datetime' as const },
+  { path: 'order.qtyRequested', label: 'المطلوب (لتر)', type: 'number' as const }, { path: 'order.totals.loaded', label: 'المحمّل (لتر)', type: 'number' as const },
+  { path: 'order.totals.delivered', label: 'المسلّم (لتر)', type: 'number' as const }, { path: 'order.totals.receipt', label: 'حسب سندات الاستلام (لتر)', type: 'number' as const },
+  { path: 'order.totals.remaining', label: 'المتبقي (لتر)', type: 'number' as const }, { path: 'order.totals.difference', label: 'الفرق (لتر)', type: 'number' as const },
+  { path: 'order.totals.trips', label: 'عدد الرحلات', type: 'int' as const },
+  { path: 'pricing.quoteNo', label: 'عرض السعر' }, { path: 'pricing.contractNo', label: 'العقد' }, { path: 'pricing.carrierName', label: 'الناقل' },
+  { path: 'money.transportRatePerLiter', label: 'أجرة النقل (ر.س/لتر)', type: 'number' as const }, { path: 'money.fuelPricePerLiter', label: 'سعر الوقود (ر.س/لتر)', type: 'number' as const },
+  { path: 'money.orderValue', label: 'قيمة الطلب (ر.س)', type: 'money' as const }, { path: 'order.notes', label: 'ملاحظات' },
+]
+const ORDER_SHEETS = [
+  { name: 'الرحلات', rows: 'trips', columns: [
+    { path: 'no', label: 'الرحلة' }, { path: 'statusLabel', label: 'الحالة' }, { path: 'driver', label: 'السائق' }, { path: 'plate', label: 'اللوحة' }, { path: 'station', label: 'موقع التحميل' },
+    { path: 'loadingDocNo', label: 'سند التحميل' }, { path: 'qtyRequested', label: 'المطلوب (لتر)', type: 'number' as const, sum: true }, { path: 'loaded', label: 'المحمّل (لتر)', type: 'number' as const, sum: true },
+    { path: 'delivered', label: 'المسلّم (لتر)', type: 'number' as const, sum: true }, { path: 'receipt', label: 'سند الاستلام (لتر)', type: 'number' as const, sum: true }, { path: 'receiptNo', label: 'رقم سند الاستلام' },
+    { path: 'difference', label: 'الفرق (لتر)', type: 'number' as const, sum: true }, { path: 'loadedAt', label: 'التحميل', type: 'datetime' as const }, { path: 'deliveredAt', label: 'التسليم', type: 'datetime' as const },
+    { path: 'fillReport.no', label: 'تقرير التعبئة' }] },
+  { name: 'السجل', rows: 'history', columns: [{ path: 'at', label: 'الوقت', type: 'datetime' as const }, { path: 'action', label: 'الإجراء' }, { path: 'by', label: 'بواسطة' }, { path: 'detail', label: 'التفاصيل' }] },
+]

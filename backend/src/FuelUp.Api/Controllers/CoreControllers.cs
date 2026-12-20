@@ -134,10 +134,29 @@ public record AssignRequest(Guid? DriverId, [StringLength(500)] string? Note);
 public class AssignmentsController(FuelUpDb db, ActorAccessor actor, AssignmentService svc, ReadinessService readiness) : ControllerBase
 {
     [HttpGet("vehicles")]
-    public async Task<IActionResult> Vehicles() { (await actor.GetAsync()).Require(Section.Assign, PermissionLevel.View); return Ok(await db.VehicleAssignments.OrderByDescending(x => x.From).ToListAsync()); }
+    public async Task<IActionResult> Vehicles()
+    {
+        (await actor.GetAsync()).Require(Section.Assign, PermissionLevel.View);
+        var rows = await db.VehicleAssignments.OrderByDescending(x => x.From).ToListAsync();
+        if (!ExportMode.On(HttpContext)) return Ok(rows);
+        // «تنزيل Excel»: the assignment log with the plate and the driver's name (the page joins them in the browser)
+        var vs = await db.Vehicles.ToDictionaryAsync(v => v.Id);
+        var ds = await db.Drivers.ToDictionaryAsync(d => d.Id, d => d.Name);
+        return Ok(rows.Select(x => new { x.Id, x.VehicleId, plate = vs.GetValueOrDefault(x.VehicleId)?.Plate, internalNo = vs.GetValueOrDefault(x.VehicleId)?.InternalNo,
+            vehicleStatus = vs.GetValueOrDefault(x.VehicleId)?.Status.ToString(), x.DriverId, driver = x.DriverId is { } d ? ds.GetValueOrDefault(d) : null, x.From, x.To, open = x.To == null }));
+    }
 
     [HttpGet("customers")]
-    public async Task<IActionResult> Customers() { (await actor.GetAsync()).Require(Section.Assign, PermissionLevel.View); return Ok(await db.CustomerAssignments.OrderByDescending(x => x.From).ToListAsync()); }
+    public async Task<IActionResult> Customers()
+    {
+        (await actor.GetAsync()).Require(Section.Assign, PermissionLevel.View);
+        var rows = await db.CustomerAssignments.OrderByDescending(x => x.From).ToListAsync();
+        if (!ExportMode.On(HttpContext)) return Ok(rows);
+        var cs = await db.Customers.ToDictionaryAsync(c => c.Id);
+        var ds = await db.Drivers.ToDictionaryAsync(d => d.Id, d => d.Name);
+        return Ok(rows.Select(x => new { x.Id, x.CustomerId, customer = cs.GetValueOrDefault(x.CustomerId)?.Name, site = cs.GetValueOrDefault(x.CustomerId)?.Site,
+            x.DriverId, driver = x.DriverId is { } d ? ds.GetValueOrDefault(d) : null, x.From, x.To, open = x.To == null }));
+    }
 
     [HttpPost("vehicles/{vehicleId:guid}")]
     public async Task<IActionResult> AssignVehicle(Guid vehicleId, AssignRequest r)
@@ -175,7 +194,7 @@ public class MetersController(FuelUpDb db, ActorAccessor actor, MeterLedger ledg
         {
             last = await ledger.LastAsync(id),
             baselinePending = await ledger.BaselinePendingAsync(id),
-            readings = await db.MeterReadings.Where(r => r.MeterId == id).OrderByDescending(r => r.Seq).Take(300).ToListAsync(),
+            readings = await db.MeterReadings.Where(r => r.MeterId == id).OrderByDescending(r => r.Seq).Take(ExportMode.Cap(HttpContext, 300)).ToListAsync(),
             resets = await db.MeterResets.Where(r => r.MeterId == id).OrderByDescending(r => r.At).ToListAsync(),
         });
     }

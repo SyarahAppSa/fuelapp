@@ -2,10 +2,10 @@
 import type { FormEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Eye, FileSpreadsheet, Printer, Table2 } from 'lucide-react'
-import { api, download, ksa } from '../api'
+import { Eye, Printer, Table2 } from 'lucide-react'
+import { api, ksa } from '../api'
 import { holderValue, parseHolder, useCVehicles, useHolders, useMeta, useWarehouses, type Report } from '../custody'
-import { Alert, Button, Card, DataTable, Field, Skeleton } from '../ds'
+import { Alert, Button, Card, DataTable, ExportButton, Field, Skeleton } from '../ds'
 import { Count } from './adminKit'
 
 interface ReportInfo { no: number; key: string; title: string; hint: string }
@@ -62,7 +62,7 @@ export default function CustodyReports() {
             </div>
             <div className="adm-actions">
               <Button type="submit" variant="primary" icon={Eye}>عرض</Button>
-              {meta.data?.canExport && rep.data && <Button className="rx" icon={FileSpreadsheet} onClick={() => download(`/api/custody/reports/${key}?${qs}&format=xlsx`, `${rep.data!.title}.xlsx`)}>إكسل</Button>}
+              {meta.data?.canExport && rep.data && <ExportButton title={rep.data.title} href={`/api/custody/reports/${key}?${qs}&format=xlsx`} />}
               {rep.data && <Button icon={Printer} onClick={() => window.print()}>طباعة / PDF</Button>}
             </div>
           </form>

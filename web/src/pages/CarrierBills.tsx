@@ -1,7 +1,7 @@
 // «فواتير الناقلين والموردين»: a carrier's bill built from its trips not billed yet (each line starts from the agreed / tariff estimate and is
 // corrected to the carrier's invoice), or a direct supplier bill with free lines. A supplier invoice number is entered once per party.
 // Approved (Approve: Edit) then paid in one or several payments (Costs: Edit).
-import { useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { AlarmClock, BadgeCheck, Banknote, CircleCheck, FileStack, Hourglass, Plus, Receipt, Trash2, Truck } from 'lucide-react'
@@ -9,7 +9,8 @@ import { api, can, post } from '../api'
 import { useMe } from '../App'
 import { useAction, useVehicles } from '../ui'
 import { useCompanySettings } from '../company'
-import { Badge, Button, CellText, compact, DataTable, Drawer, Field, InsightBand, InsightCard, ListCard, PageHeader, RankBars, SearchInput, StatusTabs, Toolbar, type Column } from '../ds'
+import { Badge, Button, CellText, compact, DataTable, Drawer, Field, InsightBand, InsightCard, ListCard, PageHeader, RankBars, SearchInput, StatusTabs, Toolbar, type Column,
+  DocExport, ExportButton, xcols, selectColumn, useSelection, filterText, type XWhere } from '../ds'
 import { matches } from './adminKit'
 import { PayModal, PaidBar, addDays, sr, today, useCarriers } from '../sales'
 
@@ -40,15 +41,30 @@ export default function CarrierBills() {
   const byParty = Object.values(rows.filter(b => b.remaining > 0).reduce<Record<string, { key: string; label: string; value: number }>>((m, b) => {
     m[b.partyName] ??= { key: b.partyName, label: b.partyName, value: 0 }; m[b.partyName].value += b.remaining; return m }, {}))
 
+  const sel = useSelection()
+  useEffect(() => { sel.clear() }, [st, q])   // eslint-disable-line react-hooks/exhaustive-deps
   const cols: Column<Bill>[] = [
-    { key: 'no', header: 'الفاتورة', sm: 'lead', render: b => <CellText main={b.no} sub={`رقم المورد ${b.supplierInvoiceNo}`} mainNum subNum strong /> },
-    { key: 'p', header: 'الناقل / المورد', render: b => <CellText main={b.partyName} sub={b.carrierId ? `${b.lines.length} بند · ناقل` : `${b.lines.length} بند · مورد مباشر`} /> },
-    { key: 'd', header: 'التاريخ / الاستحقاق', render: b => <CellText main={b.date} sub={b.dueDate ? <span className={overdue(b) ? 'sl-neg' : undefined}>يستحق {b.dueDate}</span> : undefined} mainNum subNum /> },
-    { key: 't', header: 'الإجمالي', num: true, render: b => <CellText main={sr(b.total)} sub={`ضريبة ${sr(b.vat)}`} mainNum subNum /> },
-    { key: 'pa', header: 'المسدد', num: true, sm: 'hide', render: b => b.status === 'Approved' ? <PaidBar total={b.total} paid={b.paid} /> : <span className="sub">—</span> },
+    selectColumn(sel, list.data ? shown : undefined, b => b.id, 'تحديد الفاتورة'),
+    { key: 'no', header: 'الفاتورة', sm: 'lead', render: b => <CellText main={b.no} sub={`رقم المورد ${b.supplierInvoiceNo}`} mainNum subNum strong />,
+      x: [{ path: 'no' }, { path: 'supplierInvoiceNo', label: 'رقم فاتورة المورد' }] },
+    { key: 'p', header: 'الناقل / المورد', render: b => <CellText main={b.partyName} sub={b.carrierId ? `${b.lines.length} بند · ناقل` : `${b.lines.length} بند · مورد مباشر`} />,
+      x: [{ path: 'partyName' }, { path: 'lines', label: 'عدد البنود', type: 'count' }] },
+    { key: 'd', header: 'التاريخ / الاستحقاق', render: b => <CellText main={b.date} sub={b.dueDate ? <span className={overdue(b) ? 'sl-neg' : undefined}>يستحق {b.dueDate}</span> : undefined} mainNum subNum />,
+      x: [{ path: 'date', label: 'التاريخ', type: 'date' }, { path: 'dueDate', label: 'الاستحقاق', type: 'date' }] },
+    { key: 't', header: 'الإجمالي', num: true, render: b => <CellText main={sr(b.total)} sub={`ضريبة ${sr(b.vat)}`} mainNum subNum />,
+      x: [{ path: 'subtotal', label: 'قبل الضريبة', type: 'money', sum: true }, { path: 'vat', label: 'الضريبة', type: 'money', sum: true }, { path: 'total', label: 'الإجمالي', type: 'money', sum: true }] },
+    { key: 'pa', header: 'المسدد', num: true, sm: 'hide', render: b => b.status === 'Approved' ? <PaidBar total={b.total} paid={b.paid} /> : <span className="sub">—</span>,
+      x: [{ path: 'paid', label: 'المسدد', type: 'money', sum: true }, { path: 'remaining', label: 'المتبقي', type: 'money', sum: true }] },
     { key: 's', header: 'الحالة', sm: 'full', render: b => <span className="row" style={{ gap: 6 }}><Badge tone={b.status === 'Draft' ? 'warn' : b.remaining === 0 ? 'ok' : 'info'} dot data-status={b.status}>
-      {b.status === 'Draft' ? 'مسودة' : b.remaining === 0 ? 'مسددة' : 'معتمدة'}</Badge>{overdue(b) && <span className="chip tone-crit">متأخرة</span>}</span> },
+      {b.status === 'Draft' ? 'مسودة' : b.remaining === 0 ? 'مسددة' : 'معتمدة'}</Badge>{overdue(b) && <span className="chip tone-crit">متأخرة</span>}</span>,
+      x: { path: 'statusLabel' } },
   ]
+  const TAB: Record<string, string> = { Draft: 'مسودة', Approved: 'معتمدة', unpaid: 'غير مسددة', overdue: 'متأخرة' }
+  const where: XWhere = {
+    eq: st ? { status: [st === 'unpaid' || st === 'overdue' ? 'Approved' : st] } : undefined,
+    cmp: st === 'unpaid' ? [{ path: 'remaining', op: 'gt', value: '0' }] : st === 'overdue' ? [{ path: 'remaining', op: 'gt', value: '0' }, { path: 'dueDate', op: 'lt', value: today() }] : undefined,
+    q: q || undefined, qPaths: ['no', 'partyName', 'supplierInvoiceNo'],
+  }
   return (
     <>
       <PageHeader title="فواتير الناقلين والموردين" icon={Receipt} subtitle="فاتورة الناقل من رحلاته غير المفوترة، أو فاتورة مورد مباشرة؛ تُعتمد ثم تُسدد كاملة أو على دفعات."
@@ -62,7 +78,9 @@ export default function CarrierBills() {
         onPick={k => setQ(q === k ? '' : k)} empty="—" /></InsightCard>} />
       <ListCard tabs={<StatusTabs label="حالة الفاتورة" value={st} onChange={setSt} items={[{ key: '', label: 'الكل', count: rows.length }, { key: 'Draft', label: 'مسودة', count: cnt('Draft'), tone: 'warn' },
         { key: 'Approved', label: 'معتمدة', count: cnt('Approved') }, { key: 'unpaid', label: 'غير مسددة', count: cnt('unpaid') }, { key: 'overdue', label: 'متأخرة', count: cnt('overdue'), tone: 'crit' }]} />}
-        toolbar={<Toolbar end={<span className="sub"><b className="num">{shown.length}</b> فاتورة</span>}>
+        toolbar={<Toolbar end={<><ExportButton title="فواتير الناقلين والموردين" path="/api/carrier-bills" columns={xcols(cols, [{ path: 'note', label: 'ملاحظة' }])} where={where}
+            selected={sel.ids} onClearSelection={sel.clear} filters={filterText([['الحالة', TAB[st]], ['بحث', q]])} />
+          <span className="sub"><b className="num">{shown.length}</b> فاتورة</span></>}>
           <SearchInput value={q} onChange={e => setQ(e.target.value)} placeholder="رقم الفاتورة أو الناقل أو رقم المورد" aria-label="بحث في الفواتير" maxLength={60} />
         </Toolbar>}>
         <DataTable columns={cols} rows={list.data ? shown : undefined} rowKey={b => b.id} loading={list.isLoading} error={list.error} onRowClick={b => setOpen(b.id)}
@@ -160,6 +178,17 @@ function NewBill({ onDone }: { onDone: (id: string) => void }) {
   )
 }
 
+const BILL_FIELDS = [
+  { path: 'bill.no', label: 'رقم الفاتورة' }, { path: 'bill.statusLabel', label: 'الحالة' }, { path: 'bill.partyName', label: 'الناقل / المورد' },
+  { path: 'bill.supplierInvoiceNo', label: 'رقم فاتورة المورد' }, { path: 'bill.date', label: 'التاريخ', type: 'date' as const }, { path: 'bill.dueDate', label: 'الاستحقاق', type: 'date' as const },
+  { path: 'bill.subtotal', label: 'قبل الضريبة', type: 'money' as const }, { path: 'bill.vat', label: 'الضريبة', type: 'money' as const }, { path: 'bill.total', label: 'الإجمالي', type: 'money' as const },
+  { path: 'bill.paid', label: 'المسدد', type: 'money' as const }, { path: 'bill.remaining', label: 'المتبقي', type: 'money' as const }, { path: 'bill.note', label: 'ملاحظة' },
+]
+const BILL_SHEETS = [
+  { name: 'البنود', rows: 'bill.lines', columns: [{ path: 'lineNo', label: '#', type: 'int' as const }, { path: 'description', label: 'الوصف' }, { path: 'tripNo', label: 'الرحلة' }, { path: 'amount', label: 'المبلغ', type: 'money' as const, sum: true }] },
+  { name: 'الدفعات', rows: 'payments', columns: [{ path: 'date', label: 'التاريخ', type: 'date' as const }, { path: 'amount', label: 'المبلغ', type: 'money' as const, sum: true }, { path: 'method', label: 'الطريقة' }, { path: 'ref', label: 'المرجع' }, { path: 'note', label: 'ملاحظة' }] },
+]
+
 function BillView({ id }: { id: string }) {
   const { data: me } = useMe()
   const act = useAction()
@@ -178,6 +207,7 @@ function BillView({ id }: { id: string }) {
         <span style={{ flex: 1 }} />
         {b.status === 'Draft' && can(me, 'Approve', 'Edit') && <Button variant="primary" icon={BadgeCheck} loading={act.busy} onClick={() => act.run(() => post(`/api/carrier-bills/${b.id}/approve`), 'اعتُمدت الفاتورة.')}>اعتماد الفاتورة</Button>}
         {b.status === 'Approved' && b.remaining > 0 && can(me, 'Costs', 'Edit') && <Button variant="primary" icon={Banknote} onClick={() => setPaying(true)}>تسجيل سداد</Button>}
+        <DocExport compact title="فاتورة ناقل" no={b.no} path={`/api/carrier-bills/${b.id}`} data={q.data} date={b.date} fields={BILL_FIELDS} sheets={BILL_SHEETS} />
       </div>
       <dl className="sl-dl">
         <div><dt>الناقل / المورد</dt><dd>{b.partyName}</dd></div><div><dt>رقم فاتورة المورد</dt><dd className="num">{b.supplierInvoiceNo}</dd></div>

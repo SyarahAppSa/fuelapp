@@ -218,7 +218,7 @@ public class ChangeOrdersController(FuelUpDb db, ActorAccessor actor, AuditWrite
         if (orderId is { } o) x = x.Where(r => r.OrderId == o);
         if (tripId is { } t) x = x.Where(r => r.TripId == t);
         if (!string.IsNullOrWhiteSpace(q)) { var k = q.Trim(); x = x.Where(r => r.No.Contains(k) || r.Title.Contains(k) || r.Reason.Contains(k)); }
-        var rows = await x.OrderByDescending(r => r.CreatedAt).Take(500).ToListAsync();
+        var rows = await x.OrderByDescending(r => r.CreatedAt).Take(ExportMode.Cap(HttpContext, 500)).ToListAsync();
         return Ok(await ViewsAsync(db, rows));
     }
 
@@ -483,7 +483,7 @@ public class CertificatesController(FuelUpDb db, ActorAccessor actor, AuditWrite
         if (contractId is { } cid) x = x.Where(c => c.ContractId == cid);
         if (status is { } s) x = x.Where(c => c.Status == s);
         if (!string.IsNullOrWhiteSpace(q)) { var k = q.Trim(); x = x.Where(c => c.No.Contains(k) || (c.ReviewerName != null && c.ReviewerName.Contains(k))); }
-        var rows = await x.OrderByDescending(c => c.CreatedAt).Take(300).ToListAsync();
+        var rows = await x.OrderByDescending(c => c.CreatedAt).Take(ExportMode.Cap(HttpContext, 300)).ToListAsync();
         var cids = rows.Select(r => r.ContractId).Distinct().ToList();
         var contracts = await db.Contracts.Where(c => cids.Contains(c.Id)).ToDictionaryAsync(c => c.Id);
         var names = await ProjectAccess.NamesAsync(db, rows.Select(r => (Guid?)r.CreatedBy));

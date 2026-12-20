@@ -7,7 +7,8 @@ import { CircleDollarSign, Clock, Fuel, MoreHorizontal, Plus, Route, Wrench } fr
 import { api, can, fmt, post, type Paged, type TripView } from '../api'
 import { useMe } from '../App'
 import { useAction, useVehicles } from '../ui'
-import { CellText, DataTable, DateCell, DateFilter, Field, InsightBand, InsightCard, ListCard, PageHeader, RankBars, SearchInput, SideCard, SplitLayout, StatusTabs, Toolbar, compact, type Column, type KpiTile } from '../ds'
+import { CellText, DataTable, DateCell, DateFilter, Field, InsightBand, InsightCard, ListCard, PageHeader, RankBars, SearchInput, SideCard, SplitLayout, StatusTabs, Toolbar, compact, type Column, type KpiTile,
+  ExportButton, xcols, filterText } from '../ds'
 import { Button } from '../ds'
 import { matches } from './adminKit'
 import { monthStart, sr, today } from '../sales'
@@ -40,13 +41,16 @@ export default function Costs() {
     ...KINDS.slice(1).map(([k, l, I]) => ({ key: k, label: l, icon: I, value: compact(tot(k)?.amount ?? 0), unit: 'ر.س', sub: <><b className="num">{tot(k)?.count ?? 0}</b> سجل</>, active: kind === k, onClick: () => setKind(kind === k ? '' : k) })),
   ]
   const cols: Column<Cost>[] = [
-    { key: 'at', header: 'التاريخ', render: c => <DateCell iso={c.at} /> },
-    { key: 'k', header: 'النوع', sm: 'lead', render: c => <CellText main={c.kindLabel} sub={c.vendor} strong /> },
-    { key: 'v', header: 'الشاحنة / الرحلة', render: c => <CellText main={c.plate} sub={c.tripId ? <Link to={`/trips/${c.tripId}`} className="num">{c.tripNo}</Link> : 'بلا رحلة'} mainNum /> },
-    { key: 'l', header: 'اللترات', num: true, render: c => c.liters ? <CellText main={fmt(c.liters)} sub={c.pricePerLiter != null ? `${c.pricePerLiter} للتر` : undefined} mainNum subNum /> : <span className="sub">—</span> },
-    { key: 'a', header: 'المبلغ', num: true, render: c => <b className="num">{sr(c.amount)}</b> },
-    { key: 'r', header: 'المرجع', sm: 'hide', render: c => <CellText main={c.externalRef ?? '—'} sub={c.source === 'manual' ? 'إدخال يدوي' : c.source} mainNum /> },
-    { key: 'n', header: 'ملاحظة', wrap: true, sm: 'full', render: c => <span className="sub">{c.note ?? ''}</span> },
+    { key: 'at', header: 'التاريخ', render: c => <DateCell iso={c.at} />, x: { path: 'at', type: 'datetime' } },
+    { key: 'k', header: 'النوع', sm: 'lead', render: c => <CellText main={c.kindLabel} sub={c.vendor} strong />, x: [{ path: 'kindLabel' }, { path: 'vendor', label: 'المورّد' }] },
+    { key: 'v', header: 'الشاحنة / الرحلة', render: c => <CellText main={c.plate} sub={c.tripId ? <Link to={`/trips/${c.tripId}`} className="num">{c.tripNo}</Link> : 'بلا رحلة'} mainNum />,
+      x: [{ path: 'plate', label: 'الشاحنة' }, { path: 'tripNo', label: 'الرحلة' }] },
+    { key: 'l', header: 'اللترات', num: true, render: c => c.liters ? <CellText main={fmt(c.liters)} sub={c.pricePerLiter != null ? `${c.pricePerLiter} للتر` : undefined} mainNum subNum /> : <span className="sub">—</span>,
+      x: [{ path: 'liters', type: 'number', sum: true }, { path: 'pricePerLiter', label: 'سعر اللتر', type: 'number' }] },
+    { key: 'a', header: 'المبلغ', num: true, render: c => <b className="num">{sr(c.amount)}</b>, x: { path: 'amount', label: 'المبلغ (ر.س)', type: 'money', sum: true } },
+    { key: 'r', header: 'المرجع', sm: 'hide', render: c => <CellText main={c.externalRef ?? '—'} sub={c.source === 'manual' ? 'إدخال يدوي' : c.source} mainNum />,
+      x: [{ path: 'externalRef' }, { path: 'source', label: 'المصدر', map: { manual: 'إدخال يدوي' } }] },
+    { key: 'n', header: 'ملاحظة', wrap: true, sm: 'full', render: c => <span className="sub">{c.note ?? ''}</span>, x: { path: 'note' } },
   ]
   return (
     <>
@@ -55,7 +59,10 @@ export default function Costs() {
         cards={byTruck.length > 0 && <InsightCard title="التكاليف حسب الشاحنة" meta="ر.س · اضغط للتصفية"><RankBars points={byTruck} unit="ر.س" sel={vehicleId} onPick={k => setVehicleId(vehicleId === k ? '' : k)} empty="—" /></InsightCard>} />
       <SplitLayout side={can(me, 'Costs', 'Edit') && <SideCard title="تسجيل تكلفة" icon={Plus} id="cost-add" sub="الديزل يحتاج اللترات؛ الرحلة اختيارية."><CostForm /></SideCard>} main={
         <ListCard tabs={<StatusTabs label="نوع التكلفة" value={kind} onChange={setKind} items={[{ key: '', label: 'الكل', count: all.length }, ...KINDS.map(([k, l]) => ({ key: k, label: l, count: tot(k)?.count ?? 0 }))]} />}
-          toolbar={<Toolbar end={<span className="sub"><b className="num">{shown.length}</b> سجل · <b className="num">{sr(shown.reduce((s, c) => s + c.amount, 0))}</b> ر.س</span>}>
+          toolbar={<Toolbar end={<><ExportButton title="تكاليف التشغيل" path={`/api/costs?${qs}${kind ? '&kind=' + kind : ''}`} rows="rows" columns={xcols(cols)}
+              where={{ q: q || undefined, qPaths: ['plate', 'tripNo', 'vendor', 'note', 'externalRef'] }}
+              filters={filterText([['النوع', KINDS.find(([k]) => k === kind)?.[1]], ['من', range.from], ['إلى', range.to], ['الشاحنة', vehicles.data?.find(v => v.id === vehicleId)?.plate], ['بحث', q]])} />
+            <span className="sub"><b className="num">{shown.length}</b> سجل · <b className="num">{sr(shown.reduce((s, c) => s + c.amount, 0))}</b> ر.س</span></>}>
             <SearchInput value={q} onChange={e => setQ(e.target.value)} placeholder="اللوحة أو الرحلة أو المورد أو المرجع" aria-label="بحث في التكاليف" maxLength={60} />
             <DateFilter from={range.from} to={range.to} onChange={setRange} />
             <select value={vehicleId} onChange={e => setVehicleId(e.target.value)} aria-label="الشاحنة" className="sl-sel" data-empty={vehicleId ? undefined : ""}><option value="">كل الشاحنات</option>{vehicles.data?.map(v => <option key={v.id} value={v.id}>{v.plate}</option>)}</select>

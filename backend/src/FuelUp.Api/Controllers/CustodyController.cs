@@ -321,7 +321,7 @@ public class CustodyController(FuelUpDb db, ActorAccessor actor, AuditWriter aud
             x = x.Where(p => p.InternalNo == up || (p.Serial != null && p.Serial.Contains(up)) || (p.HolderRef != null && p.HolderRef.Contains(t)) || (p.Brand != null && p.Brand.Contains(t))
                 || db.PartCatalog.Any(k => k.Id == p.CatalogId && (k.Name.Contains(t) || k.Code.Contains(up))) || db.Vehicles.Any(vv => vv.Id == p.VehicleId && vv.Plate.Contains(t)));
         }
-        var list = await x.OrderByDescending(p => p.CreatedAt).Take(Math.Clamp(take, 1, 2000)).ToListAsync();
+        var list = await x.OrderByDescending(p => p.CreatedAt).Take(ExportMode.On(HttpContext) ? ExportMode.MaxRows + 1 : Math.Clamp(take, 1, 2000)).ToListAsync();
         var ids = list.Select(p => p.Id).ToList();
         var pending = await db.CustodyTransfers.Where(t => t.Status == "Pending" && t.PartId != null && ids.Contains(t.PartId!.Value)).ToDictionaryAsync(t => t.PartId!.Value, t => t.No);
         return Ok(list.Select(p => PartRow(p, L, SeesCost(a), pending.GetValueOrDefault(p.Id))));
@@ -530,7 +530,7 @@ public class CustodyController(FuelUpDb db, ActorAccessor actor, AuditWriter aud
         var L = await CustodyLookups.LoadAsync(db);
         var q = db.CustodyTransfers.AsQueryable();
         if (!string.IsNullOrWhiteSpace(status)) q = q.Where(t => t.Status == status);
-        var list = await q.OrderByDescending(t => t.RequestedAt).Take(Math.Clamp(take, 1, 2000)).ToListAsync();
+        var list = await q.OrderByDescending(t => t.RequestedAt).Take(ExportMode.On(HttpContext) ? ExportMode.MaxRows + 1 : Math.Clamp(take, 1, 2000)).ToListAsync();
         var nos = await PartNosAsync(list.Where(t => t.PartId != null).Select(t => t.PartId!.Value));
         return Ok(list.Select(t => TransferRow(t, L, nos)));
     }
@@ -1311,7 +1311,7 @@ public class CustodyController(FuelUpDb db, ActorAccessor actor, AuditWriter aud
         var q = db.WorkOrders.AsQueryable();
         if (vehicleId is { } v) q = q.Where(x => x.VehicleId == v);
         if (open is { } o) q = q.Where(x => x.Closed != o);
-        var list = await q.OrderByDescending(x => x.OpenedAt).Take(500).ToListAsync();
+        var list = await q.OrderByDescending(x => x.OpenedAt).Take(ExportMode.Cap(HttpContext, 500)).ToListAsync();
         var ids = list.Select(x => x.Id).ToList();
         var parts = await db.PartMovements.Where(m => m.WorkOrderId != null && ids.Contains(m.WorkOrderId.Value) && m.Cost != null && CostTypes.Contains(m.Type))
             .GroupBy(m => m.WorkOrderId!.Value).Select(g => new { g.Key, s = g.Sum(m => m.Cost!.Value), n = g.Count() }).ToDictionaryAsync(x => x.Key);
@@ -1459,7 +1459,7 @@ public class CustodyController(FuelUpDb db, ActorAccessor actor, AuditWriter aud
         var installed = await db.Parts.Where(p => p.VehicleId == id && p.Status == PartStatus.Installed).ToListAsync();
         var lastKm = await svc.LastKmAsync(id);
         var moves = await db.PartMovements.Where(m => m.VehicleId == id || m.FromVehicleId == id || (m.WorkOrderId != null && db.WorkOrders.Any(w => w.Id == m.WorkOrderId && w.VehicleId == id)))
-            .OrderByDescending(m => m.At).Take(1000).ToListAsync();
+            .OrderByDescending(m => m.At).Take(ExportMode.Cap(HttpContext, 1000)).ToListAsync();
         var nos = await PartNosAsync(moves.SelectMany(m => new[] { m.PartId, m.RelatedPartId }).Where(x => x != null).Select(x => x!.Value));
         var wos = await db.WorkOrders.Where(w => w.VehicleId == id).OrderByDescending(w => w.OpenedAt).ToListAsync();
         var f = from is { } fd ? new DateTimeOffset(fd.ToDateTime(TimeOnly.MinValue), TimeSpan.FromHours(3)) : DateTimeOffset.MinValue;

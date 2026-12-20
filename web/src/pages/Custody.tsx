@@ -10,14 +10,14 @@ import { api, ksa, post } from '../api'
 import { useAction } from '../ui'
 import {
   day, fateOf, holderLabel, money, num, parseHolder, str, useCatalog, useCMeters, useCVehicles, useEmployees, useHolders, useMeta, useParts, useTransfers,
-  useWarehouses, useWorkOrders, type CatalogItem, type CVehicle, type Movement, type Part, type PartStatus, type Transfer,
+  MOVE_X, PART_X, TRANSFER_X, useWarehouses, useWorkOrders, type CatalogItem, type CVehicle, type Movement, type Part, type PartStatus, type Transfer,
 } from '../custody'
 import { CatalogSelect, FateFields, HolderSelect, PartPicker, VehicleSelect, WarehouseSelect, WoOrReason } from './CustodyForms'
 import CustodyReports from './CustodyReports'
 import Attachments from './CustodyAttachments'
 import {
   ActionMenu, AsidePanel, Badge, Button, Card, CellText, DataTable, DateCell, DetailLayout, Drawer, FactList, Field, FilterPopover, ListCard, PageHeader, Pager, PersonCell, SearchInput, SideCard, SplitLayout,
-  StatusCell, StatusTabs, Tabs, Toolbar, useDebounced, type Column, type InsightTone, Donut, InsightBand, InsightCard, RankBars, type Slice,
+  StatusCell, StatusTabs, Tabs, Toolbar, useDebounced, DocExport, ExportButton, filterText, type XField, type XSheet, type Column, type InsightTone, Donut, InsightBand, InsightCard, RankBars, type Slice,
 } from '../ds'
 import { Count, PartChip, ReasonModal, matches, usePaged } from './adminKit'
 
@@ -72,6 +72,18 @@ function partSlices(count: (s: PartStatus) => number, bad: number): Slice[] {
 }
 
 /** Part status chip (kept under its old name for the pages that import it). */
+const TRUCK_X: XField[] = [{ path: 'plate', label: 'اللوحة' }, { path: 'internalNo', label: 'الرقم الداخلي' }, { path: 'make', label: 'الشركة المصنعة' }, { path: 'model', label: 'الطراز' },
+  { path: 'year', label: 'سنة الصنع', type: 'int' }, { path: 'driver', label: 'السائق الحالي', fallback: 'بدون سائق' }, { path: 'installed', label: 'قطع مركّبة', type: 'int', sum: true },
+  { path: 'openWorkOrders', label: 'أوامر صيانة مفتوحة', type: 'int', sum: true }]
+const WO_X: XField[] = [{ path: 'no', label: 'الأمر' }, { path: 'type', label: 'النوع' }, { path: 'plate', label: 'الشاحنة' }, { path: 'driver', label: 'السائق' }, { path: 'description', label: 'الوصف' },
+  { path: 'workshop', label: 'الورشة' }, { path: 'km', label: 'العداد (كم)', type: 'number' }, { path: 'openedAt', label: 'فُتح', type: 'datetime' }, { path: 'openedBy', label: 'فتحه' },
+  { path: 'closed', label: 'مغلق', type: 'bool' }, { path: 'closedAt', label: 'أُغلق', type: 'datetime' }, { path: 'closedBy', label: 'أغلقه' }, { path: 'operations', label: 'العمليات', type: 'int', sum: true },
+  { path: 'partsCost', label: 'القطع', type: 'money', sum: true }, { path: 'laborCost', label: 'الأجور', type: 'money', sum: true }, { path: 'total', label: 'الإجمالي', type: 'money', sum: true }, { path: 'closeNote', label: 'ملاحظة الإغلاق' }]
+const CAT_X: XField[] = [{ path: 'code', label: 'الرمز' }, { path: 'name', label: 'الصنف' }, { path: 'category', label: 'الفئة' }, { path: 'tracking', label: 'التتبع', map: { Individual: 'فردي', Quantity: 'بالكمية' } },
+  { path: 'brand', label: 'العلامة' }, { path: 'model', label: 'الطراز' }, { path: 'mfrPartNo', label: 'رقم المصنع' }, { path: 'unit', label: 'الوحدة' }, { path: 'minQty', label: 'الحد الأدنى', type: 'number' },
+  { path: 'reorderQty', label: 'كمية إعادة الطلب', type: 'number' }, { path: 'inStock', label: 'بالمخزون', type: 'number', sum: true }, { path: 'belowMin', label: 'تحت الحد', type: 'bool' },
+  { path: 'unitCost', label: 'تكلفة الوحدة', type: 'money' }, { path: 'isActive', label: 'نشط', type: 'bool' }]
+
 export function StatusChip({ s, label }: { s: PartStatus; label: string }) {
   return <PartChip s={s} label={label} />
 }
@@ -161,7 +173,8 @@ function Home() {
       </>} />
       {(pending.data?.length ?? 0) > 0 && <Card flush className="ds-list" title="تسليمات بانتظار قبول المستلم" icon={Hourglass} actions={<span className="ds-count num">{pending.data?.length}</span>}><TransfersTable rows={pending.data ?? []} canDecide={!!meta.data?.canEdit} /></Card>}
       <ListCard className="cus-trucks"
-        toolbar={<Toolbar end={<span className="sub"><b className="num">{trucks?.length ?? 0}</b> شاحنة</span>}>
+        toolbar={<Toolbar end={<><span className="sub"><b className="num">{trucks?.length ?? 0}</b> شاحنة</span>
+          <ExportButton title="الشاحنات" path="/api/custody/vehicles" columns={TRUCK_X} where={tq.trim() ? { q: tq, qPaths: ['plate', 'internalNo', 'driver', 'make', 'model'] } : undefined} filters={filterText([['بحث', tq.trim()]])} /></>}>
           <span className="ds-list-t"><Truck size={17} aria-hidden />الشاحنات — افتح ملف الشاحنة</span>
           <SearchInput value={tq} onChange={e => setTq(e.target.value)} placeholder="اللوحة أو السائق" aria-label="تصفية الشاحنات" maxLength={40} />
         </Toolbar>}
@@ -235,6 +248,9 @@ function PartsTab({ canEdit }: { canEdit: boolean }) {
         ]} />}
         toolbar={<Toolbar end={<>
             <Button variant="quiet" icon={Printer} disabled={!labels.length} onClick={() => nav(`/custody/labels?ids=${labels.map(p => p.id).join(',')}`)}>ملصقات QR ({labels.length})</Button>
+            <ExportButton title="قطع الغيار" path={`/api/custody/parts?${qs}`} columns={PART_X} only={status === 'due' ? rows?.map(p => p.id) ?? [] : undefined}
+              where={status && status !== 'due' ? { eq: { status: status === 'bad' ? ['Damaged', 'Lost'] : [status] } } : undefined}
+              filters={filterText([['الحالة', status === 'due' ? 'فحص خلال 30 يومًا' : status === 'bad' ? 'تالفة / مفقودة' : status], ['بحث', sp.get('q')], ['الفئة', sp.get('category')], ['المستودع', wh.data?.find(w => w.id === sp.get('warehouseId'))?.name]])} />
             {canEdit && <Button variant="primary" onClick={() => setAdding(true)}>+ استلام قطعة جديدة</Button>}</>}>
           <SearchInput name="q" value={q} onChange={e => setQ(e.target.value)} maxLength={60} placeholder="رقم القطعة، التسلسلي، الصنف، اللوحة، الحامل" aria-label="بحث (رقم، تسلسلي، صنف، لوحة، حامل)" />
           <FilterPopover count={extra} onClear={() => { const next = new URLSearchParams(sp); ['category', 'warehouseId', 'catalogId'].forEach(k => next.delete(k)); setSp(next, { replace: true }) }}>
@@ -341,7 +357,15 @@ function StockTab({ canEdit, canSeeCost }: { canEdit: boolean; canSeeCost: boole
     <>
       <ListCard className="cus-stock"
         tabs={<StatusTabs label="الأرصدة" value={st} onChange={setSt} items={[{ key: '', label: 'كل الأرصدة', count: bbase?.length ?? '—' }, { key: 'below', label: 'تحت الحد الأدنى', count: nBelow, tone: nBelow ? 'crit' : undefined }]} />}
-        toolbar={<Toolbar end={canEdit && <ActionMenu text="حركة مخزون" label="حركة مخزون" items={forms.map(([k, l]) => ({ label: l, onClick: () => setForm(k) }))} />}>
+        toolbar={<Toolbar end={<>
+          <ExportButton title="أرصدة المخزون" path={`/api/custody/stock${whId ? `?warehouseId=${whId}` : ''}`} filters={filterText([['الأرصدة', st && 'تحت الحد الأدنى'], ['بحث', q.trim()], ['المستودع', wh.data?.find(w => w.id === whId)?.name]])}
+            sheets={[{ name: 'الأرصدة', rows: 'balances', where: { ...(q.trim() ? { q, qPaths: ['code', 'name', 'category', 'warehouse'] } : {}), ...(st ? { eq: { belowMin: ['true'] } } : {}) },
+              columns: [{ path: 'code', label: 'الرمز' }, { path: 'name', label: 'الصنف' }, { path: 'category', label: 'الفئة' }, { path: 'warehouse', label: 'المستودع' }, { path: 'bin', label: 'الرف' },
+                { path: 'qty', label: 'الرصيد', type: 'number', sum: true }, { path: 'unit', label: 'الوحدة' }, { path: 'total', label: 'الإجمالي', type: 'number', sum: true }, { path: 'min', label: 'الحد الأدنى', type: 'number' },
+                { path: 'belowMin', label: 'تحت الحد', type: 'bool' }, { path: 'value', label: 'القيمة', type: 'money', sum: true }] },
+              { name: 'في عهدة الأشخاص', rows: 'custody', columns: [{ path: 'holder', label: 'الحامل' }, { path: 'holderKind', label: 'النوع', map: { driver: 'سائق', employee: 'موظف' } }, { path: 'code', label: 'الرمز' },
+                { path: 'name', label: 'الصنف' }, { path: 'qty', label: 'الكمية', type: 'number', sum: true }, { path: 'unit', label: 'الوحدة' }, { path: 'since', label: 'منذ', type: 'date' }] }]} />
+          {canEdit && <ActionMenu text="حركة مخزون" label="حركة مخزون" items={forms.map(([k, l]) => ({ label: l, onClick: () => setForm(k) }))} />}</>}>
           <SearchInput value={q} onChange={e => setQ(e.target.value)} placeholder="الصنف أو الرمز" aria-label="بحث في الأرصدة" maxLength={60} />
           <select aria-label="المستودع" value={whId} data-empty={whId ? undefined : ''} onChange={e => setWhId(e.target.value)}><option value="">كل المستودعات</option>{wh.data?.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}</select>
         </Toolbar>}
@@ -459,7 +483,10 @@ function MovesTab({ canEdit }: { canEdit: boolean }) {
           { key: 'Pending', label: 'بانتظار القبول', count: n('Pending'), tone: n('Pending') ? 'warn' : undefined },
           { key: 'Accepted', label: 'مقبولة', count: n('Accepted') }, { key: 'Rejected', label: 'مرفوضة', count: n('Rejected'), tone: n('Rejected') ? 'crit' : undefined },
           { key: '', label: 'الكل', count: base?.length ?? '—' }]} />}
-        toolbar={<Toolbar end={canEdit && <ActionMenu text="حركة جديدة" label="حركة قطعة جديدة" items={forms.map(([k, l]) => ({ label: l, onClick: () => setForm(k) }))} />}>
+        toolbar={<Toolbar end={<>
+          <ExportButton title="تسليمات العهد" path="/api/custody/transfers" columns={TRANSFER_X} filters={filterText([['الحالة', status && { Pending: 'بانتظار القبول', Accepted: 'مقبولة', Rejected: 'مرفوضة' }[status]], ['بحث', q.trim()]])}
+            where={{ ...(status ? { eq: { status: [status] } } : {}), ...(q.trim() ? { q, qPaths: ['no', 'item', 'partNo', 'fromName', 'toName'] } : {}) }} />
+          {canEdit && <ActionMenu text="حركة جديدة" label="حركة قطعة جديدة" items={forms.map(([k, l]) => ({ label: l, onClick: () => setForm(k) }))} />}</>}>
           <span className="ds-list-t"><ArrowRightLeft size={17} aria-hidden />التسليمات</span>
           <SearchInput value={q} onChange={e => setQ(e.target.value)} placeholder="الرقم، الصنف، المسلِّم أو المستلم" aria-label="بحث في التسليمات" maxLength={60} />
         </Toolbar>}
@@ -582,7 +609,10 @@ function WorkOrdersTab({ canEdit, canSeeCost }: { canEdit: boolean; canSeeCost: 
     <SplitLayout
       main={<ListCard className="cus-wos"
         tabs={<StatusTabs label="حالة الأوامر" value={open} onChange={setOpen} items={[{ key: 'true', label: 'المفتوحة', count: nOpen, tone: nOpen ? 'warn' : undefined }, { key: 'false', label: 'المغلقة', count: (all.data?.length ?? 0) - nOpen }, { key: '', label: 'الكل', count: all.data?.length ?? '—' }]} />}
-        toolbar={<Toolbar><span className="ds-list-t"><ClipboardList size={17} aria-hidden />أوامر الصيانة</span>
+        toolbar={<Toolbar end={<ExportButton title="أوامر الصيانة" path="/api/custody/workorders" columns={canSeeCost ? WO_X : WO_X.filter(c => !['partsCost', 'laborCost', 'total'].includes(c.path))}
+          filters={filterText([['الحالة', open === 'true' ? 'المفتوحة' : open === 'false' ? 'المغلقة' : 'الكل'], ['بحث', q.trim()]])}
+          where={{ ...(open ? { eq: { closed: [open === 'true' ? 'false' : 'true'] } } : {}), ...(q.trim() ? { q, qPaths: ['no', 'plate', 'type', 'description', 'driver', 'workshop'] } : {}) }} />}>
+          <span className="ds-list-t"><ClipboardList size={17} aria-hidden />أوامر الصيانة</span>
           <SearchInput value={q} onChange={e => setQ(e.target.value)} placeholder="الرقم، اللوحة، الوصف" aria-label="بحث في أوامر الصيانة" maxLength={60} /></Toolbar>}
         footer={pg.total > 0 && <Pager page={pg.page} size={pg.size} total={pg.total} onPage={pg.setPage} unit="أمر" />}>
         <DataTable columns={cols} rows={pg.rows} rowKey={w => w.id} loading={wos.isLoading} error={wos.error} onRowClick={w => setId(w.id)} rowClass={w => w.closed ? undefined : 'warnrow'} empty="لا توجد أوامر صيانة." />
@@ -608,7 +638,9 @@ function WorkOrderView({ id, canEdit, onBack }: { id: string; canEdit: boolean; 
   if (!w) return <div className="sub">جارٍ التحميل…</div>
   return (
     <>
-      <div className="hub-tools noprint"><Button variant="quiet" size="sm" icon={ArrowRight} onClick={onBack}>أوامر الصيانة</Button><Button variant="quiet" size="sm" icon={Printer} onClick={() => window.print()}>طباعة</Button></div>
+      <div className="hub-tools noprint"><Button variant="quiet" size="sm" icon={ArrowRight} onClick={onBack}>أوامر الصيانة</Button><Button variant="quiet" size="sm" icon={Printer} onClick={() => window.print()}>طباعة</Button>
+        <DocExport compact print={false} title="أمر صيانة" no={w.no} path={`/api/custody/workorders/${id}`} data={w} fields={WO_X.filter(c => c.path !== 'operations' && c.path !== 'total' && c.path !== 'driver').map(c => ({ ...c, sum: undefined }))}
+          sheets={[{ name: 'القطع والمواد', rows: 'movements', columns: MOVE_X }] as XSheet[]} /></div>
       <DetailLayout
         main={<>
           <section className="ds-card cus-wo-head">
@@ -696,7 +728,8 @@ function SetupTab({ canEdit, canSeeCost }: { canEdit: boolean; canSeeCost: boole
       {act.banner}
       <SplitLayout main={
         <ListCard className="cus-cat"
-          toolbar={<Toolbar end={<span className="sub"><b className="num">{catRows?.length ?? 0}</b> / <span className="num">{cat.data?.length ?? 0}</span> صنف</span>}>
+          toolbar={<Toolbar end={<><span className="sub"><b className="num">{catRows?.length ?? 0}</b> / <span className="num">{cat.data?.length ?? 0}</span> صنف</span>
+            <ExportButton title="دليل الأصناف" path="/api/custody/catalog" columns={CAT_X} where={cq.trim() ? { q: cq, qPaths: ['code', 'name', 'category', 'brand', 'model'] } : undefined} filters={filterText([['بحث', cq.trim()]])} /></>}>
             <span className="ds-list-t"><Boxes size={17} aria-hidden />دليل الأصناف</span>
             <SearchInput value={cq} onChange={e => setCq(e.target.value)} placeholder="الرمز، الاسم أو الفئة" aria-label="بحث في الأصناف" maxLength={60} />
           </Toolbar>}

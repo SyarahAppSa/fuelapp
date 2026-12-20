@@ -3,6 +3,7 @@
 import type { ReactNode } from 'react'
 import { TriangleExclamationPoint } from 'lucide-react'
 import { EmptyState, Skeleton } from './core'
+import type { XCol } from './export'
 
 export interface Column<T> {
   key: string; header: ReactNode; render: (row: T, index: number) => ReactNode
@@ -12,6 +13,8 @@ export interface Column<T> {
   sm?: 'lead' | 'hide' | 'full'; className?: (row: T) => string | undefined
   /** label on phones when the header is not plain text */
   smLabel?: string
+  /** «تنزيل Excel»: the value(s) of this column in the endpoint's answer (see ds/export.tsx); several for a cell with a sub-line */
+  x?: XCol | XCol[] | false
 }
 export function DataTable<T>({ columns, rows, rowKey, onRowClick, rowClass, rowAttrs, loading, error, empty, stack = true, caption, footer, className = '' }: {
   columns: Column<T>[]; rows: T[] | undefined; rowKey: (row: T, i: number) => string; onRowClick?: (row: T) => void; rowClass?: (row: T) => string | undefined

@@ -126,7 +126,7 @@ try {
   await page.locator('[data-tab=overdue]').click(); await page.waitForTimeout(1500);
   const odRows = await page.locator('tr[data-id]').count();
   check(odRows === reg.tabs.overdue, `overdue tab lists ${reg.tabs.overdue} invoice(s)`);
-  const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'تصدير Excel' }).click()]);
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'تنزيل Excel' }).click()]);
   const xf = OUT + '/invoices.xlsx'; await dl.saveAs(xf);
   check(fs.readFileSync(xf).subarray(0, 2).toString() === 'PK', 'invoices Excel downloaded');
   if (target) {
@@ -154,7 +154,7 @@ try {
     const pname = await page.locator('tr[data-party]').first().getAttribute('data-party');
     check(((await page.locator('[data-docs] h2, [data-docs] .ds-card-t').first().textContent()) ?? '').includes(pname ?? '§') || (await page.locator('[data-docs] tr[data-doc]').count()) > 0, `drill-down to ${pname}'s invoices`);
   }
-  const [dl2] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'تصدير Excel' }).click()]);
+  const [dl2] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'تنزيل Excel' }).click()]);
   const af = OUT + '/aging.xlsx'; await dl2.saveAs(af);
   check(fs.readFileSync(af).subarray(0, 2).toString() === 'PK', 'aging Excel downloaded');
   await page.getByRole('tab', { name: /الناقلين/ }).click(); await page.waitForTimeout(1500);

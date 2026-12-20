@@ -9,7 +9,8 @@ import { CalendarX2, FileSignature, History, Plus, Save, Trash2 } from 'lucide-r
 import { api, can, post } from '../api'
 import { useMe } from '../App'
 import { useAction, useCustomers, useStations } from '../ui'
-import { Badge, Button, CellText, DataTable, Field, ListCard, Modal, PageHeader, SearchInput, SideCard, SplitLayout, StatusTabs, Tabs, Toolbar, type Column } from '../ds'
+import { Badge, Button, CellText, DataTable, Field, ListCard, Modal, PageHeader, SearchInput, SideCard, SplitLayout, StatusTabs, Tabs, Toolbar, type Column,
+  ExportButton, xcols, filterText, type XWhere } from '../ds'
 import { matches } from './adminKit'
 import { BASIS, CONTRACT_STATUS, CONTRACT_TONE, SIDES, VERSION_TONE, Validity, addDays, rateText, today, useCarriers, useContracts, type Contract, type Side, type Tariff } from '../sales'
 
@@ -39,20 +40,32 @@ function ContractsTab({ edit }: { edit: boolean }) {
   const match = (c: Contract, k = st) => !k || (k === 'force' ? c.inForce : k === 'project' ? (c.items ?? 0) > 0 : k === 'flow' ? !!c.openVersion : c.status === k)
   const shown = rows.filter(c => match(c) && matches(q, c.no, c.customerName, c.title))
   const cols: Column<Contract>[] = [
-    { key: 'no', header: 'العقد', sm: 'lead', render: c => <CellText main={c.no} sub={c.title} mainNum strong /> },
-    { key: 'cu', header: 'العميل', render: c => c.customerName },
-    { key: 'v', header: 'السريان', render: c => <Validity from={c.from} to={c.to} active={c.status !== 'Suspended' && c.status !== 'Ended'} /> },
-    { key: 'p', header: 'السداد', num: true, render: c => <span className="num">{c.paymentDays} يوم</span> },
+    { key: 'no', header: 'العقد', sm: 'lead', render: c => <CellText main={c.no} sub={c.title} mainNum strong />, x: [{ path: 'no' }, { path: 'title', label: 'العنوان' }] },
+    { key: 'cu', header: 'العميل', render: c => c.customerName, x: { path: 'customerName' } },
+    { key: 'v', header: 'السريان', render: c => <Validity from={c.from} to={c.to} active={c.status !== 'Suspended' && c.status !== 'Ended'} />,
+      x: [{ path: 'from', label: 'من', type: 'date' }, { path: 'to', label: 'إلى', type: 'date', fallback: 'مفتوح' }] },
+    { key: 'p', header: 'السداد', num: true, render: c => <span className="num">{c.paymentDays} يوم</span>, x: { path: 'paymentDays', label: 'مهلة السداد (يوم)', type: 'int' } },
     { key: 'm', header: 'النمط', sm: 'hide', render: c => <span className="row" style={{ gap: 4, flexWrap: 'wrap' }}>
       {(c.items ?? 0) > 0 && <span className="sl-tag">مشروع · <span className="num">{c.items}</span> بند</span>}
       {c.bundleUnit && <span className="sl-tag">باقة <span className="num">{c.bundleQty}</span> {c.bundleUnit === 'Trips' ? 'رحلة' : 'لتر'}</span>}
       {c.weeklyTrips ? <span className="sl-tag">حجز <span className="num">{c.weeklyTrips}</span> رحلة/أسبوع</span> : null}
-      {!(c.items ?? 0) && !c.bundleUnit && !c.weeklyTrips && <span className="sub">حسب الطلب · <span className="num">{c.tariffs}</span> سطر تعرفة</span>}</span> },
+      {!(c.items ?? 0) && !c.bundleUnit && !c.weeklyTrips && <span className="sub">حسب الطلب · <span className="num">{c.tariffs}</span> سطر تعرفة</span>}</span>,
+      x: [{ path: 'items', label: 'بنود المشروع', type: 'int' }, { path: 'bundleQty', label: 'الباقة', type: 'number' }, { path: 'bundleUnit', label: 'وحدة الباقة', map: { Trips: 'رحلة', Liters: 'لتر' } },
+        { path: 'weeklyTrips', label: 'حجز رحلات/أسبوع', type: 'int' }, { path: 'tariffs', label: 'أسطر التعرفة', type: 'int' }] },
     { key: 'ver', header: 'الإصدار', render: c => <span className="row" style={{ gap: 4, flexWrap: 'wrap' }}>{c.version ? <span className="num sub">ساري: إ{c.version}</span> : null}
-      {c.openVersion && <Badge tone={VERSION_TONE[c.openVersion.status]} data-version={c.openVersion.status}>{`إ${c.openVersion.no} ${c.openVersion.statusLabel}`}</Badge>}</span> },
-    { key: 'w', header: 'الانتظار', sm: 'hide', render: c => c.waitRatePerHour != null ? <span className="num" title="دقائق مجانية ثم سعر الساعة">{c.waitFreeMinutes} د ثم {c.waitRatePerHour}/س</span> : <span className="sub">—</span> },
-    { key: 's', header: 'الحالة', sm: 'full', render: c => <span className="row" style={{ gap: 6 }}><Badge tone={CONTRACT_TONE[c.status]} dot>{c.statusLabel}</Badge>{c.inForce && <span className="sl-tag ok">نافذ اليوم</span>}</span> },
+      {c.openVersion && <Badge tone={VERSION_TONE[c.openVersion.status]} data-version={c.openVersion.status}>{`إ${c.openVersion.no} ${c.openVersion.statusLabel}`}</Badge>}</span>,
+      x: [{ path: 'version', label: 'الإصدار الساري', type: 'int' }, { path: 'openVersion.statusLabel', label: 'إصدار قيد الاعتماد' }] },
+    { key: 'w', header: 'الانتظار', sm: 'hide', render: c => c.waitRatePerHour != null ? <span className="num" title="دقائق مجانية ثم سعر الساعة">{c.waitFreeMinutes} د ثم {c.waitRatePerHour}/س</span> : <span className="sub">—</span>,
+      x: [{ path: 'waitFreeMinutes', label: 'انتظار مجاني (دقيقة)', type: 'int' }, { path: 'waitRatePerHour', label: 'سعر ساعة الانتظار', type: 'number' }] },
+    { key: 's', header: 'الحالة', sm: 'full', render: c => <span className="row" style={{ gap: 6 }}><Badge tone={CONTRACT_TONE[c.status]} dot>{c.statusLabel}</Badge>{c.inForce && <span className="sl-tag ok">نافذ اليوم</span>}</span>,
+      x: [{ path: 'statusLabel' }, { path: 'inForce', label: 'نافذ اليوم', type: 'bool' }] },
   ]
+  const where: XWhere = {
+    eq: st === 'force' ? { inForce: ['true'] } : st && !['project', 'flow'].includes(st) ? { status: [st] } : undefined,
+    cmp: st === 'project' ? [{ path: 'items', op: 'gt', value: '0' }] : st === 'flow' ? [{ path: 'openVersion.no', op: 'gt', value: '0' }] : undefined,
+    q: q || undefined, qPaths: ['no', 'customerName', 'title'],
+  }
+  const tabLabel = st === 'force' ? 'نافذ اليوم' : st === 'flow' ? 'إصدار قيد الاعتماد' : st === 'project' ? 'عقود مشاريع' : CONTRACT_STATUS.find(([k]) => k === st)?.[1]
   return (
     <SplitLayout side={edit && <SideCard title="عقد جديد" icon={Plus} id="ct-add" sub="يُنشأ مسودة (الإصدار 1)، ثم يُرسل للاعتماد الداخلي فالعميل للتوقيع. أسعاره من تبويب «التعرفة» في صفحة العقد.">
       <ContractForm onDone={c => nav(`/contracts/${c.id}`)} /></SideCard>} main={
@@ -61,7 +74,8 @@ function ContractsTab({ edit }: { edit: boolean }) {
         { key: 'flow', label: 'إصدار قيد الاعتماد', count: rows.filter(c => match(c, 'flow')).length, tone: 'warn' },
         { key: 'project', label: 'عقود مشاريع', count: rows.filter(c => match(c, 'project')).length },
         ...CONTRACT_STATUS.map(([k, l]) => ({ key: k, label: l, count: rows.filter(c => c.status === k).length }))]} />}
-        toolbar={<Toolbar end={<span className="sub"><b className="num">{shown.length}</b> عقد</span>}>
+        toolbar={<Toolbar end={<><ExportButton title="العقود" path="/api/contracts" columns={xcols(cols, [{ path: 'notes', label: 'ملاحظات' }])} where={where} filters={filterText([['الحالة', tabLabel], ['بحث', q]])} />
+          <span className="sub"><b className="num">{shown.length}</b> عقد</span></>}>
           <SearchInput value={q} onChange={e => setQ(e.target.value)} placeholder="رقم العقد أو العميل" aria-label="بحث في العقود" maxLength={60} />
         </Toolbar>}>
         <DataTable columns={cols} rows={list.data ? shown : undefined} rowKey={c => c.id} loading={list.isLoading} error={list.error} onRowClick={c => nav(`/contracts/${c.id}`)} rowAttrs={c => ({ 'data-id': c.id })}
@@ -196,7 +210,9 @@ function TariffsTab({ edit }: { edit: boolean }) {
   return (
     <SplitLayout side={edit && <SideCard title={`سطر ${meta[1]}`} icon={Plus} id="tf-add" sub={meta[2]}><TariffForm key={side} side={side} /></SideCard>} main={
       <ListCard tabs={<StatusTabs label="نوع التعرفة" value={side} onChange={k => setSide(k as Side)} items={SIDES.map(([k, l]) => ({ key: k, label: l, count: k === side ? list.data?.length : undefined }))} />}
-        toolbar={<Toolbar end={<span className="sub"><b className="num">{shown?.length ?? 0}</b> سطر</span>}>
+        toolbar={<Toolbar end={<><ExportButton title={`التعرفة - ${meta[1]}`} path={`/api/tariffs?side=${side}&all=${all}`} columns={TARIFF_X}
+            where={{ q: q || undefined, qPaths: ['customer', 'carrier', 'station', 'product', 'vehicleKind', 'contractNo', 'note'] }} filters={filterText([['بحث', q], ['تشمل المنتهية', all ? 'نعم' : '']])} />
+          <span className="sub"><b className="num">{shown?.length ?? 0}</b> سطر</span></>}>
           <SearchInput value={q} onChange={e => setQ(e.target.value)} placeholder="العميل أو الناقل أو الموقع أو المنتج" aria-label="بحث في التعرفة" maxLength={60} />
           <label className="fl inline"><input type="checkbox" checked={all} onChange={e => setAll(e.target.checked)} /><span>إظهار المنتهية</span></label>
         </Toolbar>}>
@@ -204,6 +220,14 @@ function TariffsTab({ edit }: { edit: boolean }) {
       </ListCard>} />
   )
 }
+
+/** «تنزيل Excel» of tariff lines (all sides; the empty columns of a side stay empty). */
+export const TARIFF_X = [
+  { path: 'sideLabel', label: 'النوع' }, { path: 'customer', label: 'العميل / الوجهة' }, { path: 'contractNo', label: 'العقد' }, { path: 'carrier', label: 'الناقل' },
+  { path: 'station', label: 'موقع التحميل', fallback: 'أي موقع تحميل' }, { path: 'product', label: 'المنتج', fallback: 'أي منتج' }, { path: 'vehicleKind', label: 'نوع المركبة' },
+  { path: 'rate', label: 'السعر (ر.س)', type: 'number' as const }, { path: 'basisLabel', label: 'وحدة السعر' }, { path: 'minCharge', label: 'حد أدنى للرحلة', type: 'number' as const },
+  { path: 'from', label: 'من', type: 'date' as const }, { path: 'to', label: 'إلى', type: 'date' as const, fallback: 'مفتوح' }, { path: 'isActive', label: 'نشط', type: 'bool' as const }, { path: 'note', label: 'ملاحظة' },
+]
 
 export function TariffTable({ rows, loading, error, side, edit, empty }: { rows?: Tariff[]; loading?: boolean; error?: unknown; side: Side; edit: boolean; empty: string }) {
   const [ending, setEnding] = useState<Tariff | null>(null)

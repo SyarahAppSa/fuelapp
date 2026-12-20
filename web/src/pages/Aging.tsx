@@ -4,10 +4,9 @@
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Banknote, FileSpreadsheet, Hourglass, Scale } from 'lucide-react'
-import { api, can, download } from '../api'
-import { useMe } from '../App'
-import { Badge, Button, Card, DataTable, PageHeader, StatStrip, StatTile, Tabs } from '../ds'
+import { Banknote, Hourglass, Scale } from 'lucide-react'
+import { api } from '../api'
+import { Badge, Button, Card, DataTable, PageHeader, StatStrip, StatTile, Tabs, ExportButton } from '../ds'
 import { sr } from '../sales'
 
 interface Aging {
@@ -19,7 +18,6 @@ interface Aging {
 const TONE = ['', 'warn', 'warn', 'crit', 'crit'] as const
 
 export default function AgingPage() {
-  const { data: me } = useMe()
   const [params, setParams] = useSearchParams()
   const kind = params.get('tab') === 'payables' ? 'payables' : 'receivables'
   const [pick, setPick] = useState<string | null>(null)
@@ -29,11 +27,11 @@ export default function AgingPage() {
   const partyKey = (p: { id?: string; name: string }) => p.id ?? p.name
   const docs = d?.docs.filter(x => !pick || (x.partyId ?? x.party) === pick)
   const picked = d?.parties.find(p => partyKey(p) === pick)
-  const xlsx = () => download(`${url}?format=xlsx${pick ? (kind === 'payables' ? `&party=${encodeURIComponent(picked?.name ?? '')}` : `&customerId=${pick}`) : ''}`, `${kind}-aging.xlsx`)
   return (
     <>
       <PageHeader title="أعمار الديون" icon={Scale} subtitle={`المتبقي حسب أيام التأخير عن تاريخ الاستحقاق، حتى ${d?.asOf ?? '…'}.`}
-        actions={can(me, 'Export', 'Edit') && <Button icon={FileSpreadsheet} onClick={xlsx}>تصدير Excel</Button>} />
+        actions={<ExportButton title={kind === 'payables' ? 'أعمار مستحقات الناقلين' : 'أعمار ديون العملاء'} file={`${kind === 'payables' ? 'أعمار مستحقات الناقلين' : 'أعمار ديون العملاء'}${picked ? ` - ${picked.name}` : ''}`}
+          href={`${url}?format=xlsx${pick ? (kind === 'payables' ? `&party=${encodeURIComponent(picked?.name ?? '')}` : `&customerId=${pick}`) : ''}`} />} />
       <div className="adm-pagetabs"><Tabs label="نوع الديون" value={kind} onChange={k => { setPick(null); setParams(k === 'payables' ? { tab: k } : {}, { replace: true }) }} items={[
         { key: 'receivables', label: 'ديون العملاء (لنا)' }, { key: 'payables', label: 'مستحقات الناقلين والموردين (علينا)' }]} /></div>
       {q.isError && <div className="err" role="alert">{(q.error as Error).message}</div>}

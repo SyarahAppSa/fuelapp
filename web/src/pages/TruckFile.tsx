@@ -6,10 +6,10 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowRight, CircleCheck, History, Package, Printer, Route, TriangleExclamationPoint, Truck, UserRound, Wrench } from 'lucide-react'
 import { api, fmt } from '../api'
-import { day, money, useMeta, type Movement, type Part } from '../custody'
+import { MOVE_X, PART_X, day, money, useMeta, type Movement, type Part } from '../custody'
 import { useReadinessCheck } from '../readinessData'
 import {
-  ActionMenu, AsidePanel, Avatar, Badge, Button, Card, CellText, Collapsible, DataTable, DateRange, DetailLayout, EmptyState, FactList, PageHeader, Skeleton, StatusCell, shortDate, fullDate, type Column, type Tone,
+  ActionMenu, AsidePanel, Avatar, Badge, Button, Card, CellText, Collapsible, DataTable, DateRange, DetailLayout, DocExport, EmptyState, type XField, type XSheet, FactList, PageHeader, Skeleton, StatusCell, shortDate, fullDate, type Column, type Tone,
 } from '../ds'
 import { MovesTable, PartsTable } from './Custody'
 import { DocsPanel } from './Documents'
@@ -26,6 +26,22 @@ interface File {
 interface VState { vehicle: { status: 'Active' | 'Suspended' | 'OutOfService'; statusLabel: string; statusReason?: string } }
 type Inst = File['installed'][number]
 type WO = File['workOrders'][number]
+
+const TRUCK_FIELDS: XField[] = [
+  { path: 'vehicle.plate', label: 'اللوحة' }, { path: 'vehicle.internalNo', label: 'الرقم الداخلي' }, { path: 'vehicle.make', label: 'الشركة المصنعة' }, { path: 'vehicle.model', label: 'الطراز' },
+  { path: 'vehicle.year', label: 'سنة الصنع', type: 'int' }, { path: 'vehicle.vin', label: 'رقم الهيكل' }, { path: 'vehicle.trailerPlate', label: 'لوحة المقطورة' }, { path: 'lastKm', label: 'آخر كيلومترات', type: 'number' },
+  { path: 'driver.name', label: 'السائق' }, { path: 'driver.empNo', label: 'الرقم الوظيفي' }, { path: 'meter.serial', label: 'العداد' }, { path: 'meter.nextCalibration', label: 'المعايرة القادمة', type: 'date' },
+  { path: 'costs.parts', label: 'تكلفة القطع', type: 'money' }, { path: 'costs.labor', label: 'تكلفة العمالة', type: 'money' }, { path: 'costs.total', label: 'إجمالي الصيانة', type: 'money' },
+]
+const TRUCK_SHEETS: XSheet[] = [
+  { name: 'القطع المركّبة', rows: 'installed', columns: [...PART_X.map(c => ({ ...c, path: `part.${c.path}` })), { path: 'kmSinceInstall', label: 'كم منذ التركيب', type: 'number' }, { path: 'daysInstalled', label: 'أيام التركيب', type: 'int' }] },
+  { name: 'عهدة السائق', rows: 'driverCustody.parts', columns: PART_X },
+  { name: 'مواد بالكمية مع السائق', rows: 'driverCustody.quantities', columns: [{ path: 'code', label: 'الصنف' }, { path: 'name', label: 'الاسم' }, { path: 'qty', label: 'الكمية', type: 'number', sum: true }, { path: 'since', label: 'منذ', type: 'date' }] },
+  { name: 'أوامر الصيانة', rows: 'workOrders', columns: [{ path: 'no', label: 'الأمر' }, { path: 'type', label: 'النوع' }, { path: 'description', label: 'الوصف' }, { path: 'closed', label: 'مغلق', type: 'bool' },
+    { path: 'openedAt', label: 'فُتح', type: 'date' }, { path: 'closedAt', label: 'أُغلق', type: 'date' }, { path: 'partsCost', label: 'القطع', type: 'money', sum: true }, { path: 'laborCost', label: 'العمالة', type: 'money', sum: true }] },
+  { name: 'الاستبدالات', rows: 'replacements', columns: MOVE_X },
+  { name: 'السجل', rows: 'movements', columns: MOVE_X },
+]
 
 const warrantyTone = (w?: string): Tone => w === 'ينتهي قريبًا' ? 'warn' : w === 'منتهٍ' || w === 'منتهي' || w === 'انتهى' ? 'crit' : w === 'ساري' ? 'ok' : 'neutral'
 
@@ -145,6 +161,7 @@ export default function TruckFile() {
         </>}
         subtitle={<>{model || 'مركبة'}{v.internalNo ? <> · <span className="num">{v.internalNo}</span></> : ''}{f.driver ? <> · السائق {f.driver.name}</> : ''}</>}
         actions={<><Button icon={Printer} onClick={() => window.print()}>طباعة / PDF</Button>
+          <DocExport print={false} title="ملف الشاحنة" no={v.plate} path={`/api/custody/vehicles/${id}${qs ? `?${qs}` : ''}`} data={f} fields={TRUCK_FIELDS} sheets={TRUCK_SHEETS} />
           <ActionMenu items={[{ label: 'رجوع', icon: ArrowRight, onClick: () => nav(-1) }, { label: 'كل الشاحنات', icon: Truck, to: '/custody' }]} /></>} />
       <DetailLayout className="tf-detail" main={main} aside={aside} />
     </>

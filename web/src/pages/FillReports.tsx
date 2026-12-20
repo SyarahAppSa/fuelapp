@@ -10,6 +10,7 @@ import {
   ActionMenu, Alert, AsidePanel, Badge, Button, CellText, Collapsible, DataTable, DateCell, DateFilter, DetailLayout, EmptyState, FactList, Field, Hint, ListCard, Meta, Modal,
   PageHeader, Pager, PersonCell, PhotoGallery, PhotoProgress, PhotoTile, QtyChain, QtyFlow, SearchInput, Skeleton, StageTimeline, StatusChip, StatusTabs, Toolbar, fullDate, shortDate,
   useDebounced, useLightbox, type Column, DayChart, Donut, InsightBand, InsightCard, RankBars, daysText, type Slice,
+  DocExport, ExportButton, xcols, filterText, type XField, type XSheet,
 } from '../ds'
 
 type Status = 'Draft' | 'Submitted' | 'NeedsReview' | 'Returned' | 'Approved'
@@ -30,6 +31,25 @@ const statusLabel: Record<Status, string> = { Draft: 'قيد التوثيق', Su
 const outcomeLabel = { Full: 'تفريغ كامل', Partial: 'تفريغ جزئي', Failed: 'تعذّر التفريغ' }
 const stageNames: [keyof Detail['stages'], string][] = [['preFill', 'قبل التعبئة'], ['postFill', 'بعد التعبئة'], ['arrival', 'الوصول إلى العميل'], ['postUnload', 'بعد التفريغ']]
 const stageKey = { preFill: 'pre-fill', postFill: 'post-fill', arrival: 'arrival', postUnload: 'post-unload' } as const
+const FILL_FIELDS: XField[] = [
+  { path: 'no', label: 'رقم التقرير' }, { path: 'status', label: 'الحالة', map: statusLabel }, { path: 'tripNo', label: 'الرحلة' }, { path: 'orderNo', label: 'الطلب' },
+  { path: 'customerRef', label: 'أمر الشراء لدى العميل' }, { path: 'customerName', label: 'العميل' }, { path: 'deliverySite', label: 'موقع التسليم' }, { path: 'loadingSite', label: 'موقع التحميل' },
+  { path: 'product', label: 'المنتج' }, { path: 'driver.name', label: 'السائق' }, { path: 'plate', label: 'اللوحة' }, { path: 'trailerPlate', label: 'المقطورة' },
+  { path: 'startedAt', label: 'البدء', type: 'datetime' }, { path: 'submittedAt', label: 'الإرسال', type: 'datetime' },
+  { path: 'quantities.requested', label: 'المطلوب (لتر)', type: 'number' }, { path: 'quantities.loaded', label: 'المحمّل (لتر)', type: 'number' },
+  { path: 'quantities.delivered', label: 'المسلّم (لتر)', type: 'number' }, { path: 'quantities.difference', label: 'الفرق (لتر)', type: 'number' }, { path: 'quantities.allowed', label: 'السماحية (لتر)', type: 'number' },
+  { path: 'stages.arrival.meterBefore', label: 'العداد قبل التفريغ', type: 'number' }, { path: 'stages.postUnload.meterAfter', label: 'العداد بعد التفريغ', type: 'number' },
+  { path: 'stages.postUnload.outcome', label: 'نتيجة التفريغ', map: outcomeLabel }, { path: 'stages.postUnload.outcomeReason', label: 'سبب النتيجة' },
+  { path: 'trip.receiptNo', label: 'سند الاستلام' }, { path: 'trip.loadingDocNo', label: 'سند التحميل' }, { path: 'missing', label: 'الناقص' },
+  { path: 'reviewReasons', label: 'أسباب المراجعة' }, { path: 'reviewNote', label: 'ملاحظة المراجع' }, { path: 'reviewedBy', label: 'راجعه' }, { path: 'reviewedAt', label: 'وقت المراجعة', type: 'datetime' },
+]
+const FILL_SHEETS: XSheet[] = [
+  { name: 'الصور', rows: 'photos', columns: [{ path: 'label', label: 'الصورة' }, { path: 'stage', label: 'المرحلة' }, { path: 'capturedAt', label: 'وقت الالتقاط', type: 'datetime' },
+    { path: 'uploadedAt', label: 'وقت الرفع', type: 'datetime' }, { path: 'lat', label: 'خط العرض', type: 'number' }, { path: 'lng', label: 'خط الطول', type: 'number' },
+    { path: 'fromGallery', label: 'من المعرض', type: 'bool' }, { path: 'retakes', label: 'إعادة التصوير', type: 'int' }] },
+  { name: 'السجل', rows: 'history', columns: [{ path: 'at', label: 'الوقت', type: 'datetime' }, { path: 'action', label: 'الإجراء' }, { path: 'by', label: 'بواسطة' }, { path: 'detail', label: 'التفاصيل' },
+    { path: 'oldValue', label: 'القيمة الأصلية' }, { path: 'newValue', label: 'القيمة الجديدة' }] },
+]
 const tabOrder: (Status | '')[] = ['', 'NeedsReview', 'Submitted', 'Returned', 'Draft', 'Approved']
 
 interface FillInsights {
@@ -55,14 +75,17 @@ export default function FillReports() {
 
   if (openId) return <ReportView id={openId} canEdit={can(me, 'FillReports', 'Edit')} canApproveTrip={can(me, 'Approve', 'Edit')} onBack={() => nav('/fill-reports')} />
   const cols: Column<Row>[] = [
-    { key: 'no', header: 'رقم التقرير', sm: 'lead', render: r => <CellText main={r.no} sub={<TripLink id={r.tripId} no={r.tripNo} />} mainNum strong /> },
-    { key: 'at', header: 'التاريخ', render: r => <DateCell iso={r.submittedAt ?? r.startedAt} /> },
-    { key: 'who', header: 'السائق / اللوحة', render: r => <PersonCell name={r.driverName} sub={r.plate} /> },
-    { key: 'cust', header: 'العميل', render: r => <CellText main={r.customerName} sub={r.deliverySite} /> },
+    { key: 'no', header: 'رقم التقرير', sm: 'lead', render: r => <CellText main={r.no} sub={<TripLink id={r.tripId} no={r.tripNo} />} mainNum strong />, x: [{ path: 'no' }, { path: 'tripNo', label: 'الرحلة' }] },
+    { key: 'at', header: 'التاريخ', render: r => <DateCell iso={r.submittedAt ?? r.startedAt} />, x: [{ path: 'startedAt', label: 'البدء', type: 'datetime' }, { path: 'submittedAt', label: 'الإرسال', type: 'datetime' }] },
+    { key: 'who', header: 'السائق / اللوحة', render: r => <PersonCell name={r.driverName} sub={r.plate} />, x: [{ path: 'driverName', label: 'السائق' }, { path: 'plate', label: 'اللوحة' }] },
+    { key: 'cust', header: 'العميل', render: r => <CellText main={r.customerName} sub={r.deliverySite} />, x: [{ path: 'customerName' }, { path: 'deliverySite', label: 'موقع التسليم' }] },
     { key: 'q', header: <>{TERMS.loaded} ← {TERMS.delivered} <Hint text={DEF.loadedVsDelivered} /></>, smLabel: 'الكميات', title: DEF.loadedVsDelivered,
-      className: r => r.flagged ? 'diff' : undefined, render: r => <QtyFlow loaded={r.loadedQty} delivered={r.deliveredQty} diff={r.difference} flagged={r.flagged} fmt={fmt} /> },
-    { key: 'stages', header: 'المراحل', render: r => <PhotoProgress label="المراحل" slots={stageNames.map(([k, l], i) => ({ key: k, label: l, done: i < r.stagesDone }))} /> },
-    { key: 'st', header: 'الحالة', sm: 'full', render: r => <StatusChip kind="fill" value={r.status} label={statusLabel[r.status]} /> },
+      className: r => r.flagged ? 'diff' : undefined, render: r => <QtyFlow loaded={r.loadedQty} delivered={r.deliveredQty} diff={r.difference} flagged={r.flagged} fmt={fmt} />,
+      x: [{ path: 'qtyRequested', label: 'المطلوب (لتر)', type: 'number', sum: true }, { path: 'loadedQty', label: `${TERMS.loaded} (لتر)`, type: 'number', sum: true },
+        { path: 'deliveredQty', label: `${TERMS.delivered} (لتر)`, type: 'number', sum: true }, { path: 'difference', label: 'الفرق (لتر)', type: 'number', sum: true }, { path: 'flagged', label: 'خارج السماحية', type: 'bool' }] },
+    { key: 'stages', header: 'المراحل', render: r => <PhotoProgress label="المراحل" slots={stageNames.map(([k, l], i) => ({ key: k, label: l, done: i < r.stagesDone }))} />,
+      x: { path: 'stagesDone', label: 'المراحل المنجزة (من 4)', type: 'int' } },
+    { key: 'st', header: 'الحالة', sm: 'full', render: r => <StatusChip kind="fill" value={r.status} label={statusLabel[r.status]} />, x: { path: 'status', map: statusLabel } },
   ]
   const total = list.data?.total ?? 0
   const ins = band.data?.insights
@@ -87,7 +110,9 @@ export default function FillReports() {
       <ListCard className="fr-list"
         tabs={<StatusTabs label="حالة التقرير" value={status} onChange={k => { setStatus(k); setPage(1) }}
           items={tabOrder.map(k => ({ key: k, label: k ? statusLabel[k] : 'الكل', count: k === status && list.data ? fmt(total) : ins ? fmt(k ? ins.byStatus[k] : ins.total) : undefined, tone: k === 'NeedsReview' ? 'crit' : undefined }))} />}
-        toolbar={<Toolbar onSubmit={() => setPage(1)} end={<span className="sub"><b className="num">{fmt(total)}</b> تقرير</span>}>
+        toolbar={<Toolbar onSubmit={() => setPage(1)} end={<><ExportButton title="تقارير التعبئة" path={`/api/fill-reports?${qs}`} columns={xcols(cols)}
+            filters={filterText([['الحالة', statusLabel[status as Status]], ['بحث', dq], ['من', range.from], ['إلى', range.to]])} />
+          <span className="sub"><b className="num">{fmt(total)}</b> تقرير</span></>}>
           <SearchInput name="q" value={q} onChange={e => { setQ(e.target.value); setPage(1) }} maxLength={60} placeholder="ابحث برقم التقرير أو اللوحة أو السائق أو العميل" aria-label="بحث: رقم التقرير، اللوحة، السائق، العميل" />
           <DateFilter from={range.from} to={range.to} onChange={r => { setRange(r); setPage(1) }} />
         </Toolbar>}
@@ -236,6 +261,7 @@ function ReportView({ id, canEdit, canApproveTrip, onBack }: { id: string; canEd
             { label: 'عرض كل الصور', icon: Images, onClick: () => lb.open(0), hidden: shots.length === 0 },
             { label: 'العودة إلى القائمة', icon: ArrowRight, onClick: onBack },
           ]} />
+          <DocExport title="تقرير تعبئة" no={r.no} path={`/api/fill-reports/${r.id}`} data={r} date={r.submittedAt ?? r.startedAt} fields={FILL_FIELDS} sheets={FILL_SHEETS} />
         </>} />
       <DetailLayout className="fr-detail" main={main} aside={aside} />
       <Modal open={editing} onClose={() => setEditing(false)} title="تعديل حقل في التقرير" width={480}>

@@ -6,11 +6,21 @@ import { CircleCheck, CircleX, ClipboardList, Handshake, Truck, Wallet } from 'l
 import { api, post } from '../api'
 import {
   Badge, Button, Card, CellText, DataTable, EmptyState, Field, KeyValue, ListCard, Modal, PageHeader, Progress, StatStrip, StatTile, StatusTabs, Toolbar, useToast,
-  shortDate, type Column, type Tone,
-} from '../ds'
+  shortDate, type Column, type Tone, ExportButton, type XField } from '../ds'
 import { ExcelButton, dmy, liters, money, usePeriod, ksaToday } from './common'
 
 // ── «طلباتي» ─────────────────────────────────────────────────────────────────────────────────────────────────
+const CO_ORDERS_X: XField[] = [{ path: 'no', label: 'الطلب' }, { path: 'site', label: 'الموقع' }, { path: 'address', label: 'العنوان' }, { path: 'product', label: 'المنتج' },
+  { path: 'qty', label: 'الكمية', type: 'number', sum: true }, { path: 'requestedFrom', label: 'من', type: 'date' }, { path: 'requestedTo', label: 'إلى', type: 'date' }, { path: 'statusLabel', label: 'الحالة' },
+  { path: 'basisLabel', label: 'أساس السعر' }, { path: 'rate', label: 'السعر', type: 'money' }, { path: 'expected', label: 'المبلغ المتوقع', type: 'money', sum: true }, { path: 'trips', label: 'الرحلات', type: 'int', sum: true },
+  { path: 'accepted', label: 'ردّي', map: { true: 'قبلت', false: 'اعتذرت' }, fallback: 'بانتظار ردّي' }, { path: 'carrierRespondedAt', label: 'وقت الرد', type: 'datetime' }, { path: 'carrierResponseNote', label: 'ملاحظة الرد' }]
+const BILLS_X: XField[] = [{ path: 'no', label: 'الفاتورة' }, { path: 'supplierInvoiceNo', label: 'رقم فاتورتي' }, { path: 'date', label: 'التاريخ', type: 'date' }, { path: 'dueDate', label: 'الاستحقاق', type: 'date' },
+  { path: 'statusLabel', label: 'الحالة' }, { path: 'subtotal', label: 'قبل الضريبة', type: 'money', sum: true }, { path: 'vat', label: 'الضريبة', type: 'money', sum: true },
+  { path: 'total', label: 'الإجمالي', type: 'money', sum: true }, { path: 'paid', label: 'المدفوع', type: 'money', sum: true }, { path: 'remaining', label: 'المتبقي', type: 'money', sum: true }]
+const HANDOVER_X: XField[] = [{ path: 'tripNo', label: 'الرحلة' }, { path: 'product', label: 'المنتج' }, { path: 'at', label: 'الوقت', type: 'datetime' }, { path: 'direction', label: 'الاتجاه', map: { in: 'استلام', out: 'تسليم' } },
+  { path: 'from', label: 'من' }, { path: 'to', label: 'إلى' }, { path: 'qty', label: 'الكمية', type: 'number', sum: true }, { path: 'receivedQty', label: 'المستلم', type: 'number', sum: true },
+  { path: 'ack', label: 'التأكيد', map: { Pending: 'بانتظار التأكيد', Confirmed: 'مؤكد', Disputed: 'اعتراض' } }, { path: 'ackAt', label: 'وقت التأكيد', type: 'datetime' }, { path: 'ackNote', label: 'ملاحظة' }, { path: 'photos', label: 'الصور', type: 'int' }]
+
 interface CarrierOrder {
   id: string; no: string; site: string; address: string; product: string; qty: number; requestedFrom?: string; requestedTo?: string
   status: string; statusLabel: string; basis: string; basisLabel: string; rate?: number; expected?: number; trips: number
@@ -60,7 +70,8 @@ export function CarrierOrders() {
   return (
     <>
       <PageHeader title="طلباتي" icon={ClipboardList} subtitle="الطلبات المسندة إليك بسعرك المتفق عليه. اقبل الطلب أو اعتذر عنه مع ذكر السبب قبل إرسال شاحناتك." />
-      <ListCard data-list="carrier-orders"
+      <ListCard data-list="carrier-orders" toolbar={<Toolbar end={<ExportButton portal title="طلباتي" path="/api/portal/carrier/orders" columns={CO_ORDERS_X} only={tab ? rows.map(o => o.id) : undefined}
+        filters={tab ? `ردّي: ${{ pending: 'بانتظار ردّي', accepted: 'قبلت', declined: 'اعتذرت' }[tab]}` : undefined} />}><span className="ds-count num">{rows.length} طلب</span></Toolbar>}
         tabs={<StatusTabs label="ردّي" value={tab} onChange={k => setTab(k as '' | Answer)} items={[
           { key: '', label: 'الكل', count: all.length },
           { key: 'pending', label: 'انتظار', count: count('pending'), tone: count('pending') ? 'warn' : undefined },
@@ -106,7 +117,7 @@ export function CarrierTrips() {
   ]
   return (
     <>
-      <PageHeader title="رحلاتي" icon={Truck} subtitle="رحلات شاحناتك بالكميات ومبلغك المستحق وحالة الفوترة. الرحلة المنقولة على مراحل تظهر بمرحلتك فقط." actions={<ExcelButton path={`/api/portal/carrier/trips?${p.qs}&format=xlsx`} file={`carrier-trips-${p.from}-${p.to}.xlsx`} />} />
+      <PageHeader title="رحلاتي" icon={Truck} subtitle="رحلات شاحناتك بالكميات ومبلغك المستحق وحالة الفوترة. الرحلة المنقولة على مراحل تظهر بمرحلتك فقط."  />
       <StatStrip label="إجماليات الفترة" min={150}>
         <StatTile label="الرحلات" value={s ? s.trips : '—'} scopeLabel={p.label} data-total="trips" />
         <StatTile label="المحمّل" value={liters(s?.loaded)} unit="لتر" data-total="loaded" />
@@ -114,7 +125,8 @@ export function CarrierTrips() {
         <StatTile label="المستحق" value={money(s?.amount)} unit="ر.س" tone="info" data-total="amount" />
         <StatTile label="لم يُفوتر بعد" value={money(s?.unbilled)} unit="ر.س" tone={s?.unbilled ? 'warn' : ''} data-total="unbilled" />
       </StatStrip>
-      <ListCard data-list="carrier-trips" toolbar={<Toolbar end={<span className="ds-count num">{q.data?.rows.length ?? 0}</span>}>{p.filter}</Toolbar>}>
+      <ListCard data-list="carrier-trips" toolbar={<Toolbar end={<><span className="ds-count num">{q.data?.rows.length ?? 0}</span>
+        <ExcelButton path={`/api/portal/carrier/trips?${p.qs}&format=xlsx`} title={`رحلاتي ${p.from} ${p.to}`} /></>}>{p.filter}</Toolbar>}>
         <DataTable columns={cols} rows={q.data?.rows} rowKey={r => r.tripId + (r.stageId ?? '')} loading={q.isLoading} error={q.error} rowAttrs={r => ({ 'data-trip': r.tripNo, 'data-stage-id': r.stageId ?? undefined })}
           empty={<EmptyState icon={Truck} title="لا رحلات في هذه الفترة" />} />
       </ListCard>
@@ -136,7 +148,10 @@ export function CarrierBills() {
   const today = ksaToday()
   return (
     <>
-      <PageHeader title="فواتيري ومدفوعاتي" icon={Wallet} subtitle="فواتيرك كما سجّلتها الشركة: الإجمالي والمدفوع والمتبقي، وكل دفعة بتاريخها." />
+      <PageHeader title="فواتيري ومدفوعاتي" icon={Wallet} subtitle="فواتيرك كما سجّلتها الشركة: الإجمالي والمدفوع والمتبقي، وكل دفعة بتاريخها."
+        actions={<ExportButton portal title="فواتيري ومدفوعاتي" path="/api/portal/carrier/bills" sheets={[{ name: 'الفواتير', rows: 'bills', columns: BILLS_X },
+          { name: 'المدفوعات', rows: 'bills[].payments[]', columns: [{ path: 'date', label: 'التاريخ', type: 'date' }, { path: 'amount', label: 'المبلغ', type: 'money', sum: true }, { path: 'method', label: 'الطريقة' }, { path: 'ref', label: 'المرجع' }] },
+          { name: 'بنود الفواتير', rows: 'bills[].lines[]', columns: [{ path: 'tripNo', label: 'الرحلة' }, { path: 'description', label: 'الوصف' }, { path: 'amount', label: 'المبلغ', type: 'money', sum: true }] }]} />} />
       <StatStrip label="إجمالي الفواتير" min={170}>
         <StatTile label="إجمالي الفواتير" value={money(s?.total)} unit="ر.س" sub={q.data ? `${q.data.bills.length} فاتورة` : undefined} data-total="total" />
         <StatTile label="المدفوع" value={money(s?.paid)} unit="ر.س" tone="ok" icon={CircleCheck} data-total="paid" />
@@ -219,7 +234,8 @@ export function CarrierHandovers() {
   ]
   return (
     <>
-      <PageHeader title="التسليم بين المراحل" icon={Handshake} subtitle="رحلات تنقلها أكثر من شركة: أكّد استلام الحمولة لمرحلتك بالكمية التي استلمتها، أو سجّل اعتراضك." />
+      <PageHeader title="التسليم بين المراحل" icon={Handshake} subtitle="رحلات تنقلها أكثر من شركة: أكّد استلام الحمولة لمرحلتك بالكمية التي استلمتها، أو سجّل اعتراضك."
+        actions={<ExportButton portal title="التسليم بين المراحل" path="/api/portal/carrier/handovers" columns={HANDOVER_X} />} />
       <StatStrip label="التسليمات" min={170}>
         <StatTile label="بانتظار تأكيدي" value={pending} tone={pending ? 'warn' : ''} data-total="pending" />
         <StatTile label="كل التسليمات" value={rows.length} data-total="all" />

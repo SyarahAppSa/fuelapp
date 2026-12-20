@@ -6,7 +6,7 @@ import { Eye, KeyRound, Pencil, Plus, ShieldCheck, UserPlus, Users as UsersIcon 
 import { api, can, post } from '../api'
 import { useMe } from '../App'
 import { formData, useAction, useDrivers } from '../ui'
-import { Avatar, Badge, Button, CellText, DataTable, DateCell, Drawer, EmptyState, Field, ListCard, PageHeader, Pager, SearchInput, SideCard, SplitLayout, StatusCell, StatusTabs, Tabs, Toolbar, useDebounced, type Column } from '../ds'
+import { Avatar, Badge, Button, CellText, DataTable, DateCell, Drawer, EmptyState, Field, ListCard, PageHeader, Pager, SearchInput, SideCard, SplitLayout, StatusCell, StatusTabs, Tabs, Toolbar, useDebounced, ExportButton, filterText, type Column, type XField } from '../ds'
 import { matches, usePaged } from './adminKit'
 import { PortalScopeFields } from '../portal/UserScope'
 import { isPortalRole } from '../portal/common'
@@ -28,6 +28,9 @@ const groups: [string, [string, string][]][] = [
   ['الإدارة', [['Master', 'البيانات الأساسية'], ['Users', 'المستخدمون'], ['Attendance', 'الحضور']]],
 ]
 const roles: [string, string][] = [['Admin', 'مدير المنظومة'], ['OpsSupervisor', 'مشرف تشغيل'], ['Storekeeper', 'أمين مستودع'], ['Driver', 'سائق'], ['Viewer', 'اطلاع فقط'], ['Custom', 'مخصص'], ['Carrier', 'ناقل (بوابة)'], ['Contractor', 'مقاول (بوابة)'], ['Consultant', 'استشاري (بوابة)']]
+const USER_X: XField[] = [{ path: 'displayName', label: 'الاسم' }, { path: 'username', label: 'اسم المستخدم' }, { path: 'role', label: 'الدور', map: Object.fromEntries(roles) },
+  { path: 'isActive', label: 'نشط', type: 'bool' }, { path: 'mfaEnabled', label: 'التحقق بخطوتين', type: 'bool' }, { path: 'lastLoginAt', label: 'آخر دخول', type: 'datetime' },
+  { path: 'permissions.length', label: 'أقسام بصلاحية', type: 'count' }, { path: 'permissions[].section', label: 'الأقسام', map: Object.fromEntries(sections) }]
 const roleName = (r: string) => roles.find(x => x[0] === r)?.[1] ?? r
 const LEVELS: [Level, string][] = [['None', 'بدون'], ['View', 'اطلاع'], ['Edit', 'تعديل']]
 const levelOf = (u: UserRow, s: string): Level => u.permissions.find(p => p.section === s)?.level ?? 'None'
@@ -117,7 +120,9 @@ export default function Users() {
     </form>
   </SideCard>
 
-  const toolbar = <Toolbar end={<span className="sub"><b className="num">{view === 'list' ? rows?.length ?? 0 : mrows?.length ?? 0}</b> حساب</span>}>
+  const toolbar = <Toolbar end={<><span className="sub"><b className="num">{view === 'list' ? rows?.length ?? 0 : mrows?.length ?? 0}</b> حساب</span>
+    <ExportButton title="المستخدمون والصلاحيات" path="/api/users" columns={USER_X} only={dq || status || roleFilter ? (view === 'list' ? rows : mrows)?.map(u => u.id) ?? [] : undefined}
+      filters={filterText([['بحث', dq], ['الدور', roleFilter && roleName(roleFilter)], ['الحالة', status]])} /></>}>
     <SearchInput value={q} onChange={e => setQ(e.target.value)} placeholder="بحث بالاسم أو اسم المستخدم" aria-label="تصفية المستخدمين" maxLength={60} />
     <select aria-label="الدور" value={roleFilter} data-empty={roleFilter ? undefined : ''} onChange={e => setRoleFilter(e.target.value)}><option value="">كل الأدوار</option>{roles.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
   </Toolbar>

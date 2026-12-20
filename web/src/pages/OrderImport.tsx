@@ -7,7 +7,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { CircleCheck, CircleX, ClipboardList, Download, FileSpreadsheet, TriangleExclamationPoint, Upload } from 'lucide-react'
 import { api, can, download, upload, type Me } from '../api'
 import { useCustomers } from '../ui'
-import { Alert, Badge, Button, Card, CellText, DataTable, DateCell, EmptyState, Field, PageHeader, Skeleton, StatStrip, StatTile, StatusChip, useToast, type Column } from '../ds'
+import { Alert, Badge, Button, Card, CellText, DataTable, DateCell, EmptyState, Field, PageHeader, Skeleton, StatStrip, StatTile, StatusChip, useToast, type Column, DocExport, ExportButton, type XField, type XSheet } from '../ds'
 import { day, n0 } from '../sitegaps'
 
 interface Counts { total: number; ok: number; warning: number; error: number; skipped: number; created: number; qty: number }
@@ -23,6 +23,20 @@ interface Batch {
   createdAt: string; createdBy?: string; confirmedAt?: string | null; confirmedBy?: string | null; counts: Counts; created?: number | null; canEdit: boolean; rows: Row[]
   orders: { id: string; no: string; customerName: string; site: string; product: string; qtyRequested: number; customerRef?: string | null; requestedTo?: string | null; status: string; statusLabel: string; row?: number | null }[]
 }
+
+const BATCH_X: XField[] = [{ path: 'no', label: 'الدفعة' }, { path: 'fileName', label: 'الملف' }, { path: 'statusLabel', label: 'الحالة' }, { path: 'createdAt', label: 'رُفعت', type: 'datetime' },
+  { path: 'by', label: 'بواسطة' }, { path: 'confirmedAt', label: 'أُكّدت', type: 'datetime' }, { path: 'counts.total', label: 'الصفوف', type: 'int', sum: true },
+  { path: 'counts.error', label: 'أخطاء', type: 'int', sum: true }, { path: 'counts.skipped', label: 'مستبعدة', type: 'int', sum: true }, { path: 'counts.qty', label: 'الكمية', type: 'number', sum: true }]
+const IMPORT_FIELDS: XField[] = [{ path: 'no', label: 'الدفعة' }, { path: 'fileName', label: 'الملف' }, { path: 'statusLabel', label: 'الحالة' }, { path: 'typeLabel', label: 'نوع الطلب' },
+  { path: 'priorityLabel', label: 'الأولوية' }, { path: 'createdAt', label: 'رُفعت', type: 'datetime' }, { path: 'createdBy', label: 'رفعها' }, { path: 'confirmedAt', label: 'أُكّدت', type: 'datetime' },
+  { path: 'confirmedBy', label: 'أكّدها' }, { path: 'counts.total', label: 'الصفوف', type: 'int' }, { path: 'counts.error', label: 'أخطاء', type: 'int' }, { path: 'created', label: 'الطلبات المنشأة', type: 'int' }]
+const IMPORT_SHEETS: XSheet[] = [
+  { name: 'صفوف الملف', rows: 'rows', columns: [{ path: 'row', label: 'الصف', type: 'int' }, { path: 'siteText', label: 'الموقع في الملف' }, { path: 'site.name', label: 'الموقع المطابق' },
+    { path: 'matchedLabel', label: 'المطابقة' }, { path: 'product', label: 'المنتج' }, { path: 'qty', label: 'الكمية', type: 'number', sum: true }, { path: 'requestedDate', label: 'التاريخ', type: 'date' },
+    { path: 'po', label: 'أمر الشراء' }, { path: 'notes', label: 'ملاحظات' }, { path: 'stateLabel', label: 'الحالة' }, { path: 'skip', label: 'مستبعد', type: 'bool' }, { path: 'messages', label: 'الرسائل' }, { path: 'orderNo', label: 'الطلب' }] },
+  { name: 'الطلبات المنشأة', rows: 'orders', columns: [{ path: 'no', label: 'الطلب' }, { path: 'row', label: 'الصف', type: 'int' }, { path: 'customerName', label: 'العميل' }, { path: 'site', label: 'الموقع' },
+    { path: 'product', label: 'المنتج' }, { path: 'qtyRequested', label: 'الكمية', type: 'number', sum: true }, { path: 'customerRef', label: 'مرجع العميل' }, { path: 'requestedTo', label: 'حتى', type: 'date' }, { path: 'statusLabel', label: 'الحالة' }] },
+]
 
 const STATE_TONE = { Ok: 'ok', Warning: 'warn', Error: 'crit' } as const
 const STATE_ICON = { Ok: CircleCheck, Warning: TriangleExclamationPoint, Error: CircleX }
@@ -79,7 +93,7 @@ export default function OrderImport({ me }: { me?: Me }) {
           </label>
         </div>) : <Alert tone="info">رفع الملفات لمن لديه صلاحية التعديل على التشغيل.</Alert>}
       {err && <Alert tone="crit" role="alert">{err}</Alert>}
-      <Card flush title="دفعات الاستيراد" icon={ClipboardList} className="ds-list">
+      <Card flush title="دفعات الاستيراد" icon={ClipboardList} className="ds-list" actions={<ExportButton title="دفعات استيراد الطلبات" path="/api/order-imports" columns={BATCH_X} />}>
         <DataTable className="ds-table stack" columns={cols} rows={list.data} loading={list.isLoading} error={list.error} rowKey={b => b.id}
           onRowClick={b => nav(`/orders/import/${b.id}`)} rowAttrs={b => ({ 'data-batch': b.no })}
           empty={<EmptyState icon={FileSpreadsheet} title="لا توجد دفعات بعد." text="ارفع أول ملف للبدء." />} />
@@ -167,7 +181,8 @@ export function OrderImportBatch({ me: _me }: { me?: Me }) {
       <PageHeader title={<>دفعة الاستيراد <span className="num">{b.no}</span></>} icon={FileSpreadsheet}
         crumbs={[{ label: 'طلبات العملاء', to: '/orders' }, { label: 'استيراد الطلبات', to: '/orders/import' }]}
         chips={<Badge tone={draft ? 'info' : 'ok'} dot>{b.statusLabel}</Badge>}
-        subtitle={<>{b.fileName} · رفعها {b.createdBy ?? '—'}{b.confirmedAt && <> · أكّدها {b.confirmedBy ?? '—'}</>}</>} />
+        subtitle={<>{b.fileName} · رفعها {b.createdBy ?? '—'}{b.confirmedAt && <> · أكّدها {b.confirmedBy ?? '—'}</>}</>}
+        actions={<DocExport title="دفعة الاستيراد" no={b.no} path={`/api/order-imports/${b.id}`} data={b} fields={IMPORT_FIELDS} sheets={IMPORT_SHEETS} date={b.createdAt} />} />
       <StatStrip label="ملخص الدفعة" min={140}>
         <StatTile label="الصفوف" value={c.total} data-k="total" onClick={() => setFilter('')} active={filter === ''} />
         <StatTile label="سليمة" value={c.ok} tone="ok" data-k="ok" />

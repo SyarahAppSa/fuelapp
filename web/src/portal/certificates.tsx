@@ -9,9 +9,9 @@ import { CircleCheck, ClipboardCheck, HardHat, History, ListChecks, Undo2 } from
 import { api, post } from '../api'
 import {
   AsidePanel, Badge, Button, Card, CellText, Collapsible, DataTable, DetailLayout, EmptyState, FactList, Field, ListCard, Modal, PageHeader, StatStrip, StatTile, StatusTabs,
-  shortDate, useToast, type Column, type Tone,
-} from '../ds'
-import { ExcelButton, money, qty3 } from './common'
+  shortDate, useToast, type Column, type Tone, DocExport, ExportButton, Toolbar } from '../ds'
+import { money, qty3 } from './common'
+import { CERT_FIELDS, CERT_SHEETS, CERT_X } from '../projectsX'
 import '../pages/projects.css'
 
 interface Totals { claimed: number; approved: number; pending: number; underReview: number; returned: number; notSent: number; beforeChanges: number; changeOrders: number; afterChanges: number; approvedChangeOrders: number }
@@ -61,7 +61,8 @@ export function PortalCertificates({ consultant = false }: { consultant?: boolea
       <PageHeader title="المستخلصات" icon={ClipboardCheck} subtitle={consultant
         ? 'مستخلصات العقود المسندة إليك للمراجعة: اعتمد كل بند أو أعده للمقاول مع السبب.'
         : 'مستخلصات عقود مواقعك بعد إرسالها للمراجعة: ما اعتُمد، وما بقي معلّقًا وسببه، ومن اعتمد كل خطوة.'} />
-      <ListCard data-list="certificates" tabs={<StatusTabs label="الحالة" value={status} onChange={setStatus}
+      <ListCard data-list="certificates" toolbar={<Toolbar end={<ExportButton portal title="المستخلصات" path={base} columns={CERT_X} where={status ? { eq: { status: [status] } } : undefined}
+        filters={status ? `الحالة: ${label[status]}` : undefined} />}><span className="ds-count num">{rows.length} مستخلص</span></Toolbar>} tabs={<StatusTabs label="الحالة" value={status} onChange={setStatus}
         items={[{ key: '', label: 'الكل', count: all.length }, ...Object.entries(label).map(([k, v]) => ({ key: k, label: v, count: count(k), tone: consultant && k === 'Submitted' && count(k) ? 'warn' as const : undefined }))]} />}>
         <DataTable columns={cols} rows={q.data ? rows : undefined} rowKey={r => r.id} loading={q.isLoading} error={q.error}
           onRowClick={r => nav(`/portal/${consultant ? 'review' : 'certificates'}/${r.id}`)} rowAttrs={r => ({ 'data-no': r.no })}
@@ -109,7 +110,7 @@ export function PortalCertificate({ consultant = false }: { consultant?: boolean
         subtitle={<>العقد <span className="num">{d.contract.no}</span> · {d.contract.title} · {d.contract.customerName} · الفترة <span className="num">{c.periodFrom} ← {c.periodTo}</span></>}
         actions={<>
           {review.length > 1 && <Button variant="primary" icon={ListChecks} loading={busy} data-act="approve-all" onClick={() => decide(review.map(l => ({ lineId: l.id, approve: true })), `اعتُمد ${review.length} بندًا`)}>اعتماد الكل ({review.length})</Button>}
-          <ExcelButton path={`${base}/${id}/export`} file={`certificate-${c.no}.xlsx`} />
+          <DocExport portal title="المستخلص" no={c.no} path={`${base}/${id}`} href={`${base}/${id}/export`} data={d} fields={CERT_FIELDS} sheets={CERT_SHEETS} date={c.periodTo} />
         </>} />
       {consultant && review.length > 0 && <div className="pj-preview" data-review={review.length}>بانتظار قرارك: <b className="num">{review.length}</b> بندًا بقيمة <b className="num">{money(t.underReview)}</b> ر.س. يُسجَّل كل قرار باسم حسابك.</div>}
       <StatStrip label="مبالغ المستخلص" min={160}>

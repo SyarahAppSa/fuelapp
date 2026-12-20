@@ -8,9 +8,9 @@ import { CircleCheck, FileText, GitCompareArrows, History, Paperclip, Undo2 } fr
 import { api, download, post } from '../api'
 import {
   AsidePanel, Badge, Button, Card, CellText, Collapsible, DataTable, DateCell, DetailLayout, EmptyState, FactList, Field, ListCard, Modal, PageHeader, StatStrip, StatTile, StatusTabs,
-  shortDate, useToast, type Column, type Tone,
-} from '../ds'
+  shortDate, useToast, type Column, type Tone, DocExport, ExportButton, Toolbar } from '../ds'
 import type { ChangeOrder } from '../pages/Projects'
+import { CO_FIELDS, CO_SHEETS, CO_STATUS, CO_X } from '../projectsX'
 import { money } from './common'
 import '../pages/projects.css'
 
@@ -37,7 +37,8 @@ export function ConsultantChangeOrders() {
   return (
     <>
       <PageHeader title="أوامر التغيير" icon={GitCompareArrows} subtitle="أوامر التغيير في العقود المسندة إليك: اعتمدها أو ارفضها مع السبب بعد مراجعة المرفقات." />
-      <ListCard data-list="change-orders" tabs={<StatusTabs label="الحالة" value={status} onChange={setStatus} items={[
+      <ListCard data-list="change-orders" toolbar={<Toolbar end={<ExportButton portal title="أوامر التغيير" path={BASE} columns={CO_X} where={status ? { eq: { status: [status] } } : undefined}
+        filters={status ? `الحالة: ${CO_STATUS[status]}` : undefined} />}><span className="ds-count num">{rows.length} أمر</span></Toolbar>} tabs={<StatusTabs label="الحالة" value={status} onChange={setStatus} items={[
         { key: 'Submitted', label: 'بانتظار قرارك', count: count('Submitted'), tone: count('Submitted') ? 'warn' : undefined },
         { key: 'Approved', label: 'معتمد', count: count('Approved') }, { key: 'Rejected', label: 'مرفوض', count: count('Rejected') }, { key: '', label: 'الكل', count: all.length }]} />}>
         <DataTable columns={cols} rows={q.data ? rows : undefined} rowKey={r => r.id} loading={q.isLoading} error={q.error} rowAttrs={r => ({ 'data-no': r.no })}
@@ -66,9 +67,10 @@ export function ConsultantChangeOrder() {
   return (
     <div className="pj">
       <PageHeader title={`أمر التغيير ${c.no}`} icon={GitCompareArrows} crumbs={crumbs} chips={<Chip tone={CO_TONE[c.status] ?? 'neutral'} value={c.status}>{c.statusLabel}</Chip>} subtitle={c.title}
-        actions={c.status === 'Submitted' && <>
+        actions={<>{c.status === 'Submitted' && <>
           <Button variant="primary" icon={CircleCheck} loading={busy} data-act="co-approve" onClick={() => act(true)}>اعتماد</Button>
-          <Button icon={Undo2} data-act="co-reject" onClick={() => setRejecting(true)}>رفض</Button></>} />
+          <Button icon={Undo2} data-act="co-reject" onClick={() => setRejecting(true)}>رفض</Button></>}
+          <DocExport portal title="أمر التغيير" no={c.no} path={`${BASE}/${id}`} data={q.data} fields={CO_FIELDS} sheets={CO_SHEETS} date={c.createdAt} /></>} />
       <DetailLayout
         main={<>
           <Card title="التغيير" icon={GitCompareArrows}>

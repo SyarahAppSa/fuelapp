@@ -346,7 +346,7 @@ public class SiteOverviewBuilder(FuelUpDb db, DisruptionService disruptions, Tan
         _ => "—",
     };
 
-    public async Task<object> BuildAsync(Actor a, Customer c, CancellationToken ct = default)
+    public async Task<object> BuildAsync(Actor a, Customer c, CancellationToken ct = default, int ledgerTake = 200)
     {
         var now = DateTimeOffset.UtcNow;
         var company = await CompanySettings.GetAsync(db, ct);
@@ -506,7 +506,7 @@ public class SiteOverviewBuilder(FuelUpDb db, DisruptionService disruptions, Tan
         var ledgers = new List<object>();
         foreach (var tk in siteTanks)
         {
-            var rows = await db.TankMovements.Where(m => m.TankId == tk.Id).OrderByDescending(m => m.Seq).Take(200).ToListAsync(ct);
+            var rows = await db.TankMovements.Where(m => m.TankId == tk.Id).OrderByDescending(m => m.Seq).Take(ledgerTake).ToListAsync(ct);
             var tripIds = rows.Where(m => m.TripId != null).Select(m => m.TripId!.Value).Distinct().ToList();
             var nos = await db.Trips.Where(t => tripIds.Contains(t.Id)).ToDictionaryAsync(t => t.Id, t => t.No, ct);
             var asc = rows.OrderBy(m => m.Seq).ToList();

@@ -1,14 +1,12 @@
 // «الانتظار عند البوابات»: how long trucks waited at each gate (loading station and every unloading stop) for a period — from arrival to the start
 // of loading or unloading — by customer, site and carrier, with the waiting charges claimed and approved (amounts only with «التكاليف»).
 // Excel downloads the same rows and groups with the same filters.
-import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Building, Clock, Coins, FileSpreadsheet, Hourglass, MapPin, Timer, Truck } from 'lucide-react'
-import { api, can, download } from '../api'
-import { useMe } from '../App'
+import { Building, Clock, Coins, Hourglass, MapPin, Timer, Truck } from 'lucide-react'
+import { api } from '../api'
 import { TripLink, useCustomers } from '../ui'
-import { Badge, Button, Card, CellText, DataTable, DateFilter, ListCard, PageHeader, StatStrip, StatTile, Tabs, Toolbar, useToast, type Column } from '../ds'
+import { Badge, Card, CellText, DataTable, DateFilter, ListCard, PageHeader, StatStrip, StatTile, Tabs, Toolbar, type Column, ExportButton } from '../ds'
 import { monthStart, sr, today, useCarriers } from '../sales'
 
 interface Row {
@@ -31,8 +29,6 @@ const GROUPS: { key: GroupKey; label: string; icon: typeof Building }[] = [
 ]
 
 export default function WaitingReport() {
-  const { data: me } = useMe()
-  const toast = useToast()
   const [params, setParams] = useSearchParams()
   const from = params.get('from') ?? monthStart(), to = params.get('to') ?? today()
   const customerId = params.get('customerId') ?? '', carrierId = params.get('carrierId') ?? ''
@@ -41,12 +37,6 @@ export default function WaitingReport() {
   const customers = useCustomers(), carriers = useCarriers()
   const qs = new URLSearchParams(Object.entries({ from, to, customerId, carrierId }).filter(([, v]) => v)).toString()
   const q = useQuery({ queryKey: ['reports', 'waiting', qs], queryFn: () => api<Data>(`/api/reports/waiting?${qs}`), placeholderData: p => p })
-  const [busy, setBusy] = useState(false)
-  const exportXlsx = async () => {
-    setBusy(true)
-    try { await download(`/api/reports/waiting?${qs}&format=xlsx`, `الانتظار-${from}-${to}.xlsx`) }
-    catch (e) { toast({ tone: 'crit', text: (e as Error).message }) } finally { setBusy(false) }
-  }
   const s = q.data?.summary, money = !!q.data?.money
   const groups = by === 'site' ? q.data?.bySite : by === 'carrier' ? q.data?.byCarrier : q.data?.byCustomer
 
@@ -81,7 +71,7 @@ export default function WaitingReport() {
     <>
       <PageHeader title="الانتظار عند البوابات" icon={Timer}
         subtitle="مدة انتظار الشاحنات في محطة التحميل وكل موقع تفريغ: من الوصول للبوابة حتى بدء التحميل أو التفريغ، ورسوم الانتظار المطالب بها والمعتمدة."
-        actions={can(me, 'Export', 'Edit') && <Button icon={FileSpreadsheet} loading={busy} onClick={exportXlsx} data-export>تصدير Excel</Button>} />
+        actions={<ExportButton title="الانتظار عند البوابات" file={`الانتظار عند البوابات ${from} ${to}`} href={`/api/reports/waiting?${qs}&format=xlsx`} />} />
       <StatStrip label="إجماليات الفترة" min={170}>
         <StatTile label="البوابات" icon={MapPin} value={s ? s.gates : '—'} sub={s ? `${s.trips} رحلة · ${s.measured} مقاسة` : undefined} scopeLabel={`${from} — ${to}`} data-total="gates" />
         <StatTile label="متوسط الانتظار" icon={Clock} value={hm(s?.avgMinutes)} unit="س:د" tone="info" data-total="avg" />

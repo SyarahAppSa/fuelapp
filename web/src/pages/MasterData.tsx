@@ -7,18 +7,28 @@ import { useMe } from '../App'
 import { DocsPanel } from './Documents'
 import CompanySettingsForm from './CompanySettings'
 import { driverTypes, formData, stationTypes, useAction, useCustomers, useDrivers, useMeters, useStations, useVehicles, type Customer, type Driver, type Meter, type Station, type Vehicle } from '../ui'
-import { Badge, Button, CellText, DataTable, Drawer, Field, ListCard, Modal, PageHeader, SearchInput, SideCard, SplitLayout, Tabs, Toolbar, type Column } from '../ds'
+import { Badge, Button, CellText, DataTable, Drawer, ExportButton, Field, ListCard, type XField, Modal, PageHeader, SearchInput, SideCard, SplitLayout, Tabs, Toolbar, type Column } from '../ds'
 import { matches } from './adminKit'
 import { useCarriers } from '../sales'
 import type { LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 
+const X_STATIONS: XField[] = [{ path: 'name', label: 'الاسم' }, { path: 'type', label: 'النوع', map: { Station: 'محطة', MaysanYard: 'حوش ميسان', Aramco: 'أرامكو' } }, { path: 'city', label: 'المدينة' }]
+const X_VEHICLES: XField[] = [{ path: 'plate', label: 'اللوحة' }, { path: 'internalNo', label: 'الرقم الداخلي' }, { path: 'kind', label: 'نوع المركبة' }, { path: 'capacity', label: 'السعة (لتر)', type: 'number', sum: true },
+  { path: 'make', label: 'الشركة المصنعة' }, { path: 'model', label: 'الطراز' }, { path: 'year', label: 'سنة الصنع', type: 'int' }, { path: 'trailerPlate', label: 'لوحة المقطورة' },
+  { path: 'status', label: 'حالة التشغيل', map: { Active: 'في الخدمة', Suspended: 'موقوفة', OutOfService: 'خارج الخدمة' }, fallback: 'في الخدمة' }, { path: 'statusReason', label: 'سبب الحالة' }]
+const X_DRIVERS: XField[] = [{ path: 'name', label: 'الاسم' }, { path: 'empNo', label: 'الرقم الوظيفي' }, { path: 'phone', label: 'الجوال' }, { path: 'type', label: 'النوع', map: { Aramco: 'سائق أرامكو', SmallTruck: 'سائق شاحنة صغيرة' } }]
+const X_CUSTOMERS: XField[] = [{ path: 'name', label: 'العميل' }, { path: 'project', label: 'المشروع' }, { path: 'site', label: 'موقع التسليم' }, { path: 'code', label: 'رمز الموقع' }, { path: 'recipient', label: 'المستلم' }]
+const X_METERS: XField[] = [{ path: 'serial', label: 'الرقم التسلسلي' }, { path: 'kind', label: 'النوع' }]
+
 type Tab = 'stations' | 'vehicles' | 'drivers' | 'customers' | 'meters' | 'company'
 
 /** The list of one tab (search + count + the table) beside its «add» form (a sticky side card; after the list on narrow screens). */
-function Split({ title, icon: Icon, count, shown, unit, q, setQ, table, form }: { title: string; icon: LucideIcon; count?: number; shown?: number; unit: string; q: string; setQ: (v: string) => void; table: ReactNode; form?: ReactNode }) {
+function Split({ title, icon: Icon, count, shown, unit, q, setQ, table, form, x }: { title: string; icon: LucideIcon; count?: number; shown?: number; unit: string; q: string; setQ: (v: string) => void; table: ReactNode; form?: ReactNode
+  /** «تنزيل Excel»: the tab's endpoint, its columns and the ids on screen while searching */ x?: { path: string; columns: XField[]; ids?: string[] } }) {
   return <SplitLayout side={form} main={
-    <ListCard className="md-list" toolbar={<Toolbar end={<span className="sub"><b className="num">{q ? `${shown ?? 0} / ${count ?? 0}` : count ?? 0}</b> {unit}</span>}>
+    <ListCard className="md-list" toolbar={<Toolbar end={<><span className="sub"><b className="num">{q ? `${shown ?? 0} / ${count ?? 0}` : count ?? 0}</b> {unit}</span>
+      {x && <ExportButton title={title} path={x.path} columns={x.columns} only={q ? x.ids ?? [] : undefined} where={q ? { q, qPaths: x.columns.map(c => c.path) } : undefined} filters={q ? `بحث: ${q}` : undefined} />}</>}>
       <span className="ds-list-t"><Icon size={17} aria-hidden />{title}</span>
       <SearchInput value={q} onChange={e => setQ(e.target.value)} placeholder="بحث في القائمة" aria-label={`تصفية ${title}`} maxLength={60} />
       {form && <a className="btn sm ghost md-jump" href="#md-add"><Plus size={15} aria-hidden />إضافة</a>}
@@ -99,14 +109,14 @@ export default function MasterData() {
       <div className="adm-body">
         {!edit && act.banner}
 
-        {tab === 'stations' && <Split title="مواقع التعبئة" icon={Fuel} unit="موقع" q={q} setQ={setQ} count={stations.data?.length} shown={f(stations.data, s => [s.name, s.city, stationTypes[s.type]])?.length}
+        {tab === 'stations' && <Split title="مواقع التعبئة" icon={Fuel} unit="موقع" x={{ path: '/api/master/stations', columns: X_STATIONS, ids: f(stations.data, s => [s.name, s.city, stationTypes[s.type]])?.map(r => r.id) }} q={q} setQ={setQ} count={stations.data?.length} shown={f(stations.data, s => [s.name, s.city, stationTypes[s.type]])?.length}
           table={<DataTable columns={stationCols} rows={f(stations.data, s => [s.name, s.city, stationTypes[s.type]])} rowKey={s => s.id} loading={stations.isLoading} error={stations.error} empty="لا توجد مواقع." />}
           form={addForm('إضافة موقع تعبئة', 'stations', 'إضافة موقع', <>
             <Field label="الاسم *"><input name="name" required maxLength={100} /></Field>
             <Field label="النوع *"><select name="type" required>{Object.entries(stationTypes).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
             <Field label="المدينة"><input name="city" maxLength={60} /></Field></>)} />}
 
-        {tab === 'vehicles' && <Split title="المركبات" icon={Truck} unit="مركبة" q={q} setQ={setQ} count={vehicles.data?.length} shown={f(vehicles.data, v => [v.plate, v.internalNo, v.make, v.model])?.length}
+        {tab === 'vehicles' && <Split title="المركبات" icon={Truck} unit="مركبة" x={{ path: '/api/master/vehicles', columns: X_VEHICLES, ids: f(vehicles.data, v => [v.plate, v.internalNo, v.make, v.model])?.map(r => r.id) }} q={q} setQ={setQ} count={vehicles.data?.length} shown={f(vehicles.data, v => [v.plate, v.internalNo, v.make, v.model])?.length}
           table={<DataTable columns={vehicleCols} rows={f(vehicles.data, v => [v.plate, v.internalNo, v.make, v.model])} rowKey={v => v.id} loading={vehicles.isLoading} error={vehicles.error} empty="لا توجد مركبات." />}
           form={addForm('إضافة مركبة', 'vehicles', 'إضافة مركبة', <>
             <div className="adm-grid two">
@@ -125,7 +135,7 @@ export default function MasterData() {
               <Field label="سنة الصنع"><input name="year" type="number" min={1980} max={2100} /></Field>
             </div></>, ['capacity', 'year'])} />}
 
-        {tab === 'drivers' && <Split title="السائقون" icon={UserRound} unit="سائق" q={q} setQ={setQ} count={drivers.data?.length} shown={f(drivers.data, d => [d.name, d.empNo, d.phone])?.length}
+        {tab === 'drivers' && <Split title="السائقون" icon={UserRound} unit="سائق" x={{ path: '/api/master/drivers', columns: X_DRIVERS, ids: f(drivers.data, d => [d.name, d.empNo, d.phone])?.map(r => r.id) }} q={q} setQ={setQ} count={drivers.data?.length} shown={f(drivers.data, d => [d.name, d.empNo, d.phone])?.length}
           table={<DataTable columns={driverCols} rows={f(drivers.data, d => [d.name, d.empNo, d.phone])} rowKey={d => d.id} rowClass={d => docsOf === d.id ? 'picked' : undefined} loading={drivers.isLoading} error={drivers.error} empty="لا يوجد سائقون." />}
           form={addForm('إضافة سائق', 'drivers', 'إضافة سائق', <>
             <Field label="الاسم *"><input name="name" required maxLength={100} /></Field>
@@ -135,7 +145,7 @@ export default function MasterData() {
             <Field label="رقم الهوية / الإقامة"><input name="nationalId" inputMode="numeric" pattern="[12][0-9]{9}" maxLength={10} dir="ltr" /></Field>
             {carrierSelect}</>)} />}
 
-        {tab === 'customers' && <Split title="العملاء والوجهات" icon={MapPin} unit="وجهة" q={q} setQ={setQ} count={customers.data?.length} shown={f(customers.data, c => [c.name, c.project, c.site])?.length}
+        {tab === 'customers' && <Split title="العملاء والوجهات" icon={MapPin} unit="وجهة" x={{ path: '/api/master/customers', columns: X_CUSTOMERS, ids: f(customers.data, c => [c.name, c.project, c.site])?.map(r => r.id) }} q={q} setQ={setQ} count={customers.data?.length} shown={f(customers.data, c => [c.name, c.project, c.site])?.length}
           table={<DataTable columns={customerCols} rows={f(customers.data, c => [c.name, c.project, c.site])} rowKey={c => c.id} loading={customers.isLoading} error={customers.error} empty="لا يوجد عملاء." />}
           form={addForm('إضافة عميل / وجهة', 'customers', 'إضافة عميل', <>
             <Field label="العميل *"><input name="name" required maxLength={150} /></Field>
@@ -145,7 +155,7 @@ export default function MasterData() {
             <Field label="المستلم"><input name="recipient" maxLength={100} /></Field>
             <Field label="جوال المستلم"><input name="recipientPhone" inputMode="tel" pattern="\+?[0-9 ]{7,20}" maxLength={20} dir="ltr" /></Field></>)} />}
 
-        {tab === 'meters' && <Split title="العدادات" icon={Gauge} unit="عداد" q={q} setQ={setQ} count={meters.data?.length} shown={f(meters.data, m => [m.serial, m.kind])?.length}
+        {tab === 'meters' && <Split title="العدادات" icon={Gauge} unit="عداد" x={{ path: '/api/master/meters', columns: X_METERS, ids: f(meters.data, m => [m.serial, m.kind])?.map(r => r.id) }} q={q} setQ={setQ} count={meters.data?.length} shown={f(meters.data, m => [m.serial, m.kind])?.length}
           table={<DataTable columns={meterCols} rows={f(meters.data, m => [m.serial, m.kind])} rowKey={m => m.id} loading={meters.isLoading} error={meters.error} empty="لا توجد عدادات." />}
           form={addForm('إضافة عداد', 'meters', 'إضافة عداد', <>
             <Field label="الرقم التسلسلي *"><input name="serial" required maxLength={50} dir="ltr" /></Field>

@@ -19,7 +19,7 @@ import { PhaseChip } from '../readiness'
 import { DEF, TERMS } from '../glossary'
 import {
   ActionMenu, Alert, AsidePanel, Badge, Button, Card, Collapsible, DataTable, DateCell, DetailLayout, EmptyState, FactList, Field, Hint, PageHeader, PhotoGallery, PhotoTile,
-  QtyChain, Skeleton, StageTimeline, StatusChip, useLightbox, type Column, type StageItem,
+  QtyChain, Skeleton, StageTimeline, StatusChip, useLightbox, type Column, type StageItem, DocExport,
 } from '../ds'
 import { ApproveCard, DrawerActions } from './Trips'
 import './trip-page.css'
@@ -210,12 +210,42 @@ export default function TripPage() {
             { label: 'طباعة', icon: Printer, onClick: () => window.print() },
             { label: 'رجوع', icon: ArrowRight, onClick: () => nav(-1) },
           ]} />
+          <DocExport title="رحلة" no={t.no} path={`/api/trips/${t.id}/detail`} data={d} date={t.createdAt} fields={TRIP_FIELDS} sheets={TRIP_SHEETS} />
         </>} />
       <DetailLayout className="tp-detail" main={main} aside={aside} />
       {lb.el}
     </>
   )
 }
+
+const T = 'view.trip.', R = 'view.reconciliation.'
+const TRIP_FIELDS = [
+  { path: T + 'no', label: 'رقم الرحلة' }, { path: 'view.statusLabel', label: 'الحالة' }, { path: 'view.phaseLabel', label: 'التصنيف' }, { path: T + 'createdAt', label: 'تاريخ الإنشاء', type: 'datetime' as const },
+  { path: 'order.no', label: 'طلب العميل' }, { path: 'order.customerRef', label: 'أمر الشراء لدى العميل' }, { path: 'contract.no', label: 'العقد' },
+  { path: T + 'snapshot.customerName', label: 'العميل' }, { path: T + 'snapshot.site', label: 'الموقع' }, { path: T + 'snapshot.stationName', label: 'موقع التحميل' },
+  { path: T + 'snapshot.driverName', label: 'السائق' }, { path: T + 'snapshot.plate', label: 'المركبة' }, { path: 'carrier.name', label: 'الناقل' },
+  { path: T + 'product', label: 'المنتج' }, { path: T + 'qtyRequested', label: 'المطلوب (لتر)', type: 'number' as const },
+  { path: T + 'loading.docNo', label: 'سند التحميل' }, { path: T + 'loading.at', label: 'وقت التحميل', type: 'datetime' as const },
+  { path: R + 'loaded', label: 'المحمّل (لتر)', type: 'number' as const }, { path: R + 'delivered', label: 'المسلّم (لتر)', type: 'number' as const },
+  { path: R + 'receipt', label: 'حسب سند الاستلام (لتر)', type: 'number' as const }, { path: R + 'difference', label: 'الفرق (لتر)', type: 'number' as const },
+  { path: R + 'tolerance', label: 'السماحية (لتر)', type: 'number' as const }, { path: T + 'approvedAt', label: 'وقت الاعتماد', type: 'datetime' as const },
+  { path: T + 'reviewReason', label: 'سبب المراجعة' }, { path: T + 'resolution', label: 'القرار' }, { path: 'fillReport.no', label: 'تقرير التعبئة' },
+  { path: 'invoice.no', label: 'الفاتورة' }, { path: 'profit.revenue.amount', label: 'الإيراد (ر.س)', type: 'money' as const }, { path: 'profit.costs', label: 'التكاليف (ر.س)', type: 'money' as const },
+  { path: 'profit.profit', label: 'الربح (ر.س)', type: 'money' as const },
+]
+const TRIP_SHEETS = [
+  { name: 'التسليمات', rows: 'stops', columns: [{ path: 'seq', label: '#', type: 'int' as const }, { path: 'site', label: 'الموقع' }, { path: 'arrivedAt', label: 'الوصول', type: 'datetime' as const },
+    { path: 'departedAt', label: 'المغادرة', type: 'datetime' as const }, { path: 'meterBefore', label: 'العداد قبل', type: 'number' as const }, { path: 'meterAfter', label: 'العداد بعد', type: 'number' as const },
+    { path: 'received', label: 'المستلم (لتر)', type: 'number' as const, sum: true }, { path: 'receiptNo', label: 'سند الاستلام' }, { path: 'sealsBroken', label: 'أختام مكسورة', type: 'bool' as const },
+    { path: 'equipment', label: 'المعدة' }, { path: 'recipient.name', label: 'المستلم' }] },
+  { name: 'المراحل', rows: 'timeline', columns: [{ path: 'label', label: 'المرحلة' }, { path: 'at', label: 'الوقت', type: 'datetime' as const }, { path: 'sourceLabel', label: 'المصدر' }, { path: 'by', label: 'بواسطة' }, { path: 'detail', label: 'التفاصيل' }] },
+  { name: 'البوابات والانتظار', rows: 'gates', columns: [{ path: 'label', label: 'البوابة' }, { path: 'arrived', label: 'الوصول', type: 'datetime' as const }, { path: 'departed', label: 'المغادرة', type: 'datetime' as const },
+    { path: 'minutes', label: 'الانتظار (دقيقة)', type: 'int' as const, sum: true }, { path: 'billable', label: 'المحتسب (دقيقة)', type: 'int' as const, sum: true }, { path: 'amount', label: 'المبلغ (ر.س)', type: 'money' as const, sum: true }] },
+  { name: 'الرسوم', rows: 'charges', columns: [{ path: 'kindLabel', label: 'النوع' }, { path: 'amount', label: 'المبلغ (ر.س)', type: 'money' as const, sum: true }, { path: 'status', label: 'الحالة', map: { Pending: 'بانتظار الاعتماد', Approved: 'معتمدة', Rejected: 'مرفوضة' } }, { path: 'note', label: 'ملاحظة' }] },
+  { name: 'التكاليف', rows: 'costs', columns: [{ path: 'kindLabel', label: 'النوع' }, { path: 'at', label: 'التاريخ', type: 'datetime' as const }, { path: 'liters', label: 'لتر', type: 'number' as const }, { path: 'amount', label: 'المبلغ (ر.س)', type: 'money' as const, sum: true }, { path: 'vendor', label: 'المورّد' }, { path: 'note', label: 'ملاحظة' }] },
+  { name: 'مراحل النقل', rows: 'stages', columns: [{ path: 'seq', label: '#', type: 'int' as const }, { path: 'carrierName', label: 'الناقل' }, { path: 'plate', label: 'المركبة' }, { path: 'driverName', label: 'السائق' }, { path: 'from', label: 'من' }, { path: 'to', label: 'إلى' }, { path: 'cost', label: 'التكلفة (ر.س)', type: 'money' as const, sum: true }, { path: 'statusLabel', label: 'الحالة' }] },
+  { name: 'السجل', rows: 'audit', columns: [{ path: 'at', label: 'الوقت', type: 'datetime' as const }, { path: 'action', label: 'الإجراء' }, { path: 'by', label: 'بواسطة' }, { path: 'detail', label: 'التفاصيل' }] },
+]
 
 // ───────────── gates and waiting ─────────────
 function GatesCard({ d, open, onToggle }: { d: Detail; open: boolean; onToggle: () => void }) {

@@ -11,7 +11,7 @@ import { useMe } from '../App'
 import { SiteReturnables } from './Returnables'
 import { useAction } from '../ui'
 import { DEFAULT_SETTINGS, formatters, type CompanySettings } from '../company'
-import { DayChart, Donut, InsightBand, InsightCard, RankBars } from '../ds'
+import { DayChart, DocExport, Donut, ExportButton, InsightBand, InsightCard, RankBars, filterText, type XField, type XSheet } from '../ds'
 import SiteConsumption from './SiteConsumption'
 import { AsidePanel, Badge, Button, Card, CellText, Collapsible, DataTable, DetailLayout, EmptyState, FactList, Field, LevelBar, ListCard, Modal, PageHeader, SearchInput, Skeleton, StatusChip, StatusTabs, Tabs, TankGauge, TimeAxis, Toolbar, clockText, type Column } from '../ds'
 
@@ -51,6 +51,37 @@ interface SiteListRow { id: string; name: string; project?: string; site: string
 
 const levelLabel = { critical: 'عاجل', warning: 'تنبيه', info: 'معلومة' } as const
 const levelTone = { critical: 'solid-crit', warning: 'warn', info: 'info' } as const
+const SITE_X: XField[] = [
+  { path: 'name', label: 'الموقع' }, { path: 'site', label: 'العنوان' }, { path: 'project', label: 'المشروع' },
+  { path: 'tanks.length', label: 'عدد الخزانات', type: 'count', sum: true }, { path: 'tanks[].name', label: 'الخزانات' },
+  { path: 'tanks[].balance', label: 'الرصيد', type: 'number', sum: true }, { path: 'tanks[].capacity', label: 'السعة', type: 'number', sum: true },
+  { path: 'incoming', label: 'شحنات قادمة', type: 'int', sum: true },
+]
+const SITE_FIELDS: XField[] = [
+  { path: 'site.name', label: 'الموقع' }, { path: 'site.site', label: 'العنوان' }, { path: 'site.project', label: 'المشروع' }, { path: 'nowText', label: 'وقت الاستخراج' },
+  { path: 'tanks.length', label: 'عدد الخزانات', type: 'count' }, { path: 'cost.trips', label: 'رحلات (تكلفة)', type: 'int' }, { path: 'cost.qty', label: 'الكمية المسلّمة', type: 'number' },
+  { path: 'cost.total', label: 'إجمالي التكلفة', type: 'money' }, { path: 'cost.perUnit', label: 'تكلفة الوحدة', type: 'money' },
+]
+const MOVE_X: XField[] = [
+  { path: 'seq', label: '#', type: 'int' }, { path: 'atText', label: 'الوقت' }, { path: 'kindLabel', label: 'الحركة' }, { path: 'qty', label: 'الكمية', type: 'number', sum: true },
+  { path: 'balanceAfter', label: 'الرصيد بعدها', type: 'number' }, { path: 'bookBefore', label: 'الدفتر قبل الجرد', type: 'number' }, { path: 'actual', label: 'المقاس', type: 'number' },
+  { path: 'tripNo', label: 'الرحلة' }, { path: 'ref', label: 'المرجع' }, { path: 'equipment', label: 'المعدة' }, { path: 'equipmentMeter', label: 'عداد المعدة', type: 'number' },
+  { path: 'receivedBy', label: 'المستلم' }, { path: 'countLink.text', label: 'ربط الجرد' }, { path: 'note', label: 'ملاحظة' },
+]
+const siteSheets = (o: { ledgers: { tankName: string }[] }): XSheet[] => [
+  { name: 'الخزانات', rows: 'tanks', columns: [{ path: 'name', label: 'الخزان' }, { path: 'product', label: 'المنتج' }, { path: 'capacity', label: 'السعة', type: 'number', sum: true },
+    { path: 'safetyLevel', label: 'حد الأمان', type: 'number' }, { path: 'balance', label: 'الرصيد', type: 'number', sum: true }, { path: 'pct', label: 'نسبة الامتلاء %', type: 'number' },
+    { path: 'sensor.reading', label: 'قراءة الحساس', type: 'number' }, { path: 'rate', label: 'الاستهلاك اليومي', type: 'number' }, { path: 'daysOfCover', label: 'أيام التغطية', type: 'number' },
+    { path: 'belowSafetyText', label: 'تحت حد الأمان في' }, { path: 'emptyText', label: 'النفاد في' }, { path: 'nextArrival.tripNo', label: 'الوصول التالي' },
+    { path: 'nextArrival.atText', label: 'وقت الوصول' }, { path: 'incomingQty', label: 'كمية قادمة', type: 'number', sum: true }, { path: 'isActive', label: 'نشط', type: 'bool' }] },
+  { name: 'الشحنات', rows: 'shipments', columns: [{ path: 'tripNo', label: 'الرحلة' }, { path: 'orderNo', label: 'الطلب' }, { path: 'statusLabel', label: 'الحالة' },
+    { path: 'qty', label: 'الكمية', type: 'number', sum: true }, { path: 'tank', label: 'الخزان' }, { path: 'plannedEtaText', label: 'المجدول' }, { path: 'expectedText', label: 'الوصول المتوقع' },
+    { path: 'driver', label: 'السائق' }, { path: 'plate', label: 'اللوحة' }, { path: 'disruption', label: 'التعثر' }, { path: 'nextActor', label: 'الإجراء التالي' }] },
+  { name: 'الطلبات المفتوحة', rows: 'orders', columns: [{ path: 'no', label: 'الطلب' }, { path: 'statusLabel', label: 'الحالة' }, { path: 'priority', label: 'الأولوية' },
+    { path: 'qtyRequested', label: 'المطلوب', type: 'number', sum: true }, { path: 'planned', label: 'على رحلات', type: 'number', sum: true }, { path: 'unplanned', label: 'غير موزّع', type: 'number', sum: true },
+    { path: 'requestedToText', label: 'التسليم حتى' }, { path: 'nextActor', label: 'الإجراء التالي' }] },
+  ...o.ledgers.slice(0, 8).map((l, i) => ({ name: `سجل ${l.tankName}`, rows: `ledgers.${i}.movements`, columns: MOVE_X })),
+]
 const n0 = (v: number) => Math.round(v).toLocaleString('en-US')
 
 /** now → under safety → (next arrival) → empty, on one time axis; red when the arrival comes after the tank falls under its safety level. */
@@ -121,7 +152,9 @@ export function SitesList() {
           { key: 'crit', label: 'تحت حد الأمان', count: count('crit'), tone: count('crit') ? 'crit' : undefined },
           { key: 'warn', label: 'تغطية أقل من يوم', count: count('warn'), tone: count('warn') ? 'warn' : undefined },
           { key: 'ok', label: 'آمنة', count: count('ok'), tone: 'ok' }]} />}
-        toolbar={<Toolbar end={<span className="ds-count num" title="عدد الخزانات">{tanks} خزان</span>}>
+        toolbar={<Toolbar end={<><span className="ds-count num" title="عدد الخزانات">{tanks} خزان</span>
+          <ExportButton title="تشغيل المواقع" path="/api/sites" columns={SITE_X} filters={filterText([['صحة الخزانات', tab && HEALTH[tab as Health].label], ['بحث', text.trim()]])}
+            sheets={tab || words ? [{ name: 'تشغيل المواقع', columns: SITE_X, ids: rows.map(r => r.id), idPath: 'id' }] : undefined} /></>}>
           <SearchInput placeholder="ابحث باسم الموقع أو العميل أو الخزان…" value={text} onChange={e => setText(e.target.value)} aria-label="بحث في المواقع" />
         </Toolbar>}>
         {q.isLoading && <div style={{ padding: 16 }}><Skeleton lines={4} h={18} gap={14} /></div>}
@@ -224,7 +257,8 @@ export default function SiteOps() {
       <PageHeader crumbs={[{ label: 'تشغيل المواقع', to: '/sites' }]} icon={Building} title={o.site.name}
         chips={crit > 0 ? <Badge tone="crit" icon={Siren}>{crit} تنبيه عاجل</Badge> : <Badge tone="ok" icon={CircleCheck}>لا تنبيهات عاجلة</Badge>}
         subtitle={<>{o.site.site}{o.site.project && ` · ${o.site.project}`} · الآن <span className="num">{o.nowText}</span></>}
-        actions={o.can.disruptions && o.disruptions > 0 && <Button variant="ghost" icon={Siren} to="/disruptions">مركز معالجة التعثر ({o.disruptions})</Button>} />
+        actions={<>{o.can.disruptions && o.disruptions > 0 && <Button variant="ghost" icon={Siren} to="/disruptions">مركز معالجة التعثر ({o.disruptions})</Button>}
+          <DocExport title="سجل الموقع" no={o.site.name} path={`/api/sites/${o.site.id}/overview`} data={o} fields={SITE_FIELDS} sheets={siteSheets(o)} /></>} />
       {act.banner}
 
       <DetailLayout className="so-detail"

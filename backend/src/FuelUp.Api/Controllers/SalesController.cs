@@ -175,7 +175,7 @@ public class TariffsController(FuelUpDb db, ActorAccessor actor, AuditWriter aud
         if (customerId is { } cu) q = q.Where(t => t.CustomerId == cu);
         if (carrierId is { } ca) q = q.Where(t => t.CarrierId == ca);
         if (!all) q = q.Where(t => t.IsActive);
-        var rows = await q.OrderBy(t => t.Side).ThenByDescending(t => t.From).Take(1000).ToListAsync();
+        var rows = await q.OrderBy(t => t.Side).ThenByDescending(t => t.From).Take(ExportMode.Cap(HttpContext, 1000)).ToListAsync();
         return Ok(await Views(rows));
     }
 
@@ -288,7 +288,7 @@ public class QuotesController(FuelUpDb db, ActorAccessor actor, AuditWriter audi
         var q = db.Quotes.AsQueryable();
         if (status is { } s) q = q.Where(x => x.Status == s);
         if (customerId is { } c) q = q.Where(x => x.CustomerId == c);
-        var rows = await q.OrderByDescending(x => x.CreatedAt).Take(300).ToListAsync();
+        var rows = await q.OrderByDescending(x => x.CreatedAt).Take(ExportMode.Cap(HttpContext, 300)).ToListAsync();
         return Ok(await Views(rows));
     }
 

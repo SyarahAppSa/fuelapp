@@ -55,7 +55,7 @@ public class AllowancesController(FuelUpDb db, ActorAccessor actor, AuditWriter 
         if (driverId is { } d) q = q.Where(x => x.DriverId == d);
         if (status is { } s) q = q.Where(x => x.Status == s);
         if (unpaid) q = q.Where(x => x.Status == ApprovalState.Approved && x.Paid < x.Amount);
-        var rows = await q.OrderByDescending(x => x.CreatedAt).Take(1000).ToListAsync();
+        var rows = await q.OrderByDescending(x => x.CreatedAt).Take(ExportMode.Cap(HttpContext, 1000)).ToListAsync();
         var byDriver = rows.Where(r => r.Status != ApprovalState.Rejected).GroupBy(r => new { r.DriverId, r.DriverName }).Select(g => new
         {
             g.Key.DriverId, g.Key.DriverName, trips = g.Count(), pending = g.Where(x => x.Status == ApprovalState.Pending).Sum(x => x.Amount),
@@ -157,7 +157,7 @@ public class CarrierBillsController(FuelUpDb db, ActorAccessor actor, AuditWrite
         var q = db.CarrierBills.Include(b => b.Lines).AsQueryable();
         if (carrierId is { } c) q = q.Where(b => b.CarrierId == c);
         if (status is { } s) q = q.Where(b => b.Status == s);
-        var rows = await q.OrderByDescending(b => b.Date).ThenByDescending(b => b.CreatedAt).Take(500).ToListAsync();
+        var rows = await q.OrderByDescending(b => b.Date).ThenByDescending(b => b.CreatedAt).Take(ExportMode.Cap(HttpContext, 500)).ToListAsync();
         return Ok(rows.Select(View));
     }
 
@@ -302,7 +302,7 @@ public class OperatingCostsController(FuelUpDb db, ActorAccessor actor, AuditWri
         var (fs, te) = KsaPeriod.Bounds(from, to);
         if (fs != null) q = q.Where(x => x.At >= fs);
         if (te != null) q = q.Where(x => x.At < te);
-        var rows = await q.OrderByDescending(x => x.At).Take(2000).ToListAsync();
+        var rows = await q.OrderByDescending(x => x.At).Take(ExportMode.Cap(HttpContext, 2000)).ToListAsync();
         return Ok(new
         {
             rows = rows.Select(View),

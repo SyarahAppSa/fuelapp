@@ -11,7 +11,7 @@ import { useAction, useCustomers, useStations } from '../ui'
 import { dateOnly, fromLocalInput, toLocalInput } from '../orders'
 import {
   AsidePanel, Badge, Button, Card, CellText, Confirm, DataTable, DetailLayout, Field, FactList, InsightBand, InsightCard, ListCard, PageHeader, RankBars, SearchInput, Skeleton,
-  StatusTabs, Toolbar, Donut, compact, useDebounced, type Column, type Slice,
+  StatusTabs, Toolbar, Donut, compact, useDebounced, type Column, type Slice, ExportButton, DocExport, xcols, selectColumn, useSelection, filterText,
 } from '../ds'
 import { ReasonModal, matches } from './adminKit'
 import { BASIS, QUOTE_STATUS, QUOTE_TONE, addDays, pct, priceOf, priceText, rateText, sr, today, type Basis, type CarrierOption, type Lookup, type Quote, type QuoteStatus } from '../sales'
@@ -34,16 +34,28 @@ export default function Quotes() {
   const byCustomer = Object.values(rows.reduce<Record<string, { key: string; label: string; value: number }>>((m, x) => {
     m[x.customerId] ??= { key: x.customerId, label: x.customerName, value: 0 }; m[x.customerId].value += x.amount; return m }, {}))
 
+  const sel = useSelection()
+  useEffect(() => { sel.clear() }, [st, dq])   // eslint-disable-line react-hooks/exhaustive-deps
   const cols: Column<Quote>[] = [
-    { key: 'no', header: 'العرض', sm: 'lead', render: x => <CellText main={x.no} sub={dateOnly(x.createdAt)} mainNum subNum strong /> },
-    { key: 'c', header: 'العميل / الموقع', render: x => <CellText main={x.customerName} sub={x.site} /> },
-    { key: 'qty', header: 'الكمية', num: true, render: x => <CellText main={fmt(x.qty)} sub={`${x.estTrips} رحلة`} mainNum subNum /> },
-    { key: 'price', header: 'السعر', num: true, render: x => <CellText main={sr(x.amount)} sub={<>{priceText(x.rate, x.basis)}{x.rateSource === 'manual' && <span className="sl-tag warn" style={{ marginInlineStart: 4 }}>يدوي</span>}</>} mainNum /> },
-    { key: 'ex', header: 'المنفّذ', render: x => x.carrierName ? <CellText main={x.carrierName} sub="ناقل خارجي" /> : <CellText main="أسطول الشركة" /> },
-    { key: 'm', header: 'الهامش المتوقع', num: true, render: x => <MarginCell q={x} /> },
+    selectColumn(sel, list.data ? shown : undefined, x => x.id, 'تحديد العرض'),
+    { key: 'no', header: 'العرض', sm: 'lead', render: x => <CellText main={x.no} sub={dateOnly(x.createdAt)} mainNum subNum strong />,
+      x: [{ path: 'no' }, { path: 'createdAt', label: 'تاريخ العرض', type: 'date' }] },
+    { key: 'c', header: 'العميل / الموقع', render: x => <CellText main={x.customerName} sub={x.site} />, x: [{ path: 'customerName', label: 'العميل' }, { path: 'site', label: 'الموقع' }] },
+    { key: 'qty', header: 'الكمية', num: true, render: x => <CellText main={fmt(x.qty)} sub={`${x.estTrips} رحلة`} mainNum subNum />,
+      x: [{ path: 'qty', label: 'الكمية (لتر)', type: 'number', sum: true }, { path: 'estTrips', label: 'الرحلات', type: 'int', sum: true }] },
+    { key: 'price', header: 'السعر', num: true, render: x => <CellText main={sr(x.amount)} sub={<>{priceText(x.rate, x.basis)}{x.rateSource === 'manual' && <span className="sl-tag warn" style={{ marginInlineStart: 4 }}>يدوي</span>}</>} mainNum />,
+      x: [{ path: 'amount', label: 'قيمة العرض (ر.س)', type: 'money', sum: true }, { path: 'rate', label: 'السعر', type: 'number' }, { path: 'basisLabel', label: 'وحدة السعر' },
+        { path: 'rateSource', label: 'مصدر السعر', map: { tariff: 'من التعرفة', manual: 'يدوي' } }] },
+    { key: 'ex', header: 'المنفّذ', render: x => x.carrierName ? <CellText main={x.carrierName} sub="ناقل خارجي" /> : <CellText main="أسطول الشركة" />,
+      x: { path: 'carrierName', fallback: 'أسطول الشركة' } },
+    { key: 'm', header: 'الهامش المتوقع', num: true, render: x => <MarginCell q={x} />,
+      x: [{ path: 'estimate.margin', label: 'الهامش المتوقع (ر.س)', type: 'money', sum: true }, { path: 'estimate.marginPct', label: 'نسبة الهامش %', type: 'pct' }] },
     { key: 'st', header: 'الحالة', sm: 'full', render: x => <span className="ds-stcell"><Badge tone={QUOTE_TONE[x.status]} dot data-status={x.status}>{x.statusLabel}</Badge>
-      <span className="ds-reason t-muted">{x.orderNo ? `الطلب ${x.orderNo}` : x.status === 'Draft' || x.status === 'Approved' ? `صالح حتى ${x.validUntil}` : x.decidedBy ?? ''}</span></span> },
+      <span className="ds-reason t-muted">{x.orderNo ? `الطلب ${x.orderNo}` : x.status === 'Draft' || x.status === 'Approved' ? `صالح حتى ${x.validUntil}` : x.decidedBy ?? ''}</span></span>,
+      x: [{ path: 'statusLabel' }, { path: 'validUntil', label: 'صالح حتى', type: 'date' }, { path: 'orderNo', label: 'رقم الطلب' }] },
   ]
+  const xextra = [{ path: 'product', label: 'المنتج' }, { path: 'typeLabel', label: 'نوع العرض' }, { path: 'stationName', label: 'موقع التحميل' }, { path: 'contractNo', label: 'العقد' },
+    { path: 'createdBy', label: 'أنشأه' }, { path: 'decidedBy', label: 'صاحب القرار' }]
   return (
     <>
       <PageHeader title="عروض الأسعار" icon={FileText} subtitle="سعر من تعرفة العقد أو يدوي بسبب، ومقارنة المنفّذ والربحية قبل الاعتماد، ثم التحويل إلى طلب عميل."
@@ -62,7 +74,10 @@ export default function Quotes() {
       </>} />
       <ListCard tabs={<StatusTabs label="حالة العرض" value={st} onChange={setSt} items={[{ key: '', label: 'الكل', count: rows.length },
         ...QUOTE_STATUS.map(([k, l]) => ({ key: k, label: l, count: count(k), tone: k === 'Draft' ? 'warn' as const : undefined }))]} />}
-        toolbar={<Toolbar end={<span className="sub"><b className="num">{shown.length}</b> عرض</span>}>
+        toolbar={<Toolbar end={<><ExportButton title="عروض الأسعار" path="/api/quotes" columns={xcols(cols, xextra)} selected={sel.ids} onClearSelection={sel.clear}
+            where={{ eq: st ? { status: [st] } : undefined, q: dq || undefined, qPaths: ['no', 'customerName', 'site', 'carrierName', 'orderNo'] }}
+            filters={filterText([['الحالة', QUOTE_STATUS.find(([k]) => k === st)?.[1]], ['بحث', dq]])} />
+          <span className="sub"><b className="num">{shown.length}</b> عرض</span></>}>
           <SearchInput value={q} onChange={e => setQ(e.target.value)} placeholder="رقم العرض أو العميل أو الناقل" aria-label="بحث في العروض" maxLength={60} />
         </Toolbar>}>
         <DataTable columns={cols} rows={list.data ? shown : undefined} rowKey={x => x.id} loading={list.isLoading} error={list.error} onRowClick={x => nav(`/quotes/${x.id}`)}
@@ -271,6 +286,26 @@ function PriceSource({ loading, customer, lookup, manual, onManual, onTariff }: 
 
 /* ── the detail ─────────────────────────────────────────────────────────── */
 
+const QUOTE_FIELDS = [
+  { path: 'quote.no', label: 'رقم العرض' }, { path: 'quote.statusLabel', label: 'الحالة' }, { path: 'quote.createdAt', label: 'تاريخ العرض', type: 'datetime' as const },
+  { path: 'quote.customerName', label: 'العميل' }, { path: 'quote.site', label: 'الموقع' }, { path: 'quote.contractNo', label: 'العقد' },
+  { path: 'quote.typeLabel', label: 'نوع العرض' }, { path: 'quote.product', label: 'المنتج' }, { path: 'quote.stationName', label: 'موقع التحميل', fallback: 'أي موقع' },
+  { path: 'quote.qty', label: 'الكمية (لتر)', type: 'number' as const }, { path: 'quote.estTrips', label: 'عدد الرحلات', type: 'int' as const },
+  { path: 'quote.rate', label: 'السعر', type: 'number' as const }, { path: 'quote.basisLabel', label: 'وحدة السعر' },
+  { path: 'quote.rateSource', label: 'مصدر السعر', map: { tariff: 'من التعرفة', manual: 'يدوي' } }, { path: 'quote.manualReason', label: 'سبب التسعير اليدوي' },
+  { path: 'quote.fuelPricePerLiter', label: 'سعر الوقود (ر.س/لتر)', type: 'number' as const }, { path: 'quote.amount', label: 'قيمة العرض (ر.س)', type: 'money' as const },
+  { path: 'quote.carrierName', label: 'المنفّذ', fallback: 'أسطول الشركة' }, { path: 'quote.carrierCost', label: 'تكلفة الناقل (ر.س)', type: 'money' as const },
+  { path: 'quote.estimate.margin', label: 'الهامش المتوقع (ر.س)', type: 'money' as const }, { path: 'quote.estimate.marginPct', label: 'نسبة الهامش %', type: 'pct' as const },
+  { path: 'quote.requestedFrom', label: 'التنفيذ من', type: 'datetime' as const }, { path: 'quote.requestedTo', label: 'التنفيذ إلى', type: 'datetime' as const },
+  { path: 'quote.validUntil', label: 'صالح حتى', type: 'date' as const }, { path: 'quote.createdBy', label: 'أنشأه' }, { path: 'quote.decidedBy', label: 'صاحب القرار' },
+  { path: 'quote.decisionNote', label: 'ملاحظة القرار' }, { path: 'quote.orderNo', label: 'رقم الطلب' }, { path: 'quote.notes', label: 'ملاحظات' },
+]
+const QUOTE_SHEETS = [
+  { name: 'ربحية العرض', rows: 'quote.estimate.lines', columns: [{ path: 'label', label: 'البند' }, { path: 'source', label: 'المصدر' }, { path: 'amount', label: 'المبلغ (ر.س)', type: 'money' as const, sum: true, fallback: 'ناقص: لا بيانات' }] },
+  { name: 'توزيع على المواقع', rows: 'quote.sites', columns: [{ path: 'siteName', label: 'الموقع' }, { path: 'address', label: 'العنوان' }, { path: 'qty', label: 'الكمية (لتر)', type: 'number' as const, sum: true }, { path: 'orderNo', label: 'الطلب' }] },
+  { name: 'سجل العرض', rows: 'history', columns: [{ path: 'at', label: 'الوقت', type: 'datetime' as const }, { path: 'action', label: 'الإجراء' }, { path: 'by', label: 'بواسطة' }, { path: 'detail', label: 'التفاصيل' }] },
+]
+
 export function QuoteView() {
   const { id = '' } = useParams()
   const nav = useNavigate()
@@ -372,6 +407,7 @@ export function QuoteView() {
           {x.status === 'Draft' && can(me, 'Sales', 'Edit') && <Button icon={Pencil} to={`/quotes/${x.id}/edit`}>تعديل</Button>}
           {canConvert && <Button variant="primary" icon={ClipboardList} onClick={() => setAsking('convert')}>تحويل إلى طلب</Button>}
           {x.orderId && (x.sites?.length ?? 0) <= 1 && <Button icon={ClipboardList} to={`/orders/${x.orderId}`}>فتح الطلب {x.orderNo}</Button>}
+          <DocExport title="عرض سعر" no={x.no} path={`/api/quotes/${x.id}`} data={q.data} date={x.createdAt} fields={QUOTE_FIELDS} sheets={QUOTE_SHEETS} />
         </>} />
       {act.banner}
       {x.status === 'Draft' && !canDecide && <div className="sl-note" style={{ marginBottom: 12 }}>بانتظار اعتماد صاحب صلاحية «الاعتماد» و«المبيعات: تعديل».</div>}

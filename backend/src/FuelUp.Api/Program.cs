@@ -144,10 +144,10 @@ builder.Services.Configure<ForwardedHeadersOptions>(o =>
 builder.WebHost.ConfigureKestrel(k => { k.Limits.MaxRequestBodySize = 1 * 1024 * 1024; k.AddServerHeader = false; });
 builder.Services.AddHsts(o => { o.MaxAge = TimeSpan.FromDays(365); o.IncludeSubDomains = true; o.ExcludedHosts.Clear(); });   // same behaviour on every host name
 
-builder.Services.AddControllers(o => o.Filters.Add<ErrorFilter>())
+builder.Services.AddControllers(o => { o.Filters.Add<ErrorFilter>(); o.Filters.Add<ExportFilter>(); })   // ExportFilter: «تنزيل Excel» of any list / record page (Exports.cs)
     .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter(allowIntegerValues: false)));
 builder.Services.AddCors(o => o.AddDefaultPolicy(p => p.WithOrigins(cfg.GetSection("Cors:Origins").Get<string[]>() ?? [])
-    .WithHeaders("Authorization", "Content-Type", "X-FuelUp-Client").WithMethods("GET", "POST", "PUT").AllowCredentials()));
+    .WithHeaders("Authorization", "Content-Type", "X-FuelUp-Client", ExportMode.Header).WithMethods("GET", "POST", "PUT").AllowCredentials()));
 builder.Services.AddProblemDetails();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>

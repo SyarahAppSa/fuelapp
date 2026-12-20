@@ -59,7 +59,7 @@ public class PortalController(FuelUpDb db, ActorAccessor actor, AuditWriter audi
     public async Task<IActionResult> CarrierOrders()
     {
         var (_, c) = await CarrierAsync();
-        var rows = await db.Orders.Where(o => o.CarrierId == c.Id && o.Status != OrderStatus.Cancelled).OrderByDescending(o => o.CreatedAt).Take(300).ToListAsync();
+        var rows = await db.Orders.Where(o => o.CarrierId == c.Id && o.Status != OrderStatus.Cancelled).OrderByDescending(o => o.CreatedAt).Take(ExportMode.Cap(HttpContext, 300)).ToListAsync();
         var ids = rows.Select(o => o.Id).ToList();
         var trips = await db.Trips.Where(t => t.OrderId != null && ids.Contains(t.OrderId.Value) && t.CarrierId == c.Id && t.Status != TripStatus.Cancelled)
             .GroupBy(t => t.OrderId).Select(g => new { g.Key, n = g.Count() }).ToDictionaryAsync(x => x.Key!.Value, x => x.n);
@@ -107,7 +107,7 @@ public class PortalController(FuelUpDb db, ActorAccessor actor, AuditWriter audi
             .Where(t => (t.CarrierId == c.Id && !db.TripStages.Any(x => x.TripId == t.Id)) || stagedIds.Contains(t.Id));
         if (fs != null) q = q.Where(t => t.CreatedAt >= fs);
         if (te != null) q = q.Where(t => t.CreatedAt < te);
-        var trips = await q.OrderByDescending(t => t.CreatedAt).Take(2000).ToListAsync();
+        var trips = await q.OrderByDescending(t => t.CreatedAt).Take(ExportMode.Cap(HttpContext, 2000)).ToListAsync();
         var ids = trips.Select(t => t.Id).ToList();
         var lastSeq = (await db.TripStages.Where(x => ids.Contains(x.TripId)).GroupBy(x => x.TripId).Select(g => new { g.Key, max = g.Max(x => x.Seq) }).ToListAsync())
             .ToDictionary(x => x.Key, x => x.max);
@@ -169,7 +169,7 @@ public class PortalController(FuelUpDb db, ActorAccessor actor, AuditWriter audi
     public async Task<IActionResult> CarrierHandovers()
     {
         var (_, c) = await CarrierAsync();
-        var hs = await db.TripHandovers.Where(h => h.Kind == HandoverKind.Stage && (h.ToCarrierId == c.Id || h.FromCarrierId == c.Id)).OrderByDescending(h => h.At).Take(500).ToListAsync();
+        var hs = await db.TripHandovers.Where(h => h.Kind == HandoverKind.Stage && (h.ToCarrierId == c.Id || h.FromCarrierId == c.Id)).OrderByDescending(h => h.At).Take(ExportMode.Cap(HttpContext, 500)).ToListAsync();
         var tids = hs.Select(h => h.TripId).Distinct().ToList();
         var trips = await db.Trips.Where(t => tids.Contains(t.Id)).Select(t => new { t.Id, t.No, t.Product }).ToDictionaryAsync(t => t.Id);
         var sids = hs.SelectMany(h => new[] { h.FromStageId, h.ToStageId }).Where(x => x != null).Select(x => x!.Value).Distinct().ToList();
@@ -201,7 +201,7 @@ public class PortalController(FuelUpDb db, ActorAccessor actor, AuditWriter audi
     public async Task<IActionResult> CarrierBills()
     {
         var (_, c) = await CarrierAsync();
-        var bills = await db.CarrierBills.Include(b => b.Lines).Where(b => b.CarrierId == c.Id).OrderByDescending(b => b.Date).Take(500).ToListAsync();
+        var bills = await db.CarrierBills.Include(b => b.Lines).Where(b => b.CarrierId == c.Id).OrderByDescending(b => b.Date).Take(ExportMode.Cap(HttpContext, 500)).ToListAsync();
         var ids = bills.Select(b => b.Id).ToList();
         var pays = await db.Payments.Where(p => p.Kind == "bill" && ids.Contains(p.DocId)).OrderBy(p => p.Date).ToListAsync();
         return Ok(new
@@ -269,7 +269,7 @@ public class PortalController(FuelUpDb db, ActorAccessor actor, AuditWriter audi
         var q = db.Trips.Include(t => t.Deliveries).Where(t => ids.Contains(t.CustomerId) && t.Status == TripStatus.Approved);
         if (fs != null) q = q.Where(t => t.CreatedAt >= fs);
         if (te != null) q = q.Where(t => t.CreatedAt < te);
-        var trips = await q.OrderByDescending(t => t.CreatedAt).Take(2000).ToListAsync();
+        var trips = await q.OrderByDescending(t => t.CreatedAt).Take(ExportMode.Cap(HttpContext, 2000)).ToListAsync();
         var oids = trips.Where(t => t.OrderId != null).Select(t => t.OrderId!.Value).Distinct().ToList();
         var orderNos = await db.Orders.Where(o => oids.Contains(o.Id)).ToDictionaryAsync(o => o.Id, o => o.No);
         var rows = trips.Select(t => new
@@ -393,7 +393,7 @@ public class PortalController(FuelUpDb db, ActorAccessor actor, AuditWriter audi
         var ids = sites.Select(s => s.Id).ToList();
         var contracts = await db.Contracts.Where(c => ids.Contains(c.CustomerId)).ToDictionaryAsync(c => c.Id);
         var cids = contracts.Keys.ToList();
-        var rows = await db.Certificates.Include(c => c.Lines).Where(c => cids.Contains(c.ContractId) && c.SubmittedAt != null).OrderByDescending(c => c.SubmittedAt).Take(200).ToListAsync();
+        var rows = await db.Certificates.Include(c => c.Lines).Where(c => cids.Contains(c.ContractId) && c.SubmittedAt != null).OrderByDescending(c => c.SubmittedAt).Take(ExportMode.Cap(HttpContext, 200)).ToListAsync();
         var names = await ProjectAccess.NamesAsync(db, rows.Select(r => (Guid?)r.CreatedBy));
         return Ok(rows.Select(r => CertificatesController.Summary(r, contracts.GetValueOrDefault(r.ContractId), names)));
     }
@@ -427,7 +427,7 @@ public class PortalController(FuelUpDb db, ActorAccessor actor, AuditWriter audi
     {
         var (_, contracts) = await ConsultantAsync();
         var cids = contracts.Select(c => c.Id).ToList();
-        var rows = await db.Certificates.Include(c => c.Lines).Where(c => cids.Contains(c.ContractId) && c.SubmittedAt != null).OrderByDescending(c => c.SubmittedAt).Take(300).ToListAsync();
+        var rows = await db.Certificates.Include(c => c.Lines).Where(c => cids.Contains(c.ContractId) && c.SubmittedAt != null).OrderByDescending(c => c.SubmittedAt).Take(ExportMode.Cap(HttpContext, 300)).ToListAsync();
         var names = await ProjectAccess.NamesAsync(db, rows.Select(r => (Guid?)r.CreatedBy));
         var invoices = await CertificatesController.InvoicesOfAsync(db, rows.Select(r => r.Id));
         var byId = contracts.ToDictionary(c => c.Id);
@@ -472,7 +472,7 @@ public class PortalController(FuelUpDb db, ActorAccessor actor, AuditWriter audi
     {
         var (_, contracts) = await ConsultantAsync();
         var cids = contracts.Select(c => c.Id).ToList();
-        var rows = await db.ChangeOrders.Where(x => x.ContractId != null && cids.Contains(x.ContractId.Value) && x.Status != ChangeOrderStatus.Draft).OrderByDescending(x => x.SubmittedAt).Take(500).ToListAsync();
+        var rows = await db.ChangeOrders.Where(x => x.ContractId != null && cids.Contains(x.ContractId.Value) && x.Status != ChangeOrderStatus.Draft).OrderByDescending(x => x.SubmittedAt).Take(ExportMode.Cap(HttpContext, 500)).ToListAsync();
         return Ok(await ChangeOrdersController.ViewsAsync(db, rows));
     }
 

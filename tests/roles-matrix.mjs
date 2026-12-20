@@ -600,6 +600,26 @@ ok((await G(tok.driver, '/api/me')).s === 401, 'the ended session is refused at 
 tok.driver = second;
 ok((await call(gulf, 'POST', `/api/users/${me.viewer.id}/revoke-sessions`)).s === 404, "company B's admin cannot end company A's sessions");
 
+// ── 5b. «تنزيل Excel»: the export header on the page's own GET (no new endpoint) ─────────────────────────────────
+// An export is the list itself as a workbook: it needs the right to see the list AND «التصدير: تعديل»; portal accounts export their portal pages only.
+const xh = (title) => ({ 'X-FuelUp-Export': Buffer.from(JSON.stringify({ title, sheets: [{ name: title, columns: [{ path: 'id', label: 'المعرّف' }] }] })).toString('base64url') });
+const xGet = async (t, path) => { const r = await fetch(B + path, { headers: { authorization: 'Bearer ' + t, ...xh('مصفوفة') } }); const b = Buffer.from(await r.arrayBuffer()); return { s: r.status, xlsx: b.subarray(0, 2).toString() === 'PK' } };
+const officeLists = ['/api/quotes', '/api/orders', '/api/trips', '/api/invoices/register', '/api/carrier-bills', '/api/master/vehicles', '/api/custody/parts', '/api/users', '/api/sites', '/api/documents'];
+for (const r of ROLES) for (const path of officeLists) {
+  const view = (await G(tok[r], path)).s;
+  const exporter = me[r].permissions?.Export === 'Edit' && !['Carrier', 'Contractor', 'Consultant'].includes(me[r].role);
+  const x = await xGet(tok[r], path);
+  const want = view === 200 && exporter ? 200 : 403;
+  ok(x.s === want && (want !== 200 || x.xlsx), `export ${r} GET ${path}: ${x.s} (view ${view}, export ${exporter ? 'Edit' : 'no'}) → expected ${want}`);
+}
+for (const [r, path, want] of [['carrier', '/api/portal/carrier/orders', 200], ['carrier', '/api/portal/carrier/bills', 200], ['contractor', '/api/portal/sites', 200],
+  ['contractor', '/api/portal/returnables', 200], ['carrier', '/api/portal/sites', 403], ['contractor', '/api/portal/carrier/orders', 403]]) {
+  const x = await xGet(tok[r], path);
+  ok(x.s === want && (want !== 200 || x.xlsx), `portal export ${r} GET ${path}: ${x.s} → expected ${want}`);
+}
+const xPost = await fetch(B + '/api/quotes', { method: 'POST', headers: { authorization: 'Bearer ' + admin, 'content-type': 'application/json', ...xh('x') }, body: '{}' });
+ok(xPost.status === 400, `the export header on a POST is refused (${xPost.status})`);
+
 // ── 6. company isolation: company B against every endpoint with company A's ids ────────────────────────────────
 const A = {
   trip: tripOther.id, order: order.id, fr: frApproved.id, part: partScrapped.id, wo: woClosed.id, tr: trDone.id, doc: doc.id, docVer: docDetail.currentVersionId,

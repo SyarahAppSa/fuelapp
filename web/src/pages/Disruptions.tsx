@@ -12,7 +12,7 @@ import { ArrowLeft, Ban, CalendarClock, ChevronDown, CircleCheck, ClipboardList,
 import { api, post, type ReadinessBlock } from '../api'
 import { TripLink, useAction } from '../ui'
 import { fromLocalInput, toLocalInput } from '../orders'
-import { Badge, Button, Card, CellText, ChoiceCard, Collapsible, DataTable, Drawer, EmptyState, Field, LevelBar, Meta, PageHeader, Skeleton, StatusChip, TimeAxis, clockText, type AxisPoint, type Column, type Tone } from '../ds'
+import { Badge, Button, Card, CellText, ChoiceCard, Collapsible, DataTable, Drawer, EmptyState, Field, LevelBar, Meta, PageHeader, Skeleton, StatusChip, TimeAxis, clockText, type AxisPoint, type Column, type Tone, ExportButton, type XField } from '../ds'
 
 interface Alternative {
   vehicleId: string; plate: string; driverId: string; driverName: string; capacity: number; fits: boolean; capacityNote: string; positionKnown: boolean; positionNote: string
@@ -37,6 +37,13 @@ interface List { nowText: string; open: number; critical: number; accepted: numb
 interface Resolved { label: string; warnings: string[]; trip: { no: string; etaText: string; plate?: string; driver?: string }; disruption: Item | null }
 type Mode = 'reassign' | 'reschedule' | 'accept-delay'
 
+const DISR_X: XField[] = [
+  { path: 'tripNo', label: 'الرحلة' }, { path: 'statusLabel', label: 'حالة الرحلة' }, { path: 'severityLabel', label: 'الخطورة' }, { path: 'reasons[].text', label: 'الأسباب' },
+  { path: 'plannedEtaText', label: 'الوصول المجدول' }, { path: 'revisedEtaText', label: 'الوصول المعدّل' }, { path: 'blocked', label: 'متوقفة', type: 'bool' },
+  { path: 'plate', label: 'الشاحنة' }, { path: 'driverName', label: 'السائق' }, { path: 'qty', label: 'الكمية', type: 'number', sum: true }, { path: 'product', label: 'المنتج' },
+  { path: 'order.no', label: 'الطلب' }, { path: 'site.name', label: 'الموقع' }, { path: 'tank.name', label: 'الخزان' }, { path: 'tank.impact.text', label: 'الأثر على الخزان' },
+  { path: 'accepted.at', label: 'قُبل التأخير', type: 'datetime' }, { path: 'accepted.by', label: 'قبله' }, { path: 'accepted.note', label: 'ملاحظة القبول' },
+]
 const n = (v?: number | null) => (v == null ? '—' : Math.round(v).toLocaleString('en-US'))
 const fmtCap = (v: number) => `${n(v)} لتر`
 const sevTone: Record<Item['severity'], Tone> = { critical: 'solid-crit', high: 'crit', medium: 'warn' }
@@ -61,7 +68,8 @@ export default function Disruptions() {
     chips={d && <span className="disr-sum" role="group" aria-label="ملخص">
       <Badge tone={d.critical ? 'crit' : 'neutral'} icon={Siren}>حرجة <span className="num">{d.critical}</span></Badge>
       <Badge tone={d.open ? 'warn' : 'ok'} icon={Gavel}>تحتاج قرارًا <span className="num">{d.open}</span></Badge>
-      <Badge tone="info" icon={Hourglass}>قُبل تأخيرها <span className="num">{d.accepted}</span></Badge></span>} />
+      <Badge tone="info" icon={Hourglass}>قُبل تأخيرها <span className="num">{d.accepted}</span></Badge></span>}
+    actions={<ExportButton title="الرحلات المتعثرة" path="/api/disruptions" rows="items" columns={DISR_X} />} />
   if (q.isError) return <>{header}<div className="err" role="alert">{(q.error as Error).message}</div></>
   if (!d) return <>{header}<div className="ds-stack"><Skeleton h={70} /><Skeleton lines={6} h={18} gap={14} /></div></>
   return (

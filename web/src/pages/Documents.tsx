@@ -3,15 +3,14 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Ban, BellRing, CalendarClock, CircleCheck, CircleX,  Download, ExternalLink, FileImage, FilePen, FilePlus2, FileText, History, IdCard, Layers, Paperclip, Plus, Printer, RefreshCw, Save, Truck, UserRound } from 'lucide-react'
-import { api, blobUrl, can, download, ksa, post, upload } from '../api'
-import { useMe } from '../App'
+import { Ban, BellRing, CalendarClock, CircleCheck, CircleX,  ExternalLink, FileImage, FilePen, FilePlus2, FileText, History, IdCard, Layers, Paperclip, Plus, Printer, RefreshCw, Save, Truck, UserRound } from 'lucide-react'
+import { api, blobUrl, ksa, post, upload } from '../api'
 import { useAction, useDrivers, useVehicles } from '../ui'
 import { ksaToday } from '../glossary'
 import { dateOnly, fieldKeys, useDocMeta, type DocField, type DocMeta, type DocRow, type DocType, type History as Hist } from '../orders'
 import {
   ActionMenu, Alert, AsidePanel, Badge, Button, Card, CellText, Collapsible, DataTable, DetailLayout, Drawer, EmptyState, FactList, Field, FilterPopover, FormSection, ListCard,
-  PageHeader, Pager, SaveBar, SearchInput, Skeleton, StatusCell, StatusChip, StatusTabs, Tabs, Toolbar, useDebounced, type Column,
+  PageHeader, Pager, SaveBar, SearchInput, Skeleton, StatusCell, StatusChip, StatusTabs, Tabs, Toolbar, useDebounced, type Column, DocExport, ExportButton, type XField, type XSheet,
 } from '../ds'
 import { daysText, usePaged } from './adminKit'
 import { DayChart, Donut, InsightBand, InsightCard, RankBars } from '../ds'
@@ -119,7 +118,6 @@ export function DocsPanel({ ownerKind, ownerId }: { ownerKind: 'vehicle' | 'driv
 type Tab = 'report' | 'settings'
 export default function Documents() {
   const meta = useDocMeta()
-  const { data: me } = useMe()
   const [tab, setTab] = useState<Tab>('report')
   const [status, setStatus] = useState('')
   const [q, setQ] = useState('')
@@ -152,7 +150,6 @@ export default function Documents() {
     <>
       <PageHeader title="وثائق المركبات والسائقين" icon={IdCard} subtitle="الاستمارة والتأمين وكرت التشغيل والرخص: الأقرب انتهاءً أولًا، والتجديد يحفظ الإصدار السابق."
         actions={<>
-          {can(me, 'Export', 'Edit') && tab === 'report' && <Button variant="quiet" icon={Download} onClick={() => act.run(() => download(`/api/documents?format=xlsx&${xlsx}`, 'fleet-documents.xlsx'), 'نُزّل ملف Excel.')}>تصدير Excel</Button>}
           {m?.canEdit && tab === 'report' && <Button variant="primary" icon={FilePlus2} onClick={() => setAdding(true)}>تسجيل وثيقة</Button>}
         </>} />
       {act.banner}
@@ -181,7 +178,8 @@ export default function Documents() {
             { key: 'valid', label: 'سارية', count: n('valid') },
             { key: 'nodate', label: 'بلا تاريخ', count: n('nodate') },
           ]} />}
-          toolbar={<Toolbar end={<span className="sub"><b className="num">{rows?.length ?? 0}</b> وثيقة</span>}>
+          toolbar={<Toolbar end={<><ExportButton title="وثائق المركبات والسائقين" href={`/api/documents?format=xlsx&${xlsx}`} />
+            <span className="sub"><b className="num">{rows?.length ?? 0}</b> وثيقة</span></>}>
             <SearchInput name="q" value={q} onChange={e => setQ(e.target.value)} maxLength={60} placeholder="ابحث باللوحة أو اسم السائق أو رقم الوثيقة" aria-label="بحث: اللوحة أو اسم السائق أو رقم الوثيقة" />
             <select name="ownerKind" aria-label="يخص" value={ownerKind} data-empty={ownerKind ? undefined : ''} onChange={e => setOwnerKind(e.target.value)}>
               <option value="">المركبات والسائقون</option><option value="vehicle">المركبات</option><option value="driver">السائقون</option></select>
@@ -321,6 +319,18 @@ function DocSettings({ meta }: { meta: DocMeta }) {
   )
 }
 
+const DOC_FIELDS: XField[] = [
+  { path: 'document.typeName', label: 'الوثيقة' }, { path: 'document.ownerKind', label: 'تخص', map: { vehicle: 'مركبة', driver: 'سائق' } }, { path: 'document.ownerName', label: 'المركبة / السائق' },
+  { path: 'document.number', label: 'الرقم' }, { path: 'document.category', label: 'الفئة' }, { path: 'document.issuer', label: 'جهة الإصدار' },
+  { path: 'document.issueDate', label: 'تاريخ الإصدار', type: 'date' }, { path: 'document.expiry', label: 'تاريخ الانتهاء', type: 'date' }, { path: 'document.daysLeft', label: 'الأيام المتبقية', type: 'int' },
+  { path: 'document.statusLabel', label: 'الحالة' }, { path: 'document.mandatory', label: 'إلزامية للتشغيل', type: 'bool' }, { path: 'document.version', label: 'الإصدار', type: 'int' },
+]
+const DOC_SHEETS: XSheet[] = [
+  { name: 'الإصدارات', rows: 'versions', columns: [{ path: 'version', label: 'الإصدار', type: 'int' }, { path: 'kind', label: 'النوع' }, { path: 'number', label: 'الرقم' },
+    { path: 'issueDate', label: 'الإصدار', type: 'date' }, { path: 'expiry', label: 'الانتهاء', type: 'date' }, { path: 'at', label: 'سُجّل', type: 'datetime' }, { path: 'by', label: 'بواسطة' }, { path: 'note', label: 'ملاحظة' }] },
+  { name: 'السجل', rows: 'history', columns: [{ path: 'at', label: 'الوقت', type: 'datetime' }, { path: 'action', label: 'الإجراء' }, { path: 'by', label: 'بواسطة' }, { path: 'detail', label: 'التفاصيل' }] },
+]
+
 interface DocDetail {
   document: DocRow; type: DocType; currentVersionId: string; canSeeCopies: boolean; canEdit: boolean
   versions: { id: string; version: number; kind: string; number?: string; category?: string; issuer?: string; issueDate?: string; expiry?: string; note?: string; at: string; by?: string; current: boolean
@@ -427,6 +437,7 @@ export function DocumentView() {
             { label: 'كل الوثائق', icon: Layers, to: '/documents' },
             { label: 'طباعة', icon: Printer, onClick: () => window.print() },
           ]} />
+          <DocExport title={r.typeName} no={r.number ?? r.ownerName} path={`/api/documents/${r.id}`} data={d} date={r.issueDate ?? r.updatedAt} fields={DOC_FIELDS} sheets={DOC_SHEETS} />
         </>} />
       {!mode && act.banner}
       <DetailLayout className="doc-detail" main={main} aside={aside} />

@@ -1,13 +1,13 @@
 import { useState, type FormEvent, type ReactNode } from "react"
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router-dom'
-import { Camera, CircleCheck, CloudUpload, Download, ExternalLink, FileImage, FileSpreadsheet, FileText, History, MapPin, MapPinOff, RefreshCw, Send, TriangleExclamationPoint, Truck, UserRound } from 'lucide-react'
+import { Camera, CircleCheck, CloudUpload, Download, ExternalLink, FileImage, FileText, History, MapPin, MapPinOff, RefreshCw, Send, TriangleExclamationPoint, Truck, UserRound } from 'lucide-react'
 import { api, can, download, fmt, ksa, post } from '../api'
 import { useMe } from '../App'
 import { TripLink, useAction, useBlobs } from '../ui'
 import {
   ActionMenu, Alert, AsidePanel, Badge, Button, CellText, Collapsible, DataTable, DateCell, DateFilter, DetailLayout, Drawer, EmptyState, FactList, Field, ListCard, Meta, Modal,
-  PageHeader, Pager, PersonCell, PhotoGallery, PhotoProgress, PhotoTile, PhotoTool, QtyChain, SearchInput, Skeleton, StatusCell, StatusTabs, Toolbar, shortDate, fullDate, useDebounced, useLightbox, useToast,
+  PageHeader, Pager, PersonCell, PhotoGallery, PhotoProgress, PhotoTile, PhotoTool, QtyChain, SearchInput, Skeleton, StatusCell, StatusTabs, Toolbar, shortDate, fullDate, useDebounced, useLightbox, useToast, DocExport, ExportButton, type XField, type XSheet,
   type Column, type LightboxItem, type Tone, DayChart, Donut, InsightBand, InsightCard, RankBars, daysText,
 } from '../ds'
 
@@ -36,6 +36,20 @@ interface DetailResp {
   retakeRequests: { id: string; kind: string; label: string; note: string; requestedAt: string; by?: string; resolvedAt?: string; resolvedAttachmentId?: string }[]
 }
 
+const LD_FIELDS: XField[] = [
+  { path: 'record.no', label: 'رقم التقرير' }, { path: 'record.statusLabel', label: 'حالة التوثيق' }, { path: 'record.orderNo', label: 'الطلب' }, { path: 'record.tripNo', label: 'الرحلة' },
+  { path: 'report.customerName', label: 'العميل' }, { path: 'report.deliverySite', label: 'موقع التسليم' }, { path: 'record.driverName', label: 'السائق' }, { path: 'record.plate', label: 'الشاحنة' },
+  { path: 'record.sourceLabel', label: 'مصدر التحميل' }, { path: 'record.facility', label: 'المنشأة' }, { path: 'record.city', label: 'المدينة' }, { path: 'record.product', label: 'المنتج' },
+  { path: 'record.qtyRequested', label: 'المطلوب (لتر)', type: 'number' }, { path: 'record.loadedQty', label: 'المحمّل (لتر)', type: 'number' },
+  { path: 'record.loadingDocNo', label: 'سند التحميل' }, { path: 'record.firstPhotoAt', label: 'أول صورة', type: 'datetime' }, { path: 'record.reasons', label: 'الأسباب' }, { path: 'record.missing', label: 'الناقص' },
+]
+const LD_SHEETS: XSheet[] = [
+  { name: 'الصور', rows: 'slots', columns: [{ path: 'label', label: 'الصورة' }, { path: 'stage', label: 'المرحلة' }, { path: 'versions.length', label: 'النسخ', type: 'int' },
+    { path: 'versions.0.capturedAt', label: 'وقت الالتقاط', type: 'datetime' }, { path: 'versions.0.uploadedAt', label: 'وقت الرفع', type: 'datetime' },
+    { path: 'versions.0.lat', label: 'خط العرض', type: 'number' }, { path: 'versions.0.lng', label: 'خط الطول', type: 'number' }, { path: 'versions.0.by', label: 'بواسطة' }, { path: 'openRetake.note', label: 'طلب إعادة تصوير' }] },
+  { name: 'طلبات إعادة التصوير', rows: 'retakeRequests', columns: [{ path: 'label', label: 'الصورة' }, { path: 'note', label: 'السبب' }, { path: 'requestedAt', label: 'الطلب', type: 'datetime' },
+    { path: 'by', label: 'بواسطة' }, { path: 'resolvedAt', label: 'الحل', type: 'datetime' }] },
+]
 const statusTone: Record<DocStatus, Tone> = { Incomplete: 'warn', Complete: 'ok', NeedsReview: 'crit', NotStarted: 'neutral' }
 const sourceOptions: [Source, string][] = [['Aramco', 'أرامكو'], ['Station', 'محطة'], ['MaysanYard', 'حوش ميسان']]
 const docFrom = { driver: 'أدخله السائق', loading: 'من سجل التحميل', sourceRef: 'رقم أمر التحميل' }
@@ -58,7 +72,6 @@ export default function LoadingDocs() {
 }
 
 function LoadingList() {
-  const { data: me } = useMe()
   const act = useAction()
   const [status, setStatus] = useState('')
   const [q, setQ] = useState('')
@@ -90,7 +103,7 @@ function LoadingList() {
   return (
     <>
       <PageHeader title="توثيق التعبئة" icon={Camera} subtitle="الصور الأربع الإلزامية وسند التحميل لكل عملية، مرتبطة بالطلب والرحلة."
-        actions={can(me, 'Export', 'Edit') && <Button variant="quiet" icon={FileSpreadsheet} onClick={() => act.run(() => download(`/api/fill-reports/loading?format=xlsx&${xlsxQs}`, 'توثيق-التعبئة.xlsx'), 'نُزّل ملف Excel.')}>تصدير Excel</Button>} />
+        />
       {act.banner}
       <InsightBand id="loading-docs" loading={list.isLoading} error={list.error} scope={range.from || range.to ? `${range.from || '…'} — ${range.to || '…'}` : dq || source ? 'بالتصفية الحالية' : 'كل العمليات'} kpis={[
         { key: 'done', label: 'مكتملة', icon: CircleCheck, value: t?.complete, tone: 'ok', sub: t && t.all ? <><b className="num">{Math.round(t.complete / t.all * 100)}%</b> من العمليات</> : '—', active: status === 'Complete', onClick: () => pick('Complete') },
@@ -111,7 +124,8 @@ function LoadingList() {
           { key: 'Incomplete', label: 'غير مكتملة', count: <span data-total="awaiting">{fmt(t?.incomplete)}</span>, tone: t?.incomplete ? 'warn' : undefined, className: 'stat warn', title: 'صور ما زالت مطلوبة من السائق' },
           { key: 'Complete', label: 'مكتملة', count: fmt(t?.complete), className: 'stat ok' },
         ]} />}
-        toolbar={<Toolbar className="ld-filter" onSubmit={() => setPage(1)} end={<span className="sub"><b className="num">{fmt(list.data?.total ?? 0)}</b> عملية</span>}>
+        toolbar={<Toolbar className="ld-filter" onSubmit={() => setPage(1)} end={<><ExportButton title="توثيق التعبئة" href={`/api/fill-reports/loading?format=xlsx&${xlsxQs}`} />
+          <span className="sub"><b className="num">{fmt(list.data?.total ?? 0)}</b> عملية</span></>}>
           <SearchInput name="q" value={q} onChange={e => { setQ(e.target.value); setPage(1) }} maxLength={60} placeholder="ابحث باللوحة أو السائق أو رقم الطلب أو الرحلة" aria-label="بحث: اللوحة، السائق، رقم الطلب أو الرحلة" />
           <DateFilter from={range.from} to={range.to} onChange={reset(setRange)} />
           <select name="source" aria-label="مصدر التحميل" value={source} data-empty={source ? undefined : ''} onChange={e => reset(setSource)(e.target.value)}>
@@ -323,6 +337,7 @@ function LoadingRecord({ id }: { id: string }) {
         actions={<>
           <Button icon={FileText} to={`/fill-reports/${r.id}`}>تقرير التعبئة الكامل {r.no}</Button>
           <ActionMenu items={[{ label: 'طلب إعادة تصوير صورة…', icon: RefreshCw, onClick: () => { act.clear(); setAskOther(true) }, hidden: !d.canRequestRetake }]} />
+          <DocExport title="توثيق تعبئة" no={r.orderNo ?? r.tripNo} path={`/api/fill-reports/${r.id}/loading`} data={d} date={r.firstPhotoAt} fields={LD_FIELDS} sheets={LD_SHEETS} />
         </>} />
       {act.banner}
       <DetailLayout className="ld-detail" main={main} aside={aside} />
