@@ -68,6 +68,9 @@ builder.Services.AddScoped<ReconciliationBuilder>();
 builder.Services.AddScoped<DisruptionService>();
 builder.Services.AddScoped<SiteOverviewBuilder>();
 builder.Services.AddScoped<WorkService>();
+builder.Services.AddScoped<IInventoryAccounting, RecordOnlyInventoryAccounting>();   // accounting-events hook: record-only until the GL consumes it (docs/PURCHASING.md)
+builder.Services.AddScoped<InventoryService>();
+builder.Services.AddScoped<IRfqSender, NoRfqSender>();   // RFQ e-mail hook: none until a mail provider is connected
 builder.Services.AddSingleton(new OwnerDb(new DbContextOptionsBuilder<FuelUpDb>().UseNpgsql(Cs("Migrations") ?? runtimeCs).UseSnakeCaseNamingConvention().AddInterceptors(interceptor).Options));
 builder.Services.AddSingleton<DocumentAlertWorker>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<DocumentAlertWorker>());
@@ -184,6 +187,11 @@ else if (MfaService.Exempt.Count > 0) app.Logger.LogWarning("Trial environment: 
     {
         try { await LogisticsScenario.RunAsync(owner, tenant, cfg, app.Environment, app.Logger); }
         catch (Exception e) { app.Logger.LogError(e, "Logistics scenario failed"); tenant.Clear(); }
+    }
+    if (cfg.GetValue<bool>("Seed:PurchasingScenario"))
+    {
+        try { await PurchasingScenario.RunAsync(owner, tenant, cfg, app.Environment, app.Logger); }
+        catch (Exception e) { app.Logger.LogError(e, "Purchasing scenario failed"); tenant.Clear(); }
     }
     await WorkBoardDemo.RunAsync(owner, tenant, cfg, app.Logger);
     if (Cs("Migrations") is null)

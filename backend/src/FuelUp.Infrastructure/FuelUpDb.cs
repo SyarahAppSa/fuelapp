@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace FuelUp.Infrastructure;
 
-public class FuelUpDb(DbContextOptions<FuelUpDb> options, TenantContext? tenant = null) : DbContext(options)
+public partial class FuelUpDb(DbContextOptions<FuelUpDb> options, TenantContext? tenant = null) : DbContext(options)
 {
     /// <summary>Company of the current request. Null in the API means "not signed in yet": tenant tables then return no rows.</summary>
     public Guid? CurrentCompanyId => tenant?.CompanyId;
@@ -385,8 +385,10 @@ public class FuelUpDb(DbContextOptions<FuelUpDb> options, TenantContext? tenant 
         b.Entity<TripCharge>().HasIndex(x => x.ReturnableBatchId);
         b.Entity<TankMovement>().HasIndex(x => x.Equipment);
 
+        ConfigurePurchasing(b);   // «المشتريات والمستودعات» (PurchasingModel.cs)
         foreach (var p in b.Model.GetEntityTypes().SelectMany(t => t.GetProperties()).Where(p => p.ClrType == typeof(decimal) || p.ClrType == typeof(decimal?)))
             p.SetColumnType("numeric(14,2)");
+        ConfigurePurchasingPrecision(b);
         b.Entity<Company>().Property(x => x.VatRate).HasColumnType("numeric(6,4)");
         b.Entity<Invoice>().Property(x => x.VatRate).HasColumnType("numeric(6,4)");
         b.Entity<InvoiceLine>().Property(x => x.UnitPrice).HasColumnType("numeric(14,4)");

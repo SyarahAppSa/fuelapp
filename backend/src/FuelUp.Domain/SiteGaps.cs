@@ -13,7 +13,8 @@ namespace FuelUp.Domain;
 /// </summary>
 public static class Modules
 {
-    public const string Logistics = "logistics", Projects = "projects", Portal = "portal", Returnables = "returnables", OrderImport = "orderImport", Equipment = "equipment";
+    public const string Logistics = "logistics", Projects = "projects", Portal = "portal", Returnables = "returnables", OrderImport = "orderImport", Equipment = "equipment",
+        Purchasing = "purchasing", Warehouses = "warehouses", Maintenance = "maintenance";
 
     public record Info(string Key, string Label, string Description);
 
@@ -25,6 +26,9 @@ public static class Modules
         new(Returnables, "القابلة للإرجاع", "الطبالي وحاويات IBC والبراميل: رصيد كل موقع، مواعيد الإرجاع، المتأخر والمفقود ورسومه."),
         new(OrderImport, "استيراد الطلبات", "رفع طلبات العملاء من ملف Excel ومراجعتها قبل الإنشاء."),
         new(Equipment, "سجل المعدات", "معدات المواقع وعداداتها، معدل الاستهلاك والشذوذ، ونقل المعدات بين المواقع."),
+        new(Purchasing, "المشتريات", "طلبات الشراء، عروض الموردين ومقارنتها، أوامر الشراء واعتمادها، الاستلام والمطابقة الثلاثية والمرتجعات."),
+        new(Warehouses, "المستودعات", "الأصناف والوحدات، المستودعات والمواقع، الصرف والتحويل والتسويات والجرد، وتقييم المخزون."),
+        new(Maintenance, "الصيانة", "خطط الصيانة الوقائية وتنبيهاتها، أوامر العمل وبطاقات الورشة، وتكلفة الصيانة لكل مركبة."),
     ];
 
     public static Info? Find(string key) => All.FirstOrDefault(m => m.Key == key);
