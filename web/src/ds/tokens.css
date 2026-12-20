@@ -91,6 +91,9 @@ svg.lucide { flex: none }
 .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap }
 .spread { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap }
 input, select, textarea { border: 1px solid var(--line-strong); background: var(--surface); border-radius: var(--r-sm); padding: 8px 11px; width: 100%; min-height: 38px; transition: border-color .15s, box-shadow .15s }
+/* a long option (e.g. a customer name) must never widen its container past the screen: shrink and cut with an ellipsis */
+input, select, textarea { max-width: 100%; min-width: 0 }
+select { text-overflow: ellipsis; overflow: hidden; white-space: nowrap }
 textarea { min-height: 72px }
 input[type="checkbox"], input[type="radio"] { width: auto; min-height: 0; accent-color: var(--brand) }
 input:hover, select:hover, textarea:hover { border-color: var(--ink-3) }
