@@ -215,6 +215,18 @@ function rowsAt(data: Json, path?: string): Json[] {
   return f.length === 1 && Array.isArray(f[0]) ? f[0] : f
 }
 
+/** «PDF رسمي»: downloads the server-made official PDF of one record (GET …/pdf: the office page's right, or the portal account's own record; audited).
+ *  Used by DocExport and on its own where a portal record is a card or a table row (carrier bills, invoices, quotes). */
+export function OfficialPdfButton({ path, name, compact }: { path: string; /** «فاتورة ناقل CB-…» for the tooltip */ name: string; compact?: boolean }) {
+  const toast = useToast()
+  const [busy, setBusy] = useState(false)
+  async function official() {
+    setBusy(true)
+    try { await download(path); toast({ tone: 'ok', text: 'نُزّل PDF الرسمي.' }) } catch (e) { toast({ tone: 'crit', text: (e as Error).message }) } finally { setBusy(false) }
+  }
+  return <Button size={compact ? 'sm' : 'md'} variant="quiet" icon={FileBadge} loading={busy} onClick={official} data-act="doc-pdf" aria-label="PDF رسمي" title={`تنزيل ${name} PDF رسمي من الخادم`}><span className="ds-xlbl">PDF رسمي</span></Button>
+}
+
 /** «تنزيل Excel» + «طباعة / PDF» of one record: a header block (fields) and its lines (sheets). Same spec for both. */
 export function DocExport({ title, no, path, data, fields, sheets = [], date, file, portal, compact, print = true, href, pdf }: {
   /** e.g. «عرض سعر» */ title: string; /** the record number */ no?: string; /** the detail GET */ path: string; data: Json
@@ -228,7 +240,6 @@ export function DocExport({ title, no, path, data, fields, sheets = [], date, fi
   const toast = useToast()
   const [busy, setBusy] = useState(false)
   const [printing, setPrinting] = useState(false)
-  const [pdfBusy, setPdfBusy] = useState(false)
   const { pathname } = useLocation()
   const full = no ? `${title} ${no}` : title
   async function xlsx() {
@@ -239,15 +250,10 @@ export function DocExport({ title, no, path, data, fields, sheets = [], date, fi
       toast({ tone: 'ok', text: 'نُزّل ملف Excel.' })
     } catch (e) { toast({ tone: 'crit', text: (e as Error).message }) } finally { setBusy(false) }
   }
-  async function official() {
-    if (!pdf) return
-    setPdfBusy(true)
-    try { await download(pdf); toast({ tone: 'ok', text: 'نُزّل PDF الرسمي.' }) } catch (e) { toast({ tone: 'crit', text: (e as Error).message }) } finally { setPdfBusy(false) }
-  }
   return <span className="ds-xbtns ds-xdoc noprint" data-doc-export={title}>
     {ok && <Button size={compact ? 'sm' : 'md'} variant="quiet" icon={FileSpreadsheet} loading={busy} onClick={xlsx} data-act={href ? 'excel' : 'doc-excel'} aria-label="تنزيل Excel" title={`تنزيل ${full} Excel`}><span className="ds-xlbl">Excel</span></Button>}
     {print && <Button size={compact ? 'sm' : 'md'} variant="quiet" icon={Printer} onClick={() => setPrinting(true)} data-act="doc-print" aria-label="طباعة / PDF" title={`طباعة ${full} أو حفظه PDF`}><span className="ds-xlbl">طباعة / PDF</span></Button>}
-    {pdf && <Button size={compact ? 'sm' : 'md'} variant="quiet" icon={FileBadge} loading={pdfBusy} onClick={official} data-act="doc-pdf" aria-label="PDF رسمي" title={`تنزيل ${full} PDF رسمي من الخادم`}><span className="ds-xlbl">PDF رسمي</span></Button>}
+    {pdf && <OfficialPdfButton path={pdf} name={full} compact={compact} />}
     {printing && <PrintDoc title={title} no={no} date={date} data={data} fields={fields} sheets={sheets} onDone={() => setPrinting(false)} />}
   </span>
 }

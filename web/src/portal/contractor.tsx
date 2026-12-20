@@ -3,10 +3,10 @@
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Boxes, Building, Cog, Container, Droplets, Fuel, KeyRound, PackageCheck, PenLine, Receipt, TriangleExclamationPoint } from 'lucide-react'
+import { Boxes, Building, Cog, Container, Droplets, FileText, Fuel, KeyRound, PackageCheck, PenLine, Receipt, TriangleExclamationPoint } from 'lucide-react'
 import { api, blobUrl } from '../api'
 import {
-  Badge, Button, Card, CellText, DataTable, DateCell, EmptyState, ListCard, Modal, PageHeader, Progress, Skeleton, StatStrip, StatTile, Toolbar, type Column, DocExport, ExportButton, type XField } from '../ds'
+  Badge, Button, Card, CellText, DataTable, DateCell, EmptyState, ListCard, Modal, PageHeader, Progress, Skeleton, StatStrip, StatTile, Toolbar, type Column, DocExport, ExportButton, OfficialPdfButton, type XField } from '../ds'
 import { ExcelButton, liters, money, usePeriod } from './common'
 import { usePortalSites } from './sites'
 
@@ -278,6 +278,7 @@ export function SiteCosts() {
     { key: 't', header: 'الإجمالي', num: true, render: r => <b>{money(r.total)}</b> },
     { key: 'p', header: 'المدفوع', num: true, render: r => money(r.paid) },
     { key: 'd', header: 'المتبقي', num: true, render: r => money(r.due) },
+    { key: 'pdf', header: '', smLabel: 'المستند', render: r => <OfficialPdfButton compact path={`/api/portal/invoices/${r.id}/pdf`} name={`فاتورة ${r.no}`} /> },
   ]
   return (
     <>
@@ -296,6 +297,39 @@ export function SiteCosts() {
       <Card title="الفواتير الصادرة" icon={Receipt} flush className="pt-gap">
         <DataTable columns={icols} rows={q.data?.invoices} rowKey={r => r.id} rowAttrs={r => ({ 'data-invoice': r.no })} empty="لا فواتير صادرة في هذه الفترة." />
       </Card>
+    </>
+  )
+}
+
+// ── «عروض الأسعار»: quotes offered to the contractor's sites (selling price only), each with its «PDF رسمي» ───────────────
+interface PortalQuote { id: string; no: string; site: string; product: string; typeLabel: string; qty: number; basisLabel: string; rate: number; estTrips: number; amount: number
+  fuelPricePerLiter?: number | null; fuelAmount: number; validUntil: string; status: string; statusLabel: string; createdAt: string }
+const QUOTE_TONE: Record<string, 'ok' | 'info' | 'neutral'> = { Approved: 'info', Converted: 'ok', Expired: 'neutral' }
+const QUOTES_X: XField[] = [{ path: 'no', label: 'العرض' }, { path: 'site', label: 'الموقع' }, { path: 'typeLabel', label: 'النوع' }, { path: 'product', label: 'المنتج' },
+  { path: 'qty', label: 'الكمية (لتر)', type: 'number', sum: true }, { path: 'basisLabel', label: 'أساس السعر' }, { path: 'rate', label: 'سعر النقل', type: 'money' },
+  { path: 'amount', label: 'قيمة النقل', type: 'money', sum: true }, { path: 'fuelAmount', label: 'قيمة الوقود', type: 'money', sum: true }, { path: 'validUntil', label: 'صالح حتى', type: 'date' },
+  { path: 'statusLabel', label: 'الحالة' }, { path: 'createdAt', label: 'التاريخ', type: 'datetime' }]
+
+export function ContractorQuotes() {
+  const q = useQuery({ queryKey: ['portal', 'quotes'], queryFn: () => api<PortalQuote[]>('/api/portal/quotes') })
+  const cols: Column<PortalQuote>[] = [
+    { key: 'no', header: 'العرض', sm: 'lead', render: r => <CellText main={<span className="num">{r.no}</span>} sub={r.site} strong /> },
+    { key: 'at', header: 'التاريخ', render: r => <DateCell iso={r.createdAt} time={false} /> },
+    { key: 'p', header: 'المنتج', render: r => <CellText main={r.product} sub={r.typeLabel} /> },
+    { key: 'q', header: 'الكمية', num: true, render: r => liters(r.qty) },
+    { key: 'r', header: 'سعر النقل', num: true, render: r => <CellText main={money(r.rate)} sub={r.basisLabel} /> },
+    { key: 'a', header: 'الإجمالي قبل الضريبة', num: true, render: r => <b>{money(r.amount + r.fuelAmount)}</b> },
+    { key: 'v', header: 'صالح حتى', render: r => <span className="num">{r.validUntil}</span> },
+    { key: 's', header: 'الحالة', render: r => <Badge tone={QUOTE_TONE[r.status] ?? 'neutral'} dot data-status={r.status}>{r.statusLabel}</Badge> },
+    { key: 'pdf', header: '', smLabel: 'المستند', render: r => <OfficialPdfButton compact path={`/api/portal/quotes/${r.id}/pdf`} name={`عرض سعر ${r.no}`} /> },
+  ]
+  return (
+    <>
+      <PageHeader title="عروض الأسعار" icon={FileText} subtitle="عروض الأسعار المقدَّمة لمواقعك: السعر والكمية والصلاحية، وكل عرض بملف «PDF رسمي»." />
+      <ListCard data-list="quotes" toolbar={<Toolbar end={<ExportButton portal title="عروض الأسعار" path="/api/portal/quotes" columns={QUOTES_X} />}><span className="ds-count num">{q.data?.length ?? 0} عرض</span></Toolbar>}>
+        <DataTable columns={cols} rows={q.data} rowKey={r => r.id} loading={q.isLoading} error={q.error} rowAttrs={r => ({ 'data-quote': r.no })}
+          empty={<EmptyState icon={FileText} title="لا توجد عروض أسعار" text="يظهر العرض هنا بعد اعتماده وتقديمه لموقعك." />} />
+      </ListCard>
     </>
   )
 }

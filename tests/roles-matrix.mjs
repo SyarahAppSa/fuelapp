@@ -10,8 +10,8 @@
 // Accounts: admin, supervisor (OpsSupervisor), driver1, gulf.admin (demo seed); the test creates a storekeeper, a viewer
 // («اطلاع فقط»), a fill-report reviewer (Custom: FillReports=Edit only) and the two portal accounts: a Carrier (bound to a new
 // carrier), a Contractor (bound to one site) and a Consultant «استشاري» (bound to one project contract). Portal accounts hold no office
-// section: every office endpoint refuses them, and /api/portal/carrier/* is the carrier's only, /api/portal/sites|deliveries|site-costs|
-// certificates the contractor's only, /api/portal/consultant/* the consultant's only.
+// section: every office endpoint refuses them, and /api/portal/carrier/* (with its bills' «PDF رسمي») is the carrier's only, /api/portal/sites|deliveries|site-costs|
+// quotes|invoices/{id}/pdf|certificates the contractor's only, /api/portal/consultant/* the consultant's only.
 import { readdirSync, readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { call as rawCall, login, B } from './fuauth.mjs';
@@ -442,6 +442,7 @@ const M = [
   ['edit', 'POST', `/api/portal/carrier/orders/${X}/respond`, (p, m) => isCarrier(m), { accept: true }, 'only orders given to its carrier (random id → 404)'],
   ['view', 'GET', '/api/portal/carrier/trips', (p, m) => isCarrier(m)], ['export', 'GET', '/api/portal/carrier/trips?format=xlsx', (p, m) => isCarrier(m)],
   ['view', 'GET', '/api/portal/carrier/bills', (p, m) => isCarrier(m)],
+  ['view', 'GET', `/api/portal/carrier/bills/${bill.id}/pdf`, (p, m) => isCarrier(m), undefined, '«PDF رسمي» of its own carrier bill (another carrier\'s → 404)'],
   ['view', 'GET', '/api/portal/carrier/handovers', (p, m) => isCarrier(m)],
   ['edit', 'POST', `/api/portal/carrier/handovers/${X}/ack`, (p, m) => isCarrier(m), { confirmed: true }, 'only hand-overs to its own stage (random id → 404)'],
   ['view', 'GET', '/api/portal/deliveries/codes', (p, m) => isContractor(m)],
@@ -450,7 +451,11 @@ const M = [
   ['view', 'GET', `/api/portal/sites/${portalSite.id}/consumption`, (p, m) => isContractor(m)],
   ['view', 'GET', '/api/portal/deliveries', (p, m) => isContractor(m)],
   ['view', 'GET', '/api/portal/site-costs', (p, m) => isContractor(m)], ['export', 'GET', '/api/portal/site-costs?format=xlsx', (p, m) => isContractor(m)],
+  ['view', 'GET', `/api/portal/invoices/${invoice.id}/pdf`, (p, m) => isContractor(m), undefined, '«PDF رسمي» of an issued invoice of its sites only (a draft or another customer\'s → 404)'],
+  ['view', 'GET', '/api/portal/quotes', (p, m) => isContractor(m)],
+  ['view', 'GET', `/api/portal/quotes/${quote.id}/pdf`, (p, m) => isContractor(m), undefined, '«PDF رسمي» of a quote offered to its sites only (a draft → 404)'],
   ['view', 'GET', '/api/portal/certificates', (p, m) => isContractor(m)],
+  ['view', 'GET', `/api/portal/certificates/${cert.id}/pdf`, (p, m) => isContractor(m), undefined, '«PDF رسمي»: only its own certificates sent for review (404)'],
   ['view', 'GET', `/api/portal/certificates/${cert.id}`, (p, m) => isContractor(m), undefined, 'a certificate not sent for review is not the contractor\'s (404)'],
   ['export', 'GET', `/api/portal/certificates/${cert.id}/export`, (p, m) => isContractor(m), undefined, 'only its own certificates sent for review (404)'],
   // «بوابة الاستشاري»: certificates and change orders of the consultant's contracts only
@@ -458,6 +463,7 @@ const M = [
   ['view', 'GET', `/api/portal/consultant/certificates/${cert.id}`, (p, m) => isConsultant(m), undefined, 'a certificate not sent for review is not shown (404)'],
   ['edit', 'POST', `/api/portal/consultant/certificates/${X}/decide`, (p, m) => isConsultant(m), { lines: [{ lineId: X, approve: true }] }],
   ['export', 'GET', `/api/portal/consultant/certificates/${cert.id}/export`, (p, m) => isConsultant(m), undefined, '404 until sent for review'],
+  ['view', 'GET', `/api/portal/consultant/certificates/${cert.id}/pdf`, (p, m) => isConsultant(m), undefined, '«PDF رسمي»: certificates of its contracts sent for review (404 until then)'],
   ['view', 'GET', '/api/portal/consultant/change-orders', (p, m) => isConsultant(m)],
   ['view', 'GET', `/api/portal/consultant/change-orders/${co.id}`, (p, m) => isConsultant(m)],
   ['edit', 'POST', `/api/portal/consultant/change-orders/${X}/approve`, (p, m) => isConsultant(m), {}], ['edit', 'POST', `/api/portal/consultant/change-orders/${X}/reject`, (p, m) => isConsultant(m), { note: 'اختبار' }],
@@ -618,7 +624,7 @@ for (const r of ROLES) for (const path of officeLists) {
   ok(x.s === want && (want !== 200 || x.xlsx), `export ${r} GET ${path}: ${x.s} (view ${view}, export ${exporter ? 'Edit' : 'no'}) → expected ${want}`);
 }
 for (const [r, path, want] of [['carrier', '/api/portal/carrier/orders', 200], ['carrier', '/api/portal/carrier/bills', 200], ['contractor', '/api/portal/sites', 200],
-  ['contractor', '/api/portal/returnables', 200], ['carrier', '/api/portal/sites', 403], ['contractor', '/api/portal/carrier/orders', 403]]) {
+  ['contractor', '/api/portal/returnables', 200], ['contractor', '/api/portal/quotes', 200], ['carrier', '/api/portal/quotes', 403], ['carrier', '/api/portal/sites', 403], ['contractor', '/api/portal/carrier/orders', 403]]) {
   const x = await xGet(tok[r], path);
   ok(x.s === want && (want !== 200 || x.xlsx), `portal export ${r} GET ${path}: ${x.s} → expected ${want}`);
 }

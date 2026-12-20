@@ -6,7 +6,7 @@ import { CircleCheck, CircleX, ClipboardList, Handshake, Truck, Wallet } from 'l
 import { api, post } from '../api'
 import {
   Badge, Button, Card, CellText, DataTable, EmptyState, Field, KeyValue, ListCard, Modal, PageHeader, Progress, StatStrip, StatTile, StatusTabs, Toolbar, useToast,
-  shortDate, type Column, type Tone, ExportButton, type XField } from '../ds'
+  shortDate, type Column, type Tone, ExportButton, OfficialPdfButton, type XField } from '../ds'
 import { ExcelButton, dmy, liters, money, usePeriod, ksaToday } from './common'
 
 // ── «طلباتي» ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -163,7 +163,8 @@ export function CarrierBills() {
           const overdue = b.remaining > 0 && !!b.dueDate && b.dueDate < today
           return (
             <Card key={b.id} as="article" data-bill={b.no} title={<span className="num">{b.no}</span>} icon={Wallet}
-              actions={<><Badge tone={b.status === 'Approved' ? 'ok' : 'warn'} dot>{b.statusLabel}</Badge>{b.remaining <= 0 ? <Badge tone="ok">مدفوعة بالكامل</Badge> : overdue ? <Badge tone="crit">متأخرة السداد</Badge> : null}</>}
+              actions={<><Badge tone={b.status === 'Approved' ? 'ok' : 'warn'} dot>{b.statusLabel}</Badge>{b.remaining <= 0 ? <Badge tone="ok">مدفوعة بالكامل</Badge> : overdue ? <Badge tone="crit">متأخرة السداد</Badge> : null}
+                <OfficialPdfButton compact path={`/api/portal/carrier/bills/${b.id}/pdf`} name={`فاتورة ناقل ${b.no}`} /></>}
               sub={<>فاتورتك {b.supplierInvoiceNo ? <span className="num">{b.supplierInvoiceNo}</span> : '—'} · بتاريخ <span className="num">{dmy(b.date)}</span>{b.dueDate && <> · تستحق <span className="num">{dmy(b.dueDate)}</span></>}</>}>
               <div className="pt-bill-sum">
                 <KeyValue min={120} items={[

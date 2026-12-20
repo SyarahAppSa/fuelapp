@@ -3,12 +3,12 @@
 // Every number comes from /api/portal/*, which the server filters by the carrier or the sites bound to the account.
 import { NavLink, Navigate, Route, Routes, useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Boxes, Building, ClipboardCheck, ClipboardList, GitCompareArrows, Handshake, LogOut, PackageCheck, Receipt, Truck, Wallet, type LucideIcon } from 'lucide-react'
+import { Boxes, Building, ClipboardCheck, ClipboardList, FileText, GitCompareArrows, Handshake, LogOut, PackageCheck, Receipt, Truck, Wallet, type LucideIcon } from 'lucide-react'
 import { api, logout, moduleOn, type Me } from '../api'
 import { ThemeToggle } from '../shell'
 import { Alert } from '../ds'
 import { CarrierBills, CarrierHandovers, CarrierOrders, CarrierTrips } from './carrier'
-import { ContractorDeliveries, ContractorReturnables, ContractorSite, ContractorSites, SiteCosts } from './contractor'
+import { ContractorDeliveries, ContractorQuotes, ContractorReturnables, ContractorSite, ContractorSites, SiteCosts } from './contractor'
 import { PortalCertificate, PortalCertificates } from './certificates'
 import { ConsultantChangeOrder, ConsultantChangeOrders } from './consultant'
 import './portal.css'
@@ -29,6 +29,7 @@ const CONTRACTOR: Item[] = [
   { to: '/portal/sites', label: 'مواقعي', icon: Building },
   { to: '/portal/deliveries', label: 'التوريدات', icon: PackageCheck },
   { to: '/portal/costs', label: 'تكلفة المواقع', icon: Receipt },
+  { to: '/portal/quotes', label: 'عروض الأسعار', icon: FileText },
   { to: '/portal/certificates', label: 'المستخلصات', icon: ClipboardCheck },
   { to: '/portal/returnables', label: 'القابلة للإرجاع', icon: Boxes },
 ]
@@ -44,7 +45,7 @@ export default function Portal({ me }: { me: Me }) {
   const pm = usePortalMe()
   const nav = useNavigate()
   const qc = useQueryClient()
-  const items = carrier ? CARRIER.filter(i => i.to !== '/portal/handovers' || moduleOn(me, 'logistics')) : consultant ? CONSULTANT : CONTRACTOR.filter(i => i.to !== '/portal/returnables' || moduleOn(me, 'returnables'))
+  const items = carrier ? CARRIER.filter(i => i.to !== '/portal/handovers' || moduleOn(me, 'logistics')) : consultant ? CONSULTANT : CONTRACTOR.filter(i => (i.to !== '/portal/returnables' || moduleOn(me, 'returnables')) && (i.to !== '/portal/quotes' || moduleOn(me, 'logistics')))
   const sites = pm.data?.sites ?? [], contracts = pm.data?.contracts ?? []
   const account = carrier ? pm.data?.carrier?.name
     : consultant ? (contracts.length === 0 ? undefined : contracts.length <= 2 ? contracts.map(c => c.no).join('، ') : `${contracts[0].no} و${contracts.length - 1} عقود أخرى`)
@@ -86,6 +87,7 @@ export default function Portal({ me }: { me: Me }) {
               <Route path="/portal/sites/:id" element={<ContractorSite />} />
               <Route path="/portal/deliveries" element={<ContractorDeliveries />} />
               <Route path="/portal/costs" element={<SiteCosts />} />
+              {moduleOn(me, 'logistics') && <Route path="/portal/quotes" element={<ContractorQuotes />} />}
               {moduleOn(me, 'returnables') && <Route path="/portal/returnables" element={<ContractorReturnables />} />}
               <Route path="/portal/certificates" element={<PortalCertificates />} />
               <Route path="/portal/certificates/:id" element={<PortalCertificate />} />

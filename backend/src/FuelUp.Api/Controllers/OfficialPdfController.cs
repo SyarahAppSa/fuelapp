@@ -11,20 +11,13 @@ namespace FuelUp.Api.Controllers;
 /// <summary>
 /// «PDF رسمي» (see <see cref="OfficialPdf"/>): GET /api/{quotes|invoices|carrier-bills|certificates}/{id}/pdf with the same right and module as
 /// reading the record (Sales; Costs; Costs; Sales or Approve), audited «تنزيل PDF رسمي». The file is named «<title> <no>.pdf».
+/// The documents themselves are built by <see cref="OfficialDocs"/>, which the portal endpoints (PortalController, …/pdf) reuse with their own scoping.
 /// </summary>
 [ApiController, Route("api"), Authorize]
 public class OfficialPdfController(FuelUpDb db, ActorAccessor actor, AuditWriter audit) : ControllerBase
 {
-    private string Link(string path) => $"{Request.Scheme}://{Request.Host}{path}";
-
-    private async Task<IActionResult> Send(Actor a, string entity, Guid id, OfficialDoc d, CompanyProfile co)
-    {
-        var bytes = Render(d, co);
-        audit.Write(a, entity, id, "تنزيل PDF رسمي", $"{d.Title} {d.No}" + (d.QrCaption is { } q ? $" · {q}" : ""));
-        await db.SaveChangesAsync();
-        Response.Headers.CacheControl = "no-store";
-        return File(bytes, "application/pdf", $"{d.Title} {d.No}.pdf".Replace('/', '-'));
-    }
+    private string Link(string path) => OfficialDocs.Link(Request, path);
+    private Task<IActionResult> Send(Actor a, string entity, Guid id, OfficialDoc d, CompanyProfile co) => OfficialDocs.SendAsync(this, db, audit, a, entity, id, d, co);
 
     // ── عرض السعر ──────────────────────────────────────────────────────────────────────────────────────────────────
     [HttpGet("quotes/{id:guid}/pdf")]
@@ -33,6 +26,63 @@ public class OfficialPdfController(FuelUpDb db, ActorAccessor actor, AuditWriter
         await ModuleGate.RequireAsync(db, Modules.Logistics);
         var a = await actor.GetAsync(); a.Require(Section.Sales, PermissionLevel.View);
         var q = await db.Quotes.FirstOrDefaultAsync(x => x.Id == id) ?? throw new NotFoundException("عرض السعر");
+        var (d, co) = await OfficialDocs.QuoteAsync(db, q, Link($"/quotes/{q.Id}"));
+        return await Send(a, "quote", q.Id, d, co);
+    }
+
+    // ── فاتورة العميل ─────────────────────────────────────────────────────────────────────────────────────────────
+    [HttpGet("invoices/{id:guid}/pdf")]
+    public async Task<IActionResult> Invoice(Guid id)
+    {
+        var a = await actor.GetAsync(); a.Require(Section.Costs, PermissionLevel.View);
+        var inv = await db.Invoices.Include(i => i.Lines).FirstOrDefaultAsync(i => i.Id == id) ?? throw new NotFoundException("الفاتورة");
+        var (d, co) = await OfficialDocs.InvoiceAsync(db, inv, Link($"/invoices/{inv.Id}"));
+        return await Send(a, "invoice", inv.Id, d, co);
+    }
+
+    // ── فاتورة الناقل / المورد ─────────────────────────────────────────────────────────────────────────────────────
+    [HttpGet("carrier-bills/{id:guid}/pdf")]
+    public async Task<IActionResult> Bill(Guid id)
+    {
+        await ModuleGate.RequireAsync(db, Modules.Logistics);
+        var a = await actor.GetAsync(); a.Require(Section.Costs, PermissionLevel.View);
+        var b = await db.CarrierBills.Include(x => x.Lines).FirstOrDefaultAsync(x => x.Id == id) ?? throw new NotFoundException("فاتورة الناقل");
+        var (d, co) = await OfficialDocs.BillAsync(db, b, Link($"/carrier-bills?id={b.Id}"));
+        return await Send(a, "carrierBill", b.Id, d, co);
+    }
+
+    // ── مستخلص إنجاز النقل ────────────────────────────────────────────────────────────────────────────────────────
+    [HttpGet("certificates/{id:guid}/pdf")]
+    public async Task<IActionResult> Certificate(Guid id)
+    {
+        await ModuleGate.RequireAsync(db, Modules.Projects);
+        var a = await actor.GetAsync(); ProjectAccess.Read(a);
+        var r = await db.Certificates.Include(c => c.Lines).FirstOrDefaultAsync(c => c.Id == id) ?? throw new NotFoundException("المستخلص");
+        var (d, co) = await OfficialDocs.CertificateAsync(db, r, Link($"/projects/certificates/{r.Id}"));
+        return await Send(a, "certificate", r.Id, d, co);
+    }
+}
+
+/// <summary>
+/// The four official documents, built from a record already loaded and scoped by the caller (office: the section right; portal: the account's own
+/// carrier, sites or contracts). <paramref name="link"/> is the QR link to the record's page where the reader opens it (office page or portal page).
+/// </summary>
+public static class OfficialDocs
+{
+    public static string Link(HttpRequest req, string path) => $"{req.Scheme}://{req.Host}{path}";
+
+    /// <summary>Renders, writes the audit row «تنزيل PDF رسمي» (with «البوابة» for a portal account) and returns the file, not cached.</summary>
+    public static async Task<IActionResult> SendAsync(ControllerBase c, FuelUpDb db, AuditWriter audit, Actor a, string entity, Guid id, OfficialDoc d, CompanyProfile co, bool portal = false)
+    {
+        var bytes = Render(d, co);
+        audit.Write(a, entity, id, "تنزيل PDF رسمي", $"{d.Title} {d.No}" + (d.QrCaption is { } q ? $" · {q}" : "") + (portal ? " · البوابة" : ""));
+        await db.SaveChangesAsync();
+        c.Response.Headers.CacheControl = "no-store";
+        return c.File(bytes, "application/pdf", $"{d.Title} {d.No}.pdf".Replace('/', '-'));
+    }
+
+    public static async Task<(OfficialDoc, CompanyProfile)> QuoteAsync(FuelUpDb db, Quote q, string link)
+    {
         var co = await CompanyProfile.LoadAsync(db);
         var contract = q.ContractId is { } cid ? await db.Contracts.Where(c => c.Id == cid).Select(c => c.No + " — " + c.Title).FirstOrDefaultAsync() : null;
         var unit = q.Basis == RateBasis.PerLiter ? "لتر" : "رحلة";
@@ -56,17 +106,13 @@ public class OfficialPdfController(FuelUpDb db, ActorAccessor actor, AuditWriter
             ],
             Totals = [("المجموع قبل الضريبة", Money(sub) + " " + Cur(co.Currency), false), ($"ضريبة القيمة المضافة {Pct(co.VatRate)}", Money(vat) + " " + Cur(co.Currency), false), ("الإجمالي شامل الضريبة", Money(sub + vat) + " " + Cur(co.Currency), true)],
             Notes = [q.Notes, $"المبالغ بعملة الشركة ({co.Currency})، والضريبة محسوبة بنسبتها الحالية وتُثبَّت في الفاتورة عند الإصدار."],
-            QrPayload = Link($"/quotes/{q.Id}"), QrCaption = "رابط العرض في فيول آب",
+            QrPayload = link, QrCaption = "رابط العرض في فيول آب",
         };
-        return await Send(a, "quote", q.Id, d, co);
+        return (d, co);
     }
 
-    // ── فاتورة العميل ─────────────────────────────────────────────────────────────────────────────────────────────
-    [HttpGet("invoices/{id:guid}/pdf")]
-    public async Task<IActionResult> Invoice(Guid id)
+    public static async Task<(OfficialDoc, CompanyProfile)> InvoiceAsync(FuelUpDb db, Invoice inv, string link)
     {
-        var a = await actor.GetAsync(); a.Require(Section.Costs, PermissionLevel.View);
-        var inv = await db.Invoices.Include(i => i.Lines).FirstOrDefaultAsync(i => i.Id == id) ?? throw new NotFoundException("الفاتورة");
         var co = await CompanyProfile.LoadAsync(db);
         var order = inv.OrderId is { } oid ? await db.Orders.Where(o => o.Id == oid).Select(o => o.No).FirstOrDefaultAsync() : null;
         var cert = inv.CertificateId is { } ceid ? await db.Certificates.Where(c => c.Id == ceid).Select(c => c.No).FirstOrDefaultAsync() : null;
@@ -90,17 +136,12 @@ public class OfficialPdfController(FuelUpDb db, ActorAccessor actor, AuditWriter
         if (zatca)
             (d.QrPayload, d.QrCaption) = (ZatcaTlv(co.Name, co.VatNumber!, inv.IssuedAt ?? inv.CreatedAt, inv.Total, inv.Vat), "رمز الفاتورة الضريبية المبسطة (ZATCA)");
         else
-            (d.QrPayload, d.QrCaption) = (Link($"/invoices/{inv.Id}"), "رابط الفاتورة في فيول آب");
-        return await Send(a, "invoice", inv.Id, d, co);
+            (d.QrPayload, d.QrCaption) = (link, "رابط الفاتورة في فيول آب");
+        return (d, co);
     }
 
-    // ── فاتورة الناقل / المورد ─────────────────────────────────────────────────────────────────────────────────────
-    [HttpGet("carrier-bills/{id:guid}/pdf")]
-    public async Task<IActionResult> Bill(Guid id)
+    public static async Task<(OfficialDoc, CompanyProfile)> BillAsync(FuelUpDb db, CarrierBill b, string link)
     {
-        await ModuleGate.RequireAsync(db, Modules.Logistics);
-        var a = await actor.GetAsync(); a.Require(Section.Costs, PermissionLevel.View);
-        var b = await db.CarrierBills.Include(x => x.Lines).FirstOrDefaultAsync(x => x.Id == id) ?? throw new NotFoundException("فاتورة الناقل");
         var co = await CompanyProfile.LoadAsync(db);
         var plates = await db.Vehicles.ToDictionaryAsync(v => v.Id, v => v.Plate);
         var d = new OfficialDoc
@@ -113,18 +154,13 @@ public class OfficialPdfController(FuelUpDb db, ActorAccessor actor, AuditWriter
             Totals = [("المجموع قبل الضريبة", Money(b.Subtotal) + " " + Cur(co.Currency), false), ($"ضريبة القيمة المضافة {Pct(b.VatRate)}", Money(b.Vat) + " " + Cur(co.Currency), false),
                 ("الإجمالي شامل الضريبة", Money(b.Total) + " " + Cur(co.Currency), true), ("المسدد", Money(b.Paid) + " " + Cur(co.Currency), false), ("المتبقي", Money(b.Total - b.Paid) + " " + Cur(co.Currency), true)],
             Notes = [b.Note],
-            QrPayload = Link($"/carrier-bills?id={b.Id}"), QrCaption = "رابط الفاتورة في فيول آب",
+            QrPayload = link, QrCaption = "رابط الفاتورة في فيول آب",
         };
-        return await Send(a, "carrierBill", b.Id, d, co);
+        return (d, co);
     }
 
-    // ── مستخلص إنجاز النقل ────────────────────────────────────────────────────────────────────────────────────────
-    [HttpGet("certificates/{id:guid}/pdf")]
-    public async Task<IActionResult> Certificate(Guid id)
+    public static async Task<(OfficialDoc, CompanyProfile)> CertificateAsync(FuelUpDb db, ProgressCertificate r, string link)
     {
-        await ModuleGate.RequireAsync(db, Modules.Projects);
-        var a = await actor.GetAsync(); ProjectAccess.Read(a);
-        var r = await db.Certificates.Include(c => c.Lines).FirstOrDefaultAsync(c => c.Id == id) ?? throw new NotFoundException("المستخلص");
         var c = await db.Contracts.FirstAsync(x => x.Id == r.ContractId);
         var co = await CompanyProfile.LoadAsync(db);
         var items = await db.ContractItems.Where(i => i.ContractId == r.ContractId).ToDictionaryAsync(i => i.Id, i => i.Code);
@@ -144,8 +180,8 @@ public class OfficialPdfController(FuelUpDb db, ActorAccessor actor, AuditWriter
             Totals = [("المطالب به", Money(t.Claimed) + " " + Cur(co.Currency), false), ("المعتمد قبل الضريبة", Money(t.Approved) + " " + Cur(co.Currency), true),
                 ($"ضريبة القيمة المضافة {Pct(co.VatRate)}", Money(vat) + " " + Cur(co.Currency), false), ("المعتمد شامل الضريبة", Money(t.Approved + vat) + " " + Cur(co.Currency), true)],
             Notes = [r.Notes, t.Returned > 0 ? $"بنود مُعادة للاستكمال بقيمة {Money(t.Returned)} {Cur(co.Currency)} لا تدخل في المعتمد." : null],
-            QrPayload = Link($"/projects/certificates/{r.Id}"), QrCaption = "رابط المستخلص في فيول آب",
+            QrPayload = link, QrCaption = "رابط المستخلص في فيول آب",
         };
-        return await Send(a, "certificate", r.Id, d, co);
+        return (d, co);
     }
 }

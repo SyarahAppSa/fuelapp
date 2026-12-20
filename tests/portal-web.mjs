@@ -4,7 +4,8 @@
 //   carrier: accepts one order, declines another (a reason is required), then sees its trip (period, totals, Excel) and its bill
 //            with total / paid / remaining and the payment;
 //   contractor: its site with the tank balance and the low-balance warning, the balance equation, receipts (meter = receipt),
-//            consumption per equipment (L/unit), deliveries, cost per site (Excel) and an approved certificate (read-only).
+//            consumption per equipment (L/unit), deliveries, cost per site (Excel) and an approved certificate (read-only), the quotes
+//            offered to its site; «PDF رسمي» of the carrier's bill, the contractor's invoice, certificate and quote (GET /api/portal/…/pdf).
 // Also: no console errors, no horizontal scroll at 390 px, light and dark screenshots.
 // Run on a fresh database with the demo seed, the web build served by the API (web/dist copied to backend/src/FuelUp.Api/wwwroot):
 //   API=http://127.0.0.1:5641 MFA_STORE=/tmp/portal-mfa.json SHOTS=/tmp/portal-ui node tests/portal-web.mjs
@@ -24,6 +25,13 @@ const today = new Date(Date.now() + 3 * 3600e3).toISOString().slice(0, 10), mont
 const near = (a, b, e = 0.01) => a != null && b != null && Math.abs(Number(a) - Number(b)) < e;
 const num = (s) => Number(String(s ?? '').replace(/[^\d.-]/g, ''));
 const isXlsx = (f) => { const b = readFileSync(f); return b.length > 1000 && b[0] === 0x50 && b[1] === 0x4b; };   // a zip (xlsx) file
+const isPdf = (f) => readFileSync(f).subarray(0, 5).toString() === '%PDF-';
+/** «PDF رسمي» inside `scope` (a bill card, an invoice row, the record page): the server's own PDF of that record. */
+async function officialPdf(page, scope, no, label) {
+  const [d] = await Promise.all([page.waitForEvent('download', { timeout: 30000 }), scope.locator('[data-act="doc-pdf"]').first().click()]);
+  const f = `${SHOTS}/${no}.pdf`; await d.saveAs(f);
+  ok(isPdf(f) && statSync(f).size > 10000, `${label}: «PDF رسمي» downloads a PDF (${statSync(f).size} bytes; its name is checked in official-pdf.mjs)`);
+}
 const SHOTS = process.env.SHOTS || '/tmp/claude-0/s/926516560513/scratchpad/portal-ui';
 mkdirSync(SHOTS, { recursive: true });
 
@@ -215,6 +223,7 @@ const bc = p.locator(`[data-bill="${bill.no}"]`); await bc.waitFor();
 const bv = async (k) => num(await bc.locator(`[data-v=${k}]`).textContent());
 ok(near(await bv('total'), 644) && near(await bv('paid'), 300) && near(await bv('remaining'), 344), `bill ${bill.no}: total 644, paid 300, remaining 344`);
 ok(await bc.locator('tr[data-payment]').count() === 1 && (await bc.textContent()).includes(`TRX-${tag}`), 'the payment is listed with its reference');
+await officialPdf(p, bc, bill.no, `bill ${bill.no}`);
 await shot(p, 'carrier-bills-light');
 ok(officeCalls(C).length === 0, `carrier pages call /api/portal only (no office endpoint): ${[...new Set(officeCalls(C).map(x => x.path))].join(', ') || 'none'}`);
 ok(forbidden(C).length === 0, `no 403 answer on the carrier pages (${forbidden(C).map(x => x.path).join(', ') || 'none'})`);
@@ -235,7 +244,7 @@ const K = await portalLogin(contractorUser);
 p = K.page;
 ok(new URL(p.url()).pathname === '/portal/sites', `contractor lands on «مواقعي» (${new URL(p.url()).pathname})`);
 const kNav = (await p.locator('.pt-nav a').allTextContents()).map(x => x.trim());
-ok(JSON.stringify(kNav) === JSON.stringify(['مواقعي', 'التوريدات', 'تكلفة المواقع', 'المستخلصات', 'القابلة للإرجاع']), `contractor nav: ${kNav.join(' · ')}`);
+ok(JSON.stringify(kNav) === JSON.stringify(['مواقعي', 'التوريدات', 'تكلفة المواقع', 'عروض الأسعار', 'المستخلصات', 'القابلة للإرجاع']), `contractor nav: ${kNav.join(' · ')}`);
 ok((await p.locator('[data-account]').textContent()).includes(C1.name), 'contractor header names its site');
 await noOffice(K, 'contractor');
 const site = p.locator(`[data-site="${C1.name}"]`); await site.waitFor();
@@ -263,6 +272,7 @@ const cs = p.locator(`tr[data-site="${C1.name}"]`); await cs.waitFor();
 const perL = Math.round(iss.total / 7998 * 10000) / 10000;
 ok(near(num(await cs.locator('[data-per-liter]').textContent()), perL, 0.0001) && (await cs.textContent()).includes(Number(iss.total).toLocaleString('en-US', { minimumFractionDigits: 2 })), `«تكلفة المواقع»: ${C1.name} invoiced ${iss.total}, ${perL} SAR per litre`);
 ok(await p.locator(`tr[data-invoice="${iss.no}"]`).count() === 1, `invoice ${iss.no} listed`);
+await officialPdf(p, p.locator(`tr[data-invoice="${iss.no}"]`), iss.no, `invoice ${iss.no}`);
 const [dl2] = await Promise.all([p.waitForEvent('download'), p.click('[data-act=excel]')]);
 const f2 = `${SHOTS}/site-costs.xlsx`; await dl2.saveAs(f2);
 ok(isXlsx(f2), `Excel of cost per site downloaded (${dl2.suggestedFilename()}, ${statSync(f2).size} bytes)`);
@@ -274,12 +284,22 @@ await p.waitForSelector('[data-sum=approved]');
 ok(near(num(await p.locator('[data-sum=approved]').textContent()), 1500) && near(num(await p.locator('[data-sum=after]').textContent()), 1500) && near(num(await p.locator('[data-total=pending] [data-value]').textContent()), 0),
   `certificate ${certNo}: approved 1,500, pending 0, after changes 1,500`);
 ok(await p.locator('.pj-trail li').count() >= 2 && await p.locator('[data-act=approve], [data-act=return], [data-act=submit], [data-act=approve-all]').count() === 0, 'approval trail shown; no decide or send button');
+await officialPdf(p, p.locator('main'), certNo, `certificate ${certNo}`);
 await shot(p, 'contractor-certificate-light');
+// «عروض الأسعار»: the quote converted into O1 (to the contractor's site) is listed with its «PDF رسمي»; the one to the other site is not
+await navTo(p, 'عروض الأسعار');
+await p.waitForSelector('tr[data-quote]');
+const kQuotes = await p.locator('tr[data-quote]').evaluateAll(rs => rs.map(r => r.getAttribute('data-quote')));
+const allQuotes = [(await G(admin, '/api/quotes')).j].map(j => Array.isArray(j) ? j : j.items ?? [])[0], mineQ = allQuotes.filter(q => q.customerId === C1.id && ['Approved', 'Converted', 'Expired'].includes(q.status)).map(q => q.no);
+ok(kQuotes.length === mineQ.length && mineQ.every(n => kQuotes.includes(n)) && allQuotes.filter(q => q.customerId === S2.id).every(q => !kQuotes.includes(q.no)),
+  `«عروض الأسعار»: ${kQuotes.join('، ')} (the offered quotes of its site; none of the other site)`);
+await officialPdf(p, p.locator(`tr[data-quote="${kQuotes[0]}"]`), kQuotes[0], `quote ${kQuotes[0]}`);
+await shot(p, 'contractor-quotes-light');
 ok(officeCalls(K).length === 0, `contractor pages call /api/portal only: ${[...new Set(officeCalls(K).map(x => x.path))].join(', ') || 'none'}`);
 ok(forbidden(K).length === 0, `no 403 answer on the contractor pages (${forbidden(K).map(x => x.path).join(', ') || 'none'})`);
 ok(K.errors.length === 0, `no console errors on the contractor pages${K.errors.length ? ': ' + K.errors.join(' | ') : ''}`);
 await p.click('.theme-t');
-const kPages = [['مواقعي', 'sites'], ['التوريدات', 'deliveries'], ['تكلفة المواقع', 'costs'], ['المستخلصات', 'certificates'], ['القابلة للإرجاع', 'returnables']];
+const kPages = [['مواقعي', 'sites'], ['التوريدات', 'deliveries'], ['تكلفة المواقع', 'costs'], ['عروض الأسعار', 'quotes'], ['المستخلصات', 'certificates'], ['القابلة للإرجاع', 'returnables']];
 for (const [l, n] of kPages) { await navTo(p, l); await shot(p, `contractor-${n}-dark`); }
 await p.goto(`${B}/portal/sites/${C1.id}`); await p.waitForSelector('[data-equation]'); await shot(p, 'contractor-site-dark');
 await p.goto(`${B}/portal/certificates/${certId}`); await p.waitForSelector('[data-sum=approved]'); await shot(p, 'contractor-certificate-dark');
