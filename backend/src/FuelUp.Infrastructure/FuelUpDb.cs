@@ -93,6 +93,34 @@ public partial class FuelUpDb(DbContextOptions<FuelUpDb> options, TenantContext?
     public DbSet<ReturnableMovement> ReturnableMovements => Set<ReturnableMovement>();
     public DbSet<Equipment> EquipmentRegister => Set<Equipment>();
     public DbSet<EquipmentTransfer> EquipmentTransfers => Set<EquipmentTransfer>();
+    // ── المحاسبة والمالية ──
+    public DbSet<AcctSettings> AcctSettings => Set<AcctSettings>();
+    public DbSet<Account> Accounts => Set<Account>();
+    public DbSet<FiscalYear> FiscalYears => Set<FiscalYear>();
+    public DbSet<FiscalPeriod> FiscalPeriods => Set<FiscalPeriod>();
+    public DbSet<JournalEntry> JournalEntries => Set<JournalEntry>();
+    public DbSet<JournalLine> JournalLines => Set<JournalLine>();
+    public DbSet<AcctMapping> AcctMappings => Set<AcctMapping>();
+    public DbSet<TaxCode> TaxCodes => Set<TaxCode>();
+    public DbSet<BankAccount> BankAccounts => Set<BankAccount>();
+    public DbSet<Voucher> Vouchers => Set<Voucher>();
+    public DbSet<VoucherAllocation> VoucherAllocations => Set<VoucherAllocation>();
+    public DbSet<CustomerNote> CustomerNotes => Set<CustomerNote>();
+    public DbSet<BankStatement> BankStatements => Set<BankStatement>();
+    public DbSet<BankStatementLine> BankStatementLines => Set<BankStatementLine>();
+    public DbSet<BankMatch> BankMatches => Set<BankMatch>();
+    public DbSet<VatReturn> VatReturns => Set<VatReturn>();
+    public DbSet<ContractFinance> ContractFinance => Set<ContractFinance>();
+    public DbSet<FixedAsset> FixedAssets => Set<FixedAsset>();
+    public DbSet<AssetEvent> AssetEvents => Set<AssetEvent>();
+    public DbSet<CustomerCredit> CustomerCredits => Set<CustomerCredit>();
+    public DbSet<Cheque> Cheques => Set<Cheque>();
+    public DbSet<BankFacility> BankFacilities => Set<BankFacility>();
+    public DbSet<CashCustody> CashCustodies => Set<CashCustody>();
+    public DbSet<CustodySettlement> CustodySettlements => Set<CustodySettlement>();
+    public DbSet<Budget> Budgets => Set<Budget>();
+    public DbSet<BudgetLine> BudgetLines => Set<BudgetLine>();
+    public DbSet<CurrencyRate> CurrencyRates => Set<CurrencyRate>();
 
     public bool IsPostgres => Database.ProviderName == "Npgsql.EntityFrameworkCore.PostgreSQL";
 
@@ -385,8 +413,81 @@ public partial class FuelUpDb(DbContextOptions<FuelUpDb> options, TenantContext?
         b.Entity<TripCharge>().HasIndex(x => x.ReturnableBatchId);
         b.Entity<TankMovement>().HasIndex(x => x.Equipment);
 
+        // ── المحاسبة والمالية (docs/ACCOUNTING.md) ──
+        b.Entity<AcctSettings>(e => { e.ToTable("acct_settings"); e.HasIndex(x => x.CompanyId).IsUnique(); });
+        b.Entity<Account>(e =>
+        {
+            e.ToTable("accounts"); e.HasIndex(x => new { x.CompanyId, x.Code }).IsUnique(); e.HasIndex(x => x.ParentId);
+            e.Property(x => x.Type).HasConversion<string>(); e.Property(x => x.Normal).HasConversion<string>();
+        });
+        b.Entity<FiscalYear>(e => { e.ToTable("fiscal_years"); e.HasIndex(x => new { x.CompanyId, x.Start }).IsUnique(); e.Property(x => x.Status).HasConversion<string>(); });
+        b.Entity<FiscalPeriod>(e => { e.ToTable("fiscal_periods"); e.HasIndex(x => new { x.YearId, x.No }).IsUnique(); e.HasIndex(x => new { x.CompanyId, x.Start }); e.Property(x => x.Status).HasConversion<string>(); });
+        b.Entity<JournalEntry>(e =>
+        {
+            e.ToTable("journal_entries"); e.HasIndex(x => new { x.CompanyId, x.No }).IsUnique(); e.HasIndex(x => new { x.CompanyId, x.Date }); e.HasIndex(x => x.PeriodId);
+            // the posting engine's idempotency: one entry per business event, ever (a resend, a retry or two clicks cannot post twice)
+            e.HasIndex(x => new { x.CompanyId, x.SourceType, x.SourceId, x.SourceEvent }).IsUnique().HasFilter("source_id IS NOT NULL").HasDatabaseName("ux_journal_entries_source");
+            e.HasIndex(x => x.ReversalOfId).IsUnique().HasFilter("reversal_of_id IS NOT NULL").HasDatabaseName("ux_journal_entries_reversal");   // reversed once
+            e.Property(x => x.Kind).HasConversion<string>(); e.Property(x => x.Status).HasConversion<string>();
+            e.HasMany(x => x.Lines).WithOne().HasForeignKey(l => l.EntryId);
+        });
+        b.Entity<JournalLine>(e =>
+        {
+            e.ToTable("journal_lines"); e.HasIndex(x => new { x.EntryId, x.LineNo }).IsUnique(); e.HasIndex(x => x.AccountId);
+            e.HasIndex(x => x.CustomerId); e.HasIndex(x => x.CarrierId); e.HasIndex(x => x.TripId); e.HasIndex(x => x.ContractId); e.HasIndex(x => x.DocId); e.HasIndex(x => x.VehicleId);
+            e.ToTable(t => t.HasCheckConstraint("ck_journal_lines_side", "(debit >= 0 AND credit >= 0) AND (debit = 0 OR credit = 0)"));
+        });
+        b.Entity<AcctMapping>(e => { e.ToTable("acct_mappings"); e.HasIndex(x => new { x.CompanyId, x.Key }).IsUnique(); });
+        b.Entity<TaxCode>(e => { e.ToTable("tax_codes"); e.HasIndex(x => new { x.CompanyId, x.Code }).IsUnique(); e.Property(x => x.Category).HasConversion<string>(); });
+        b.Entity<BankAccount>(e => { e.ToTable("bank_accounts"); e.HasIndex(x => new { x.CompanyId, x.Name }).IsUnique(); e.HasIndex(x => x.AccountId); });
+        b.Entity<Voucher>(e =>
+        {
+            e.ToTable("vouchers"); e.HasIndex(x => new { x.CompanyId, x.No }).IsUnique(); e.HasIndex(x => new { x.PartyKind, x.PartyId });
+            e.HasIndex(x => new { x.CompanyId, x.ClientId }).IsUnique().HasFilter("client_id IS NOT NULL").HasDatabaseName("ux_vouchers_client");   // a resubmitted receipt is recorded once
+            e.Property(x => x.Kind).HasConversion<string>(); e.Property(x => x.Status).HasConversion<string>(); e.Property(x => x.PartyKind).HasConversion<string>();
+            e.HasMany(x => x.Allocations).WithOne().HasForeignKey(a => a.VoucherId);
+        });
+        b.Entity<VoucherAllocation>(e => { e.ToTable("voucher_allocations"); e.HasIndex(x => new { x.DocType, x.DocId }); });
+        b.Entity<CustomerNote>(e =>
+        {
+            e.ToTable("customer_notes"); e.HasIndex(x => new { x.CompanyId, x.No }).IsUnique(); e.HasIndex(x => x.InvoiceId); e.HasIndex(x => x.CustomerId);
+            e.Property(x => x.Kind).HasConversion<string>(); e.Property(x => x.Status).HasConversion<string>();
+        });
+        b.Entity<BankStatement>(e => { e.ToTable("bank_statements"); e.HasIndex(x => new { x.CompanyId, x.No }).IsUnique(); e.HasMany(x => x.Lines).WithOne().HasForeignKey(l => l.StatementId); });
+        b.Entity<BankStatementLine>(e => { e.ToTable("bank_statement_lines"); e.HasIndex(x => new { x.StatementId, x.Seq }).IsUnique(); e.HasIndex(x => new { x.BankAccountId, x.State }); e.Property(x => x.State).HasConversion<string>(); });
+        b.Entity<BankMatch>(e => { e.ToTable("bank_matches"); e.HasIndex(x => x.JournalLineId).IsUnique(); e.HasIndex(x => x.StatementLineId); });
+        b.Entity<VatReturn>(e => { e.ToTable("vat_returns"); e.HasIndex(x => new { x.CompanyId, x.From, x.To }).IsUnique(); e.Property(x => x.Status).HasConversion<string>(); });
+        b.Entity<ContractFinance>(e => { e.ToTable("contract_finance"); e.HasIndex(x => x.ContractId).IsUnique(); });
+        b.Entity<FixedAsset>(e => { e.ToTable("fixed_assets"); e.HasIndex(x => new { x.CompanyId, x.Code }).IsUnique(); e.Property(x => x.Category).HasConversion<string>(); e.Property(x => x.Status).HasConversion<string>(); });
+        b.Entity<AssetEvent>(e => { e.ToTable("asset_events"); e.HasIndex(x => new { x.AssetId, x.Date }); });
+        b.Entity<CustomerCredit>(e => { e.ToTable("customer_credit"); e.HasIndex(x => x.CustomerId).IsUnique(); });
+        b.Entity<Cheque>(e =>
+        {
+            e.ToTable("cheques"); e.HasIndex(x => new { x.CompanyId, x.No }).IsUnique(); e.HasIndex(x => new { x.Direction, x.Status, x.DueDate });
+            e.HasIndex(x => new { x.CompanyId, x.ClientId }).IsUnique().HasFilter("client_id IS NOT NULL").HasDatabaseName("ux_cheques_client");
+            e.Property(x => x.Direction).HasConversion<string>(); e.Property(x => x.Status).HasConversion<string>(); e.Property(x => x.PartyKind).HasConversion<string>();
+        });
+        b.Entity<BankFacility>(e => e.ToTable("bank_facilities"));
+        b.Entity<CashCustody>(e =>
+        {
+            e.ToTable("cash_custodies"); e.HasIndex(x => new { x.CompanyId, x.No }).IsUnique(); e.Property(x => x.HolderKind).HasConversion<string>(); e.Property(x => x.Status).HasConversion<string>();
+            e.HasIndex(x => new { x.CompanyId, x.ClientId }).IsUnique().HasFilter("client_id IS NOT NULL").HasDatabaseName("ux_cash_custodies_client");
+        });
+        b.Entity<CustodySettlement>(e => { e.ToTable("custody_settlements"); e.HasIndex(x => new { x.CompanyId, x.No }).IsUnique(); e.HasIndex(x => x.CustodyId); Json(e.Property(x => x.Lines)); });
+        b.Entity<Budget>(e => { e.ToTable("budgets"); e.HasMany(x => x.Lines).WithOne().HasForeignKey(l => l.BudgetId); });
+        b.Entity<BudgetLine>(e => { e.ToTable("budget_lines"); e.HasIndex(x => new { x.BudgetId, x.AccountId, x.ContractId, x.VehicleId }).IsUnique(); Json(e.Property(x => x.Months)); });
+        b.Entity<CurrencyRate>(e => { e.ToTable("currency_rates"); e.HasIndex(x => new { x.CompanyId, x.Code, x.From }).IsUnique(); });
+
         foreach (var p in b.Model.GetEntityTypes().SelectMany(t => t.GetProperties()).Where(p => p.ClrType == typeof(decimal) || p.ClrType == typeof(decimal?)))
             p.SetColumnType("numeric(14,2)");
+        b.Entity<JournalEntry>().Property(x => x.Rate).HasColumnType("numeric(18,6)");
+        b.Entity<CurrencyRate>().Property(x => x.Rate).HasColumnType("numeric(18,6)");
+        b.Entity<Budget>().Property(x => x.AlertPct).HasColumnType("numeric(6,4)");
+        b.Entity<BankFacility>().Property(x => x.Rate).HasColumnType("numeric(6,4)");
+        b.Entity<TaxCode>().Property(x => x.Rate).HasColumnType("numeric(6,4)");
+        b.Entity<CustomerNote>().Property(x => x.VatRate).HasColumnType("numeric(6,4)");
+        b.Entity<ContractFinance>().Property(x => x.RetentionPct).HasColumnType("numeric(6,4)");
+        b.Entity<ContractFinance>().Property(x => x.AdvanceRecoveryPct).HasColumnType("numeric(6,4)");
         b.Entity<Company>().Property(x => x.VatRate).HasColumnType("numeric(6,4)");
         b.Entity<Invoice>().Property(x => x.VatRate).HasColumnType("numeric(6,4)");
         b.Entity<InvoiceLine>().Property(x => x.UnitPrice).HasColumnType("numeric(14,4)");

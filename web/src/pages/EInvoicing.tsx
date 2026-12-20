@@ -31,7 +31,7 @@ export interface EDocRow {
   icv: number; uuid: string; attempt: number; issuedAt: string; buyerName?: string; originalNo?: string; taxExclusive: number; vat: number; total: number; tries: number
   lastError?: string; firstSentAt?: string; lastTriedAt?: string; nextTryAt?: string; acceptedAt?: string; overdue: boolean; warnings: string[]; errors: string[]; hasCleared: boolean; reasons: string[]
 }
-interface Need { invoiceId: string; no: string; customerName: string; customerId: string; issuedAt: string; total: number; problems: string[]; ready: boolean }
+interface Need { key?: string; invoiceId: string; no: string; kindLabel?: string; link?: string; send?: string; customerName: string; customerId: string; issuedAt: string; total: number; problems: string[]; ready: boolean }
 interface DocList {
   rows: EDocRow[]; needs: Need[]; configured: boolean
   tabs: { all: number; pending: number; cleared: number; reported: number; rejected: number; warnings: number; overdue: number; needs: number }
@@ -68,7 +68,7 @@ const KINDS: Record<string, string> = { Invoice: 'فواتير', CreditNote: 'إ
 function docColumns(open: (r: EDocRow) => void): Column<EDocRow>[] {
   return [
     { key: 'no', header: 'المستند', sm: 'lead', render: r => <span className="sl-lane">
-      {r.sourceKind === 'invoice' ? <Link className="num" to={`/invoices/${r.sourceId}`} onClick={e => e.stopPropagation()}><b>{r.sourceNo}</b></Link> : <b className="num">{r.sourceNo}</b>}
+      {r.sourceKind === 'invoice' || r.sourceKind === 'credit-note' || r.sourceKind === 'debit-note' ? <Link className="num" to={r.sourceKind === 'invoice' ? `/invoices/${r.sourceId}` : `/accounting/notes/${r.sourceId}`} onClick={e => e.stopPropagation()}><b>{r.sourceNo}</b></Link> : <b className="num">{r.sourceNo}</b>}
       <span>{r.typeLabel}{r.originalNo && <> على <span className="num">{r.originalNo}</span></>}</span></span> },
     { key: 'b', header: 'المشتري', wrap: true, render: r => r.buyerName ?? <span className="sub">—</span> },
     { key: 'd', header: 'التاريخ', render: r => <span className="num">{shortDate(r.issuedAt)}</span> },
@@ -125,22 +125,22 @@ export default function EInvoicingMonitor() {
         { key: 'needs', label: TABS.needs, count: d?.tabs.needs, tone: 'warn', attrs: { 'data-tab': 'needs' } }]} />}
         toolbar={<Toolbar end={<>{st !== 'needs' && <ExportButton title="الفوترة الإلكترونية" path={`/api/einvoicing/documents?${qs()}`} rows="rows" columns={xcols(cols.filter(c => c.key !== 'a'), xextra)}
             filters={filterText([['الحالة', TABS[st]], ['النوع', KINDS[kind]], ['من', range.from], ['إلى', range.to], ['بحث', dq.trim()]])} />}
-          <span className="sub"><b className="num">{st === 'needs' ? d?.needs.length ?? 0 : d?.rows.length ?? 0}</b> {st === 'needs' ? 'فاتورة' : 'مستند'}</span></>}>
+          <span className="sub"><b className="num">{st === 'needs' ? d?.needs.length ?? 0 : d?.rows.length ?? 0}</b> مستند</span></>}>
           <SearchInput value={q} onChange={e => setQ(e.target.value)} placeholder="رقم المستند أو المشتري أو UUID" aria-label="بحث في المستندات" maxLength={60} />
           <select value={kind} onChange={e => set('kind', e.target.value)} aria-label="نوع المستند"><option value="">كل الأنواع</option>
             {Object.entries(KINDS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
           <DateFilter from={range.from} to={range.to} onChange={r => { setRange(r); const p = new URLSearchParams(params); for (const k of ['from', 'to'] as const) { if (r[k]) p.set(k, r[k]); else p.delete(k) } setParams(p, { replace: true }) }} />
         </Toolbar>}>
         {st === 'needs'
-          ? <DataTable rows={d?.needs} rowKey={n => n.invoiceId} loading={list.isLoading} empty="كل الفواتير الصادرة لها مستند إلكتروني." rowAttrs={n => ({ 'data-need': n.no })} columns={[
-              { key: 'no', header: 'الفاتورة', sm: 'lead', render: n => <Link className="num" to={`/invoices/${n.invoiceId}`}><b>{n.no}</b></Link> },
+          ? <DataTable rows={d?.needs} rowKey={n => n.key ?? n.invoiceId} loading={list.isLoading} empty="كل الفواتير والإشعارات الصادرة لها مستند إلكتروني." rowAttrs={n => ({ 'data-need': n.no })} columns={[
+              { key: 'no', header: 'المستند', sm: 'lead', render: n => <span className="sl-lane"><Link className="num" to={n.link ?? `/invoices/${n.invoiceId}`}><b>{n.no}</b></Link>{n.kindLabel && n.kindLabel !== 'فاتورة' && <span>{n.kindLabel}</span>}</span> },
               { key: 'c', header: 'العميل', render: n => n.customerName },
               { key: 'd', header: 'صدرت', render: n => <span className="num">{shortDate(n.issuedAt)}</span> },
               { key: 't', header: 'الإجمالي', num: true, render: n => <b className="num">{sr(n.total)}</b> },
               { key: 'p', header: 'المطلوب', wrap: true, render: n => <span className={n.ready ? 'sub' : 'sl-neg'}>{n.problems.join(' ')}</span> },
               { key: 'a', header: '', render: n => <span className="row" style={{ gap: 4 }}>
                 {!n.ready && <Button size="sm" variant="quiet" to={`/einvoicing/settings?customer=${n.customerId}#buyers`}>بيانات العميل</Button>}
-                {n.ready && edit && <Button size="sm" variant="primary" icon={Send} loading={act.busy} onClick={() => act.run(() => post(`/api/invoices/${n.invoiceId}/einvoice`), `أُرسلت ${n.no} إلى الهيئة.`)}>إرسال الآن</Button>}</span> },
+                {n.ready && edit && <Button size="sm" variant="primary" icon={Send} loading={act.busy} onClick={() => act.run(() => post(n.send ?? `/api/invoices/${n.invoiceId}/einvoice`), `أُرسلت ${n.no} إلى الهيئة.`)}>إرسال الآن</Button>}</span> },
             ]} />
           : <DataTable rows={d?.rows} rowKey={r => r.id} loading={list.isLoading} onRowClick={r => setOpenId(r.id)} rowAttrs={r => ({ 'data-doc': r.sourceNo, 'data-status': r.status })}
               rowClass={r => r.status === 'Rejected' || r.overdue ? 'flag' : undefined}
@@ -156,7 +156,7 @@ export function DocDrawer({ id, onClose, edit }: { id: string | null; onClose: (
   const q = useQuery({ queryKey: ['einvoicing', 'document', id], queryFn: () => api<DocDetail>(`/api/einvoicing/documents/${id}`), enabled: !!id })
   useEffect(() => { act.clear() }, [id])   // eslint-disable-line react-hooks/exhaustive-deps
   const x = q.data, r = x?.document
-  const retryable = r && (r.status === 'Pending' || (r.status === 'Rejected' && r.sourceKind === 'invoice'))
+  const retryable = r && (r.status === 'Pending' || (r.status === 'Rejected' && ['invoice', 'credit-note', 'debit-note'].includes(r.sourceKind)))
   return (
     <Drawer open={!!id} onClose={onClose} width={640} title={r ? `${r.typeLabel} ${r.sourceNo}` : 'المستند الإلكتروني'} footer={r && <span className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
       <Button icon={FileText} onClick={() => act.run(() => docPdf(r.id, r.sourceNo), 'نُزّلت النسخة المقروءة.')}>النسخة المقروءة PDF</Button>
@@ -174,7 +174,7 @@ export function DocDrawer({ id, onClose, edit }: { id: string | null; onClose: (
           {r.validationStatus && <Badge tone={r.validationStatus === 'PASS' ? 'ok' : r.validationStatus === 'WARNING' ? 'warn' : 'crit'}>التحقق: {r.validationStatus}</Badge>}
         </div>
         {r.errors.length > 0 && <Alert tone="crit"><b>أسباب الرفض:</b><ul className="einv-msgs">{r.errors.map((m, i) => <li key={i} dir="auto">{m}</li>)}</ul>
-          {r.sourceKind === 'invoice' && 'صحّح البيانات (العميل أو الكيان المفوتر) ثم «إعادة الإصدار بعد التصحيح» — يصدر مستند جديد برقم تسلسلي جديد ويبقى المرفوض في السجل.'}</Alert>}
+          {r.sourceKind !== 'test' && 'صحّح البيانات (العميل أو الكيان المفوتر) ثم «إعادة الإصدار بعد التصحيح» — يصدر مستند جديد برقم تسلسلي جديد ويبقى المرفوض في السجل. الفاتورة أو الإشعار نفسه وقيده لا يتغيران.'}</Alert>}
         {r.warnings.length > 0 && <Alert tone="warn"><b>تحذيرات المنصة:</b><ul className="einv-msgs">{r.warnings.map((m, i) => <li key={i} dir="auto">{m}</li>)}</ul></Alert>}
         {r.status === 'Pending' && r.lastError && <Alert tone="warn">{r.lastError}{r.nextTryAt && <> — المحاولة التالية {shortDate(r.nextTryAt)}</>}</Alert>}
         <div className="einv-split">

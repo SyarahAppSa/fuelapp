@@ -50,7 +50,7 @@ public static class CompanySettings
 /// fuel price for «نقل وتوريد») and their approved charges, with the company's VAT rate and currency. Issued invoices never change.
 /// Costs: View reads invoices; Costs: Edit drafts and issues them.
 /// </summary>
-public class InvoiceService(FuelUpDb db, AuditWriter audit)
+public class InvoiceService(FuelUpDb db, AuditWriter audit, PostingEngine? posting = null)
 {
     /// <summary>INV-yyMM-####, per company, the month in the company's time zone, from one atomic UPSERT.</summary>
     private async Task<string> NextNoAsync(Company c, CancellationToken ct)
@@ -159,6 +159,13 @@ public class InvoiceService(FuelUpDb db, AuditWriter audit)
             + (inv.PaymentDays == 0 ? " (عند الإصدار)" : $" ({inv.PaymentDays} يومًا)"));
         if (inv.OrderId is { } oid) audit.Write(a, "order", oid, "إصدار الفاتورة", inv.No);
         if (inv.CertificateId is { } cid) audit.Write(a, "certificate", cid, "إصدار فاتورة المستخلص", $"{inv.No} · {inv.Total.ToString("#,0.00", CultureInfo.InvariantCulture)} {inv.Currency}");
+        // «حد الائتمان»: a blocking limit refuses the issue; a warning limit is recorded in the audit
+        if (await CreditCheck.GuardAsync(db, inv.CustomerId, inv.Total, inv.CustomerName, ct) is { } warn) audit.Write(a, "invoice", inv.Id, "تنبيه حد الائتمان", warn);
+        // «المحاسبة»: the issue posts its entry (AR / revenue / VAT) in the same transaction, and queues it for e-invoicing
+        if (posting != null && await posting.OnInvoiceIssuedAsync(a, inv, ct) is { } entry)
+        {
+            audit.Write(a, "invoice", inv.Id, "قيد الفاتورة", $"{entry.No} · مدين ذمم العملاء {inv.Total.ToString("#,0.00", CultureInfo.InvariantCulture)}");
+        }
         await db.SaveChangesAsync(ct);
         if (tx != null) await tx.CommitAsync(ct);
         return inv;

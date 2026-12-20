@@ -91,6 +91,11 @@ ok(abs.s === 200 && abs.j.added >= 1, `absences marked for working days without 
 const abs2 = await call(hr, 'POST', '/api/hr/attendance/mark-absences', { from: addDays(today, -6), to: yday, employeeId: empId });
 ok(abs2.j.added === 0, 'marking absences again adds nothing (idempotent)');
 
+// ── the general ledger takes the HR events (accounting module): set the books up first when they are not ──
+const acctOn = (await call(admin, 'GET', '/api/accounting/status'));
+if (acctOn.s === 200 && !acctOn.j.initialized) ok((await call(admin, 'POST', '/api/accounting/setup', { postingFrom: addDays(today, -400), yearStartMonth: 1 })).s === 200, 'accounting set up for this company (payroll → ledger)');
+const ledger = acctOn.s === 200;
+
 // ── adjustments and loans ──
 const [y, m] = today.split('-').map(Number);
 const fine = await call(prep, 'POST', '/api/payroll/adjustments', { employeeId: empId, year: y, month: m, kind: 'fine', amount: 100, reason: 'تأخر متكرر' });
@@ -159,6 +164,35 @@ const ld2 = (await call(prep, 'GET', `/api/payroll/loans/${loan.j.id}`)).j;
 ok(ld2.instalments[0].status === 'deducted', 'first instalment marked deducted after payment');
 const events = (await call(prep, 'GET', '/api/payroll/events')).j;
 ok(events.every(e => Math.abs(e.lines.reduce((s, l) => s + l.debit - l.credit, 0)) < 0.01), `${events.length} accounting events, all balanced`);
+
+// ── payroll → general ledger: each event posted once through the posting engine with the HR key; repeats are no-ops ──
+if (ledger) {
+  const runEv = (await call(prep, 'GET', `/api/payroll/runs/${open.id}`)).j.events;
+  ok(['approved', 'approval-reversed', 'paid'].every(k => runEv.some(e => e.event === k)) && runEv.every(e => e.status === 'posted' && e.externalRef),
+    `run events in the ledger: ${runEv.map(e => `${e.event}→${e.externalRef}`).join(', ')}`);
+  const je = (await call(admin, 'GET', `/api/accounting/journal?sourceType=payroll&sourceId=${open.id}`)).j.rows.filter(e => e.sourceId === open.id);
+  ok(je.length === runEv.length && je.every(e => Math.abs(e.totalDebit - e.totalCredit) < 0.005 && e.status === 'Posted'), `${je.length} balanced posted entries for ${runEv.length} events (one each)`);
+  const appr2 = runEv.filter(e => e.event === 'approved').pop();
+  const accr = je.find(e => e.no === appr2.externalRef);
+  const det = (await call(admin, 'GET', `/api/accounting/journal/${accr.id}`)).j;
+  const code = c => det.lines.filter(l => l.code === c);
+  ok(code('6100').length > 0 && code('2170').some(l => l.credit > 0) && code('2172').some(l => l.credit > 0) && code('6120').some(l => l.debit > 0),
+    'accrual: salaries 6100 · GOSI expense 6120 / GOSI payable 2172 · net salaries payable 2170');
+  ok(code('1136').some(l => l.credit > 0) && code('2174').some(l => l.credit > 0), 'accrual: advance instalment recovered (1136) and fines withheld (2174)');
+  ok(det.lines.some(l => l.department) && det.lines.some(l => l.plate || l.branch || l.project), 'expense lines carry cost-centre dimensions (department, branch / project / vehicle)');
+  const rev1 = je.find(e => e.no === runEv.find(e => e.event === 'approval-reversed').externalRef);
+  ok(rev1?.reversalOfId, 'reopening posted a linked reversal of the first accrual (no edit)');
+  const paidJe = je.find(e => e.no === runEv.find(e => e.event === 'paid').externalRef);
+  ok(paidJe && paidJe.totalDebit > 0, `payment entry ${paidJe?.no}: Dr salaries payable · Cr bank ${paidJe?.totalDebit}`);
+  const again = await call(appr, 'POST', `/api/payroll/runs/${open.id}/pay`, { date: today, reference: 'TRX-1' });
+  const pp = await call(admin, 'POST', '/api/accounting/payroll-events/post-pending', {});
+  const je2 = (await call(admin, 'GET', `/api/accounting/journal?sourceType=payroll&sourceId=${open.id}`)).j.rows.filter(e => e.sourceId === open.id);
+  ok(again.s >= 400 && pp.s === 200 && je2.length === je.length, `re-running payment (${again.s}) and the backlog (${pp.j?.posted} posted) add no entry (${je2.length})`);
+  const loanJe = (await call(admin, 'GET', `/api/accounting/journal?sourceType=loan&sourceId=${loan.j.id}`)).j.rows.filter(e => e.sourceId === loan.j.id);
+  ok(loanJe.length === 1, `advance disbursement posted once (${loanJe[0]?.no})`);
+  const tb = (await call(admin, 'GET', `/api/accounting/reports/trial-balance?from=${addDays(today, -400)}&to=${addDays(today, 40)}`));
+  ok(tb.s === 200 && tb.j.balanced === true, 'the trial balance still balances');
+}
 
 // ── self-service ──
 const self = await call(hr, 'GET', '/api/hr/self');

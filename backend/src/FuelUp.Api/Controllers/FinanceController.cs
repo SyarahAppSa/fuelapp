@@ -19,7 +19,7 @@ public record BillInput(Guid? CarrierId, [StringLength(150)] string? PartyName, 
 public record CostInput(CostKind Kind, Guid? VehicleId, Guid? TripId, DateTimeOffset? At, [Range(typeof(decimal), "0", "100000")] decimal? Liters,
     [Range(typeof(decimal), "0.01", "10000000")] decimal Amount, [StringLength(100)] string? Vendor, [StringLength(80)] string? ExternalRef, [StringLength(300)] string? Note);
 
-public class PaymentService(FuelUpDb db, AuditWriter audit)
+public class PaymentService(FuelUpDb db, AuditWriter audit, PostingEngine? posting = null)
 {
     /// <summary>Records a payment against a document; never more than what is left. Returns the new paid total.</summary>
     public async Task<decimal> PayAsync(Actor a, string kind, Guid docId, string docNo, decimal due, decimal paid, PayInput i, string entity, CancellationToken ct = default)
@@ -39,13 +39,14 @@ public class PaymentService(FuelUpDb db, AuditWriter audit)
         if (i.Amount > left) throw new DomainException($"المبلغ أكبر من المتبقي ({left:#,0.00}).");
         var p = new Payment { Kind = kind, DocId = docId, DocNo = docNo, Amount = InvoiceMath.Round(i.Amount), Date = i.Date ?? ContractsController.Today(), Method = i.Method?.Trim(), Ref = i.Ref?.Trim(), Note = i.Note?.Trim(), ClientId = i.ClientId, CreatedBy = a.UserId };
         db.Payments.Add(p);
+        if (posting != null) await posting.OnPaymentAsync(a, p, ct);   // «المحاسبة»: Dr bank / Cr AR (or Dr AP / dues, Cr bank)
         audit.Write(a, entity, docId, kind == "invoice" ? "تحصيل" : "سداد", $"{docNo} · {p.Amount:#,0.00}" + (p.Ref is null ? "" : $" · مرجع {p.Ref}") + $" · المتبقي {left - p.Amount:#,0.00}");
         return paid + p.Amount;
     }
 }
 
 [ApiController, Route("api/allowances"), Module(Modules.Logistics)]
-public class AllowancesController(FuelUpDb db, ActorAccessor actor, AuditWriter audit, PaymentService pay) : ControllerBase
+public class AllowancesController(FuelUpDb db, ActorAccessor actor, AuditWriter audit, PaymentService pay, PostingEngine? posting = null) : ControllerBase
 {
     [HttpGet]
     public async Task<IActionResult> List([FromQuery] Guid? driverId, [FromQuery] ApprovalState? status, [FromQuery] bool unpaid = false)
@@ -149,6 +150,7 @@ public class AllowancesController(FuelUpDb db, ActorAccessor actor, AuditWriter 
         (x.Status, x.DecidedBy, x.DecidedAt) = (ok ? ApprovalState.Approved : ApprovalState.Rejected, a.UserId, DateTimeOffset.UtcNow);
         if (!string.IsNullOrWhiteSpace(note)) x.Note = note.Trim();
         audit.Write(a, "trip", x.TripId, ok ? "اعتماد رد السائق" : "رفض رد السائق", $"{x.DriverName} · {x.Amount:#,0.00}" + (note is null ? "" : " — " + note));
+        if (ok && posting != null) await posting.OnAllowanceApprovedAsync(a, x);   // «المحاسبة»: Dr allowance cost / Cr driver dues
         await db.SaveChangesAsync();
         return Ok(View(x));
     }
@@ -166,7 +168,7 @@ public class AllowancesController(FuelUpDb db, ActorAccessor actor, AuditWriter 
 }
 
 [ApiController, Route("api/carrier-bills"), Module(Modules.Logistics)]
-public class CarrierBillsController(FuelUpDb db, ActorAccessor actor, AuditWriter audit, PaymentService pay) : ControllerBase
+public class CarrierBillsController(FuelUpDb db, ActorAccessor actor, AuditWriter audit, PaymentService pay, PostingEngine? posting = null) : ControllerBase
 {
     [HttpGet]
     public async Task<IActionResult> List([FromQuery] Guid? carrierId, [FromQuery] BillStatus? status)
@@ -290,6 +292,7 @@ public class CarrierBillsController(FuelUpDb db, ActorAccessor actor, AuditWrite
         if (b.Status != BillStatus.Draft) throw new DomainException("الفاتورة معتمدة من قبل.");
         (b.Status, b.ApprovedBy, b.ApprovedAt) = (BillStatus.Approved, a.UserId, DateTimeOffset.UtcNow);
         audit.Write(a, "carrierBill", b.Id, "اعتماد فاتورة الناقل", $"{b.No} · {b.Total:#,0.00}");
+        if (posting != null) await posting.OnBillApprovedAsync(a, b);   // «المحاسبة»: Dr carrier cost + input VAT / Cr payable
         await db.SaveChangesAsync();
         return Ok(View(b));
     }
@@ -369,7 +372,8 @@ public class InvoiceCollectionsController(FuelUpDb db, ActorAccessor actor, Paym
         var inv = await db.Invoices.FirstOrDefaultAsync(x => x.Id == id) ?? throw new NotFoundException("الفاتورة");
         if (inv.Status != InvoiceStatus.Issued) throw new DomainException("أصدر الفاتورة قبل تسجيل التحصيل.");
         var paid = await db.Payments.Where(p => p.Kind == "invoice" && p.DocId == id).SumAsync(p => (decimal?)p.Amount) ?? 0;
-        var total = await pay.PayAsync(a, "invoice", inv.Id, inv.No, inv.Total, paid, i, "invoice");
+        var due = inv.Total + (await InvoiceBook.NotesAsync(db, [id])).GetValueOrDefault(id);   // credit / debit notes change what is due
+        var total = await pay.PayAsync(a, "invoice", inv.Id, inv.No, due, paid, i, "invoice");
         try { await db.SaveChangesAsync(); }
         catch (DbUpdateException e) when (i.ClientId is { } cid && e.InnerException is Npgsql.PostgresException { SqlState: "23505" })
         {
@@ -379,7 +383,7 @@ public class InvoiceCollectionsController(FuelUpDb db, ActorAccessor actor, Paym
             if (same is null || same.DocId != inv.Id) throw;
             total = await db.Payments.Where(p => p.Kind == "invoice" && p.DocId == id).SumAsync(p => (decimal?)p.Amount) ?? 0;
         }
-        return Ok(new { inv.Id, inv.No, inv.Total, collected = total, remaining = inv.Total - total });
+        return Ok(new { inv.Id, inv.No, inv.Total, collected = total, remaining = due - total });
     }
 
     [HttpGet("{id:guid}/collections")]

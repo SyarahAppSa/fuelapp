@@ -24,6 +24,7 @@ public static class EInvoicingSetup
         services.AddScoped<IEInvoiceSubmitter>(sp => sp.GetRequiredService<EInvoiceService>());
         services.AddScoped<IEInvoiceEvents, AuditEInvoiceEvents>();
         services.AddScoped<InvoiceEInvoicing>();
+        services.AddScoped<NoteEInvoicing>();   // the accounting module's credit / debit notes (AccountingEInvoicing.cs)
         services.AddHostedService<EInvoiceWorker>();
     }
 
@@ -168,5 +169,6 @@ public class EInvoiceWorker(IServiceScopeFactory scopes, OwnerDb owner, IConfigu
             try { await svc.PrepareAsync(InvoiceEInvoicing.Request(inv, null), false, ct); }
             catch (DomainException) { }   // data missing: listed on the monitoring page until it is completed
         }
+        await sp.GetRequiredService<NoteEInvoicing>().SweepAsync(zdb, p, ct);   // credit / debit notes of the books
     }
 }

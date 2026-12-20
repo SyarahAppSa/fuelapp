@@ -5,7 +5,7 @@ import qrcode from 'qrcode-generator'
 import {
   Building, Camera, ChartColumn, CircleX, ClipboardList, Clock, Database, Eye, EyeOff, FileChartColumn, FileCheck, Gauge, IdCard, KeyRound, ListTodo, LoaderCircle,
   Lock, LogIn, Package, FileText, ReceiptText, FileSignature, Handshake, Wallet, Receipt, CircleDollarSign, ChartNoAxesCombined, PackageCheck, Scale, ShieldCheck, Siren, Truck, User, UserRoundCheck, Users as UsersIcon, Workflow, type LucideIcon,
-  ClipboardCheck, GitCompareArrows, HardHat, PauseCircle, Landmark, Boxes, Cog, FileSpreadsheet, LayoutGrid, Timer, ShieldCheck as EInvoiceIcon,
+  BookOpen, Calculator, ClipboardCheck, GitCompareArrows, HardHat, PauseCircle, Landmark, Boxes, Cog, FileSpreadsheet, LayoutGrid, Timer, ShieldCheck as EInvoiceIcon,
   Award, CalendarDays, FolderTree, GraduationCap, HandCoins, IdCard as IdBadge, UserRound, UsersRound, CalendarClock,
 } from 'lucide-react'
 import { api, can, enrollMfa, login, moduleOn, verifyMfa, type LoginStep, type Me } from './api'
@@ -55,6 +55,14 @@ import OrderImport, { OrderImportBatch } from './pages/OrderImport'
 import Returnables, { ReturnableLabels } from './pages/Returnables'
 import EquipmentList, { EquipmentLabels, EquipmentView } from './pages/Equipment'
 import Modules from './pages/Modules'
+import AcctHome, { AcctMappings, AcctOpening, AcctPeriods, AcctPosting } from './pages/AcctHome'
+import AcctJournal, { AcctAccounts, JournalForm, JournalView } from './pages/AcctJournal'
+import AcctReports from './pages/AcctReports'
+import AcctParties, { AcctCredit, AcctNotes, NoteView } from './pages/AcctParties'
+import AcctPayroll from './pages/AcctPayroll'
+import AcctVouchers, { AcctCashCustody, AcctCheques, AcctFacilities, VoucherView } from './pages/AcctTreasury'
+import AcctBanks, { AcctReconciliation, AcctVat } from './pages/AcctBank'
+import AcctAssets, { AcctBudgets, AcctCurrencies, AcctOverhead } from './pages/AcctPlanning'
 import DriverFile from './pages/DriverFile'
 import { Gate } from './sitegaps'
 import { CertificatesList, CertificateView, ChangeOrderForm, ChangeOrderView, ChangeOrdersList } from './pages/Projects'
@@ -180,7 +188,7 @@ function Layout() {
   // carrier / contractor accounts get the portal only: no office shell, menu or office calls (the server refuses them anyway)
   if (me && isPortalRole(me.role)) return <Portal me={me} />
   // «وحدات النظام»: a module the company turned off leaves the menu (its pages show «غير مفعّلة», its API answers 403)
-  const logi = moduleOn(me, 'logistics'), proj = moduleOn(me, 'projects'), hr = moduleOn(me, 'hr')
+  const logi = moduleOn(me, 'logistics'), proj = moduleOn(me, 'projects'), hr = moduleOn(me, 'hr'), acct = can(me, 'Accounting') && moduleOn(me, 'accounting')
   const links: NavItem[] = [
     // «لوحة عملي»: every office account starts here (its items are filtered by permission on the server); drivers keep their own pages
     { to: '/', label: 'لوحة عملي', icon: ListTodo, group: 'يومي', show: me?.role !== 'Driver', badge: 'inbox' },
@@ -228,6 +236,15 @@ function Layout() {
     { to: '/hr/eos', label: 'نهاية الخدمة', icon: Award, group: 'الموارد البشرية', show: hr && can(me, 'Payroll') },
     { to: '/hr/training', label: 'التدريب والتقييم', icon: GraduationCap, group: 'الموارد البشرية', show: hr && can(me, 'Hr') },
     { to: '/my-hr', label: 'خدماتي', icon: UserRound, group: 'الموارد البشرية', show: hr && me?.role !== 'Driver' },
+    { to: '/accounting', label: 'لوحة المحاسبة', icon: Calculator, group: 'المحاسبة', show: acct },
+    { to: '/accounting/journal', label: 'اليومية العامة', icon: BookOpen, group: 'المحاسبة', show: acct },
+    { to: '/accounting/vouchers', label: 'سندات القبض والصرف', icon: ReceiptText, group: 'المحاسبة', show: acct },
+    { to: '/accounting/banks', label: 'البنوك والمطابقة', icon: Landmark, group: 'المحاسبة', show: acct },
+    { to: '/accounting/cheques', label: 'الشيكات', icon: FileText, group: 'المحاسبة', show: acct },
+    { to: '/accounting/parties', label: 'كشوف الحسابات', icon: UsersIcon, group: 'المحاسبة', show: acct },
+    { to: '/accounting/vat', label: 'ضريبة القيمة المضافة', icon: Receipt, group: 'المحاسبة', show: acct },
+    { to: '/accounting/reports', label: 'التقارير المالية', icon: FileChartColumn, group: 'المحاسبة', show: acct },
+    { to: '/accounting/assets', label: 'الأصول الثابتة', icon: Truck, group: 'المحاسبة', show: acct },
     { to: '/attendance', label: 'الحضور والانصراف', icon: Clock, group: 'الموارد', show: true },
     { to: '/dashboard', label: 'لوحة التحكم', icon: ChartColumn, group: 'التقارير', show: can(me, 'Ops') },
     { to: '/reports/waiting', label: 'الانتظار عند البوابات', icon: Timer, group: 'التقارير', show: can(me, 'Ops') && logi },
@@ -274,6 +291,34 @@ function Layout() {
             <Route path="/equipment" element={<Gate me={me} module="equipment"><EquipmentList me={me} /></Gate>} />
             <Route path="/equipment/labels" element={<Gate me={me} module="equipment"><EquipmentLabels /></Gate>} />
             <Route path="/equipment/:id" element={<Gate me={me} module="equipment"><EquipmentView /></Gate>} />
+            <Route path="/accounting" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><AcctHome /></Gate> : <Navigate to="/" replace />} />
+            <Route path="/accounting/journal" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><AcctJournal /></Gate> : <Navigate to="/" replace />} />
+            <Route path="/accounting/journal/new" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><JournalForm /></Gate> : <Navigate to="/" replace />} />
+            <Route path="/accounting/journal/:id" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><JournalView /></Gate> : <Navigate to="/" replace />} />
+            <Route path="/accounting/journal/:id/edit" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><JournalForm /></Gate> : <Navigate to="/" replace />} />
+            <Route path="/accounting/accounts" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><AcctAccounts /></Gate> : <Navigate to="/" replace />} />
+            <Route path="/accounting/reports" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><AcctReports /></Gate> : <Navigate to="/" replace />} />
+            <Route path="/accounting/parties" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><AcctParties /></Gate> : <Navigate to="/" replace />} />
+            <Route path="/accounting/notes" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><AcctNotes /></Gate> : <Navigate to="/" replace />} />
+            <Route path="/accounting/notes/:id" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><NoteView /></Gate> : <Navigate to="/" replace />} />
+            <Route path="/accounting/credit" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><AcctCredit /></Gate> : <Navigate to="/" replace />} />
+            <Route path="/accounting/payroll-events" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><AcctPayroll /></Gate> : <Navigate to="/" replace />} />
+            <Route path="/accounting/vouchers" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><AcctVouchers /></Gate> : <Navigate to="/" replace />} />
+            <Route path="/accounting/vouchers/:id" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><VoucherView /></Gate> : <Navigate to="/" replace />} />
+            <Route path="/accounting/banks" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><AcctBanks /></Gate> : <Navigate to="/" replace />} />
+            <Route path="/accounting/reconciliation" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><AcctReconciliation /></Gate> : <Navigate to="/" replace />} />
+            <Route path="/accounting/cheques" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><AcctCheques /></Gate> : <Navigate to="/" replace />} />
+            <Route path="/accounting/cash-custody" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><AcctCashCustody /></Gate> : <Navigate to="/" replace />} />
+            <Route path="/accounting/facilities" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><AcctFacilities /></Gate> : <Navigate to="/" replace />} />
+            <Route path="/accounting/vat" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><AcctVat /></Gate> : <Navigate to="/" replace />} />
+            <Route path="/accounting/assets" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><AcctAssets /></Gate> : <Navigate to="/" replace />} />
+            <Route path="/accounting/budgets" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><AcctBudgets /></Gate> : <Navigate to="/" replace />} />
+            <Route path="/accounting/overhead" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><AcctOverhead /></Gate> : <Navigate to="/" replace />} />
+            <Route path="/accounting/currencies" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><AcctCurrencies /></Gate> : <Navigate to="/" replace />} />
+            <Route path="/accounting/posting" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><AcctPosting /></Gate> : <Navigate to="/" replace />} />
+            <Route path="/accounting/periods" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><AcctPeriods /></Gate> : <Navigate to="/" replace />} />
+            <Route path="/accounting/mappings" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><AcctMappings /></Gate> : <Navigate to="/" replace />} />
+            <Route path="/accounting/opening" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><AcctOpening /></Gate> : <Navigate to="/" replace />} />
             <Route path="/admin/modules" element={<Modules />} />
             <Route path="/documents" element={<Documents />} />
             <Route path="/documents/:id" element={<DocumentView />} />

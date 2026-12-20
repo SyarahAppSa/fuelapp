@@ -144,6 +144,13 @@ ROLES.push('consultant');
 { const m = await G(tok.consultant, '/api/me'); me.consultant = m.j; ok(m.s === 200 && m.j.role === 'Consultant' && Object.values(m.j.permissions).every(l => l === 'None'), 'consultant signed in (two-step verification) and holds no office section'); }
 const downtime = (await P('/api/downtime', { contractId: contract.id, start: new Date(Date.now() - 3 * 3600e3).toISOString(), end: new Date(Date.now() - 3600e3).toISOString(), subject: 'Team', subjectName: 'فريق المصفوفة', reason: 'Weather', estimatedCost: 10 })).j;
 ok(downtime?.id, `downtime ${downtime?.no} recorded for ${contract.no}`);
+// «المحاسبة والمالية»: set up by admin (so every read answers), and a finance account from the «محاسب» template joins the roles
+{ const r = await P('/api/accounting/setup', { postingFrom: today }); ok(r.s === 200 || r.s === 400, `accounting set up (${r.s})`); }
+const acctTpl = (await G(admin, '/api/accounting/status')).j.roleTemplates.find(t => t.key === 'accountant').levels;
+tok.accountant = await mk(`acct.${tag}`, 'Custom', acctTpl, 'Accountant-Matrix-Pass-26');
+ROLES.push('accountant');
+{ const m = await G(tok.accountant, '/api/me'); me.accountant = m.j; ok(m.s === 200 && m.j.permissions.Accounting === 'Edit' && m.j.permissions.AcctPost !== 'Edit', 'accountant (finance template) signed in: Accounting Edit, no posting right'); }
+const acctAccounts = (await G(admin, '/api/accounting/accounts')).j;
 
 // ── 3. the matrix ─────────────────────────────────────────────────────────────────────────────────────────────────
 // rule(p, m): may this account do it? p = its section levels from /api/me, m = /api/me. V/E = at least View / Edit.
@@ -563,6 +570,108 @@ const M = [
   ['edit', 'POST', `/api/equipment/${X}/transfer`, (p) => E(p, 'Sites'), { toCustomerId: X }],
   ['edit', 'POST', `/api/equipment/transfers/${X}/return`, (p) => E(p, 'Sites'), {}],
   ['view', 'GET', '/api/portal/returnables', (p, m) => isContractor(m)],
+  // «المحاسبة والمالية» (docs/ACCOUNTING.md): read = Accounting:View; create / edit = Accounting:Edit; review / approve / post / pay / close = their own sections.
+  // write probes use random ids (allowed → 404) or bodies a rule refuses after the permission check (allowed → 400)
+  ['view', 'GET', '/api/accounting/status', (p) => V(p, 'Accounting')],
+  ['edit', 'POST', '/api/accounting/setup', (p) => E(p, 'AcctClose'), { postingFrom: today }, 'already set up → 400'],
+  ['edit', 'PUT', '/api/accounting/settings', (p) => E(p, 'AcctClose'), { autoPost: true, separateDuties: true, postingFrom: null }, 'the current settings sent back unchanged'],
+  ['view', 'GET', '/api/accounting/accounts', (p) => V(p, 'Accounting')],
+  ['edit', 'POST', '/api/accounting/accounts', (p) => E(p, 'Accounting'), { code: '1101', name: 'رمز مكرر', type: 'Asset', parentId: null }, 'duplicate code → 400/409'],
+  ['edit', 'PUT', `/api/accounting/accounts/${X}`, (p) => E(p, 'Accounting'), { code: '9X', name: 'مسبار', type: 'Asset', parentId: null }],
+  ['view', 'GET', '/api/accounting/periods', (p) => V(p, 'Accounting')],
+  ['edit', 'POST', '/api/accounting/periods/years', (p) => E(p, 'AcctClose'), { start: today.slice(0, 4) + '-01-01' }, 'overlaps the open year → 400'],
+  ['edit', 'POST', `/api/accounting/periods/${X}/status`, (p) => E(p, 'AcctClose'), { status: 'Closed' }],
+  ['edit', 'POST', `/api/accounting/periods/years/${X}/close`, (p) => E(p, 'AcctClose'), {}],
+  ['view', 'GET', '/api/accounting/journal', (p) => V(p, 'Accounting')], ['view', 'GET', `/api/accounting/journal/${X}`, (p) => V(p, 'Accounting')],
+  ['edit', 'POST', '/api/accounting/journal', (p) => E(p, 'Accounting'), { date: today, memo: 'مسبار المصفوفة', lines: [{ accountId: X, debit: 1, credit: 0 }, { accountId: X, debit: 0, credit: 1 }] }, 'unknown account → 400'],
+  ['edit', 'PUT', `/api/accounting/journal/${X}`, (p) => E(p, 'Accounting'), { date: today, memo: 'مسبار المصفوفة', lines: [{ accountId: X, debit: 1, credit: 0 }, { accountId: X, debit: 0, credit: 1 }] }],
+  ['edit', 'POST', `/api/accounting/journal/${X}/submit`, (p) => E(p, 'Accounting'), { note: 'x' }],
+  ['edit', 'POST', `/api/accounting/journal/${X}/review`, (p) => E(p, 'AcctReview'), { note: 'x' }],
+  ['edit', 'POST', `/api/accounting/journal/${X}/approve`, (p) => E(p, 'AcctApprove'), { note: 'x' }],
+  ['edit', 'POST', `/api/accounting/journal/${X}/post`, (p) => E(p, 'AcctPost'), { note: 'x' }],
+  ['edit', 'POST', `/api/accounting/journal/${X}/return`, (p) => E(p, 'AcctReview') || E(p, 'AcctApprove'), { note: 'x' }],
+  ['edit', 'POST', `/api/accounting/journal/${X}/reverse`, (p) => E(p, 'AcctPost'), { reason: 'مسبار المصفوفة' }],
+  ['view', 'GET', '/api/accounting/mappings', (p) => V(p, 'Accounting')],
+  ['edit', 'PUT', '/api/accounting/mappings', (p) => E(p, 'AcctClose'), { map: {} }, 'nothing in the body: nothing changes'],
+  ['view', 'GET', '/api/accounting/posting/pending', (p) => V(p, 'Accounting')], ['view', 'GET', `/api/accounting/posting/preview?type=invoice&id=${X}`, (p) => V(p, 'Accounting')],
+  ['edit', 'POST', '/api/accounting/posting/post', (p) => E(p, 'AcctPost'), { items: [{ type: 'invoice', id: X }] }],
+  ['edit', 'POST', `/api/accounting/posting/costs/${X}/approve`, (p) => E(p, 'AcctApprove'), {}],
+  ['view', 'GET', '/api/accounting/posting/costs', (p) => V(p, 'Accounting')],
+  ['view', 'GET', '/api/accounting/opening/template', (p) => V(p, 'Accounting')],
+  ['edit', 'POST', '/api/accounting/opening/preview', (p) => E(p, 'Accounting'), 'OPENING-XLSX', 'a file with the header only: errors listed'],
+  ['edit', 'POST', '/api/accounting/opening/post', (p) => E(p, 'AcctPost'), 'OPENING-XLSX', 'a file with the header only → 400'],
+  ['view', 'GET', `/api/accounting/reports/ledger?accountId=${acctAccounts.find(a => a.code === '1101').id}`, (p) => V(p, 'Accounting')],
+  ['view', 'GET', `/api/accounting/reports/trial-balance?from=${today}&to=${today}`, (p) => V(p, 'Accounting')],
+  ['export', 'GET', `/api/accounting/reports/trial-balance?from=${today}&to=${today}&format=xlsx`, (p) => V(p, 'Accounting') && E(p, 'Export')],
+  ['view', 'GET', '/api/accounting/reports/income-statement', (p) => V(p, 'Accounting')], ['view', 'GET', '/api/accounting/reports/balance-sheet', (p) => V(p, 'Accounting')],
+  ['view', 'GET', '/api/accounting/reports/cash-flow', (p) => V(p, 'Accounting')], ['view', 'GET', '/api/accounting/reports/profitability?by=trip', (p) => V(p, 'Accounting')],
+  ['view', 'GET', `/api/accounting/trips/${tripOther.id}/finance`, (p) => V(p, 'Accounting') || V(p, 'Costs')],
+  ['view', 'GET', '/api/accounting/notes', (p) => V(p, 'Accounting')], ['view', 'GET', `/api/accounting/notes/${X}`, (p) => V(p, 'Accounting')], ['view', 'GET', `/api/accounting/notes/${X}/pdf`, (p) => V(p, 'Accounting')],
+  ['edit', 'POST', '/api/accounting/notes', (p) => E(p, 'Accounting'), { kind: 'Credit', invoiceId: X, reason: 'مسبار المصفوفة', subtotal: 1 }],
+  ['edit', 'PUT', `/api/accounting/notes/${X}`, (p) => E(p, 'Accounting'), { kind: 'Credit', invoiceId: X, reason: 'مسبار المصفوفة', subtotal: 1 }],
+  ['edit', 'POST', `/api/accounting/notes/${X}/issue`, (p) => E(p, 'AcctApprove'), {}],
+  ['edit', 'POST', `/api/accounting/notes/${X}/einvoice`, (p) => E(p, 'EInvoicing'), {}],
+  ['view', 'GET', '/api/accounting/vouchers', (p) => V(p, 'Accounting')], ['view', 'GET', `/api/accounting/vouchers/${X}`, (p) => V(p, 'Accounting')], ['view', 'GET', `/api/accounting/vouchers/${X}/pdf`, (p) => V(p, 'Accounting')],
+  ['view', 'GET', `/api/accounting/vouchers/open-docs?partyKind=Customer&partyId=${X}`, (p) => V(p, 'Accounting')],
+  ['edit', 'POST', '/api/accounting/vouchers/receipts', (p) => E(p, 'AcctPay'), { kind: 'Receipt', bankAccountId: X, partyKind: 'Customer', partyId: X, amount: 1 }],
+  ['edit', 'POST', '/api/accounting/vouchers/payments', (p) => E(p, 'Accounting') || E(p, 'AcctPay'), { kind: 'Payment', bankAccountId: X, partyKind: 'Carrier', partyId: X, amount: 1 }],
+  ['edit', 'POST', '/api/accounting/vouchers/transfers', (p) => E(p, 'AcctPay'), { kind: 'Transfer', bankAccountId: X, toBankAccountId: X, partyKind: 'Other', amount: 1 }],
+  ['edit', 'POST', `/api/accounting/vouchers/${X}/approve`, (p) => E(p, 'AcctApprove'), {}], ['edit', 'POST', `/api/accounting/vouchers/${X}/pay`, (p) => E(p, 'AcctPay'), {}],
+  ['edit', 'POST', `/api/accounting/vouchers/${X}/cancel`, (p) => E(p, 'AcctApprove') || E(p, 'AcctPay'), { note: 'مسبار' }],
+  ['edit', 'POST', `/api/accounting/vouchers/${X}/allocate`, (p) => E(p, 'AcctPay'), { allocations: [{ docType: 'invoice', docId: X, amount: 1 }] }],
+  ['view', 'GET', '/api/accounting/parties?kind=Customer', (p) => V(p, 'Accounting')],
+  ['view', 'GET', `/api/accounting/parties/statement?kind=Customer&id=${site.id}`, (p) => V(p, 'Accounting')],
+  ['export', 'GET', `/api/accounting/parties/statement?kind=Customer&id=${site.id}&format=xlsx`, (p) => V(p, 'Accounting') && E(p, 'Export')],
+  ['edit', 'POST', `/api/accounting/parties/statement/send?kind=Customer&id=${site.id}`, (p) => E(p, 'Accounting'), { to: 'finance@example.com' }, 'no mail provider → 400'],
+  ['view', 'GET', '/api/accounting/parties/reconcile', (p) => V(p, 'Accounting')],
+  ['view', 'GET', '/api/accounting/credit', (p) => V(p, 'Accounting')],
+  ['edit', 'PUT', `/api/accounting/credit/${X}`, (p) => E(p, 'AcctApprove'), { creditLimit: 1, block: false }],
+  ['view', 'GET', `/api/accounting/credit/${site.id}/check?amount=1`, (p) => V(p, 'Accounting') || V(p, 'Sales') || V(p, 'Costs')],
+  ['view', 'GET', '/api/accounting/payroll-events', (p) => V(p, 'Accounting')], ['edit', 'POST', '/api/accounting/payroll-events/post-pending', (p) => E(p, 'AcctPost'), {}],
+  ['view', 'GET', '/api/accounting/banks', (p) => V(p, 'Accounting')],
+  ['edit', 'POST', '/api/accounting/banks', (p) => E(p, 'AcctClose'), { name: 'مسبار المصفوفة', kind: 'Bank', accountId: X }, 'unknown account → 400'],
+  ['edit', 'PUT', `/api/accounting/banks/${X}`, (p) => E(p, 'AcctClose'), { name: 'مسبار المصفوفة', kind: 'Bank', accountId: X }],
+  ['edit', 'POST', `/api/accounting/reconciliation/${X}/preview`, (p) => E(p, 'Accounting'), 'STATEMENT-CSV'], ['edit', 'POST', `/api/accounting/reconciliation/${X}/import`, (p) => E(p, 'Accounting'), 'STATEMENT-CSV'],
+  ['edit', 'POST', `/api/accounting/reconciliation/${X}/auto-match`, (p) => E(p, 'Accounting'), {}],
+  ['view', 'GET', `/api/accounting/reconciliation/${X}`, (p) => V(p, 'Accounting')],
+  ['edit', 'POST', `/api/accounting/reconciliation/lines/${X}/match`, (p) => E(p, 'Accounting'), { journalLineIds: [X] }],
+  ['edit', 'POST', `/api/accounting/reconciliation/lines/${X}/unmatch`, (p) => E(p, 'Accounting'), {}],
+  ['edit', 'POST', `/api/accounting/reconciliation/lines/${X}/book`, (p) => E(p, 'AcctPost'), { accountId: X, memo: 'مسبار المصفوفة' }],
+  ['edit', 'POST', `/api/accounting/reconciliation/${X}/lock`, (p) => E(p, 'AcctPost'), { to: today }],
+  ['view', 'GET', `/api/accounting/vat/report?from=${today}&to=${today}`, (p) => V(p, 'Accounting')],
+  ['export', 'GET', `/api/accounting/vat/report?from=${today}&to=${today}&format=xlsx`, (p) => V(p, 'Accounting') && E(p, 'Export')],
+  ['view', 'GET', `/api/accounting/vat/lines?from=${today}&to=${today}&box=1`, (p) => V(p, 'Accounting')],
+  ['view', 'GET', '/api/accounting/vat/returns', (p) => V(p, 'Accounting')], ['view', 'GET', `/api/accounting/vat/returns/${X}`, (p) => V(p, 'Accounting')],
+  ['edit', 'POST', '/api/accounting/vat/returns', (p) => E(p, 'Accounting'), { from: today, to: day(-5) }, 'end before start → 400'],
+  ['edit', 'POST', `/api/accounting/vat/returns/${X}/approve`, (p) => E(p, 'AcctApprove'), {}],
+  ['edit', 'POST', `/api/accounting/vat/returns/${X}/file`, (p) => E(p, 'AcctApprove'), { filingRef: 'MX-0001' }],
+  ['view', 'GET', '/api/accounting/budgets', (p) => V(p, 'Accounting')],
+  ['edit', 'POST', '/api/accounting/budgets', (p) => E(p, 'Accounting'), { name: 'مسبار المصفوفة', yearId: X, alertPct: 0.9, lines: [] }, 'unknown year → 404'],
+  ['edit', 'PUT', `/api/accounting/budgets/${X}`, (p) => E(p, 'Accounting'), { name: 'مسبار المصفوفة', yearId: X, alertPct: 0.9, lines: [] }],
+  ['view', 'GET', `/api/accounting/budgets/${X}/report`, (p) => V(p, 'Accounting')],
+  ['edit', 'POST', '/api/accounting/overhead/preview', (p) => V(p, 'Accounting'), { from: today, to: today, basis: 'revenue' }],
+  ['edit', 'POST', '/api/accounting/overhead/post', (p) => E(p, 'AcctPost'), { from: today, to: today, basis: 'revenue' }, 'nothing to distribute → 400'],
+  ['view', 'GET', '/api/accounting/currencies', (p) => V(p, 'Accounting')],
+  ['edit', 'POST', '/api/accounting/currencies', (p) => E(p, 'AcctClose'), { code: 'SAR', name: 'ريال', rate: 1, from: today }, 'the base currency → 400'],
+  ['view', 'GET', `/api/accounting/currencies/revaluation?date=${today}`, (p) => V(p, 'Accounting')],
+  ['edit', 'POST', '/api/accounting/currencies/revaluation', (p) => E(p, 'AcctPost'), { date: today }, 'no foreign-currency balance → 400'],
+  ['view', 'GET', '/api/accounting/assets', (p) => V(p, 'Accounting')], ['view', 'GET', `/api/accounting/assets/${X}`, (p) => V(p, 'Accounting')],
+  ['edit', 'POST', '/api/accounting/assets', (p) => E(p, 'Accounting'), { code: `MX-${tag}`, name: 'مسبار المصفوفة', category: 'Truck', cost: 1, salvage: 1, lifeMonths: 12, inService: today }, 'salvage = cost → 400'],
+  ['view', 'GET', `/api/accounting/assets/depreciation?month=${today}`, (p) => V(p, 'Accounting')],
+  ['edit', 'POST', '/api/accounting/assets/depreciation', (p) => E(p, 'AcctPost'), { month: '2001-01-01' }, 'nothing due → 400'],
+  ['edit', 'POST', `/api/accounting/assets/${X}/maintenance`, (p) => E(p, 'Accounting'), { amount: 1, note: 'مسبار المصفوفة' }],
+  ['edit', 'POST', `/api/accounting/assets/${X}/dispose`, (p) => E(p, 'AcctPost'), { proceeds: 0 }],
+  ['view', 'GET', '/api/accounting/cheques', (p) => V(p, 'Accounting')], ['view', 'GET', `/api/accounting/cheques/${X}`, (p) => V(p, 'Accounting')], ['view', 'GET', `/api/accounting/cheques/${X}/pdf`, (p) => V(p, 'Accounting')],
+  ['edit', 'POST', '/api/accounting/cheques/received', (p) => E(p, 'AcctPay'), { chequeNo: 'MX1', partyKind: 'Customer', partyId: X, amount: 1, dueDate: today }],
+  ['edit', 'POST', '/api/accounting/cheques/issued', (p) => E(p, 'AcctPay'), { chequeNo: 'MX2', partyKind: 'Carrier', partyId: X, amount: 1, dueDate: today, bankAccountId: X }],
+  ...['deposit', 'collect', 'bounce', 'clear', 'cancel'].map(x => ['edit', 'POST', `/api/accounting/cheques/${X}/${x}`, (p) => E(p, 'AcctPay'), { reason: 'مسبار المصفوفة' }]),
+  ['view', 'GET', '/api/accounting/facilities', (p) => V(p, 'Accounting')],
+  ['edit', 'POST', '/api/accounting/facilities', (p) => E(p, 'AcctClose'), { name: 'مسبار المصفوفة', kind: 'Bogus', limit: 1 }, 'unknown kind → 400'],
+  ['edit', 'PUT', `/api/accounting/facilities/${X}`, (p) => E(p, 'AcctClose'), { name: 'مسبار المصفوفة', kind: 'Overdraft', limit: 1 }],
+  ['view', 'GET', '/api/accounting/cash-custody', (p) => V(p, 'Accounting')], ['view', 'GET', `/api/accounting/cash-custody/${X}`, (p) => V(p, 'Accounting')],
+  ['edit', 'POST', '/api/accounting/cash-custody', (p) => E(p, 'AcctPay'), { holderKind: 'Other', holderName: 'مسبار', bankAccountId: X, amount: 1, purpose: 'مسبار المصفوفة' }],
+  ['edit', 'POST', `/api/accounting/cash-custody/${X}/settlements`, (p) => E(p, 'Accounting'), { lines: [], returned: 0 }],
+  ['edit', 'POST', `/api/accounting/cash-custody/settlements/${X}/approve`, (p) => E(p, 'AcctApprove'), {}],
   // users and security log
   ['view', 'GET', '/api/users', (p) => V(p, 'Users')], ['view', 'GET', '/api/security/events', (p) => V(p, 'Users')],
   ['edit', 'POST', '/api/users', (p) => E(p, 'Users'), { username: 'matrix.probe', displayName: 'xx', password: 'short', role: 'Viewer' }],
@@ -603,6 +712,11 @@ async function send1(t, method, path, body) {
   if (body === 'IMPORT-XLSX') return { s: (await uploadXlsx(t, path, xlsxRows([]))).s };
   if (body === 'HR-FILE') {
     const f = new FormData(); f.append('file', new Blob([Buffer.from('%PDF-1.4\n%%EOF\n')], { type: 'application/pdf' }), 'hr.pdf');
+    return { s: (await fetch(B + path, { method, headers: { authorization: 'Bearer ' + t }, body: f })).status };
+  }
+  if (body === 'OPENING-XLSX') return { s: (await uploadXlsx(t, path, writeXlsx([['رمز الحساب', 'الاسم', 'مدين', 'دائن']], 'الأرصدة'))).s };
+  if (body === 'STATEMENT-CSV') {
+    const f = new FormData(); f.append('file', new Blob([Buffer.from('Date,Description,Reference,Amount\n')], { type: 'text/csv' }), 'statement.csv');
     return { s: (await fetch(B + path, { method, headers: { authorization: 'Bearer ' + t }, body: f })).status };
   }
   if (body === 'CO-FILE') {

@@ -4,7 +4,8 @@
 // With ZATCA_SANDBOX=1 (reaches gw-fatoora.zatca.gov.sa, developer portal): onboarding with the documented test OTP → compliance checks (every
 // document type must pass) → production CSID → unit active; buyer tax data; an invoice issued in FuelUp is cleared at once (cleared XML stored,
 // phase-2 QR on its PDF); re-sending it changes nothing (same ICV / UUID); a credit note and a debit note on it, a simplified invoice and its
-// credit note are cleared / reported; the monitoring page counts them; a rejected document shows the platform's reasons.
+// credit note are cleared / reported; an accounting credit note (/api/accounting/notes) is cleared through the same connector and posted once;
+// the monitoring page counts them; a rejected document shows the platform's reasons.
 // Prints a JSON summary of the platform's answers (no secrets) for docs/ZATCA.md.
 //
 // Needs a fresh database (the first draft invoice of the scenario is issued).
@@ -96,6 +97,10 @@ if (!SANDBOX) {
     const customerId = inv.customerId;
     r = await A('PUT', `/api/einvoicing/buyers/${customerId}`, { legalName: 'شركة العميل التجريبي المحدودة', vatNumber: '399999999800003', street: 'شارع التحلية', buildingNo: '4321', district: 'السليمانية', city: 'الرياض', postalCode: '12245', simplified: false });
     ok(r.s === 200, 'buyer tax data saved', r.j);
+    // the books (accounting module) are on, so the invoice and the accounting credit note below are posted (test company: one user does both steps)
+    const st = await A('GET', '/api/accounting/status');
+    if (st.s === 200 && !st.j.initialized) await A('POST', '/api/accounting/setup', { postingFrom: new Date(Date.now() - 400 * 864e5).toISOString().slice(0, 10), yearStartMonth: 1 });
+    if (st.s === 200) await A('PUT', '/api/accounting/settings', { autoPost: true, separateDuties: false });
     r = await A('POST', `/api/invoices/${inv.id}/issue`);
     ok(r.s === 200, 'invoice issued', r.j);
     r = await A('GET', `/api/invoices/${inv.id}/einvoice`);
@@ -120,6 +125,22 @@ if (!SANDBOX) {
     r = await A('POST', '/api/einvoicing/test-documents', { kind: 'DebitNote', simplified: false, originalDocumentId: doc?.id, amount: 50, reason: 'رسوم انتظار معتمدة' });
     ok(r.s === 200 && r.j.status === 'Cleared', `debit note on ${inv.no}: ${r.j.statusLabel}`, r.j);
     summary.debitNote = { status: r.j.status, icv: r.j.icv };
+
+    // the accounting module's credit note on the same invoice: posted once at issue, e-invoiced through the same connector, cleared
+    r = await A('POST', '/api/accounting/notes', { kind: 'Credit', invoiceId: inv.id, reason: 'خصم كمية مرتجعة (إشعار المحاسبة)', subtotal: 100 });
+    ok(r.s === 200 && r.j.total === 115, `accounting credit note drafted ${r.j?.no} (100 + VAT 15)`, r.j);
+    const noteId = r.j?.id;
+    r = await A('POST', `/api/accounting/notes/${noteId}/issue`);
+    const nd = r.j?.einvoice?.document;
+    ok(r.s === 200 && r.j.entry?.no && nd?.status === 'Cleared' && !nd.simplified, `accounting credit note issued: entry ${r.j?.entry?.no}, e-document ${nd?.statusLabel} (ICV ${nd?.icv})`, r.j);
+    summary.accountingCreditNote = { no: r.j?.no, entry: r.j?.entry?.no, status: nd?.status, icv: nd?.icv, uuid: nd?.uuid, warnings: nd?.warnings, errors: nd?.errors };
+    ok((await A('POST', `/api/accounting/notes/${noteId}/issue`)).s === 400, 'issuing the note again is refused');
+    r = await A('POST', `/api/accounting/notes/${noteId}/einvoice`);
+    ok(r.s === 400, 'a cleared note is never re-sent (correction by another note)', r.j);
+    const je = (await A('GET', `/api/accounting/journal?sourceType=note&sourceId=${noteId}`)).j?.rows?.filter(e => e.sourceId === noteId) ?? [];
+    ok(je.length === 1 && Math.abs(je[0].totalDebit - 115) < 0.01, `its accounting effect posted exactly once (${je.map(e => e.no).join(', ')})`, je);
+    r = await A('GET', '/api/einvoicing/documents?kind=CreditNote');
+    ok(r.j.rows.filter(x => x.sourceKind === 'credit-note' && x.sourceId === noteId).length === 1, 'the monitoring page lists it once, as the accounting note', r.j.rows.map(x => [x.sourceKind, x.sourceNo, x.status]));
   }
   r = await A('POST', '/api/einvoicing/test-documents', { kind: 'Invoice', simplified: true, amount: 230 });
   ok(r.s === 200 && r.j.status === 'Reported', `simplified invoice: ${r.j.statusLabel}`, r.j);

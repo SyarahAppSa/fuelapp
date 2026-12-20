@@ -11,8 +11,9 @@ namespace FuelUp.Api.Hr;
 // The payroll does NOT keep a general ledger. When a run is approved or paid, a loan is disbursed or an end-of-service settlement is approved or
 // paid, it raises ONE accounting event through IPayrollPosting: the source (type, id, number), the event name, the date and balanced lines by
 // account ROLE (not account number) with analysis dimensions (department, branch, project, vehicle, employee). The general ledger module maps
-// each role to an account of its chart and posts the journal; until it is wired, HrEventOutbox (the default) keeps each event once in
-// hr_accounting_events with status «pending-gl», so nothing is lost and the GL can take the backlog later.
+// each role to an account of its chart and posts the journal. HrEventOutbox keeps each event once in hr_accounting_events («pending-gl»);
+// with the accounting module, HrGlPosting (AccountingPayroll.cs) is the registered IPayrollPosting: it records the event here, then posts it
+// through the posting engine with the same key and marks it «posted» with the entry number (or leaves it pending for the ledger's backlog).
 //
 // Idempotency: the event key is «sourceType:sourceId:event:version»; posting the same key twice returns the first result and changes nothing.
 
@@ -65,8 +66,9 @@ public sealed class HrEventOutbox(FuelUpDb db) : IPayrollPosting
         return new(key, true, "pending-gl", null);
     }
 
-    /// <summary>True when the save failed only because the same event was recorded at the same moment by another request.</summary>
-    public static bool IsDuplicate(DbUpdateException e) => e.InnerException is PostgresException { SqlState: "23505", ConstraintName: var c } && c?.Contains("hr_accounting_events") == true;
+    /// <summary>True when the save failed only because the same event was recorded at the same moment by another request.
+    /// (Also the ledger's one-entry-per-event index when the accounting module posts the event in the same save.)</summary>
+    public static bool IsDuplicate(DbUpdateException e) => e.InnerException is PostgresException { SqlState: "23505", ConstraintName: var c } && (c?.Contains("hr_accounting_events") == true || c == "ux_journal_entries_source");
 }
 
 /// <summary>Builds the balanced events of the payroll, loans and end of service.</summary>
