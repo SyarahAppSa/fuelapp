@@ -2,7 +2,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, blobUrl } from './api'
+import { api, blobUrl, can, type Me } from './api'
 import { DEF } from './glossary'
 
 export interface Station { id: string; name: string; type: 'Station' | 'MaysanYard' | 'Aramco'; city?: string }
@@ -98,6 +98,15 @@ export function useBlobs(ids: (string | null | undefined)[]) {
     return () => { live = false; made.forEach(u => URL.revokeObjectURL(u)) }
   }, [key])
   return urls
+}
+
+/** A driver's name that opens «ملف السائق» (/drivers/:id) for accounts that may read it (the drivers tab: Master or Ops); plain text otherwise
+ *  or when the id is unknown. Clicks do not reach the row behind it. */
+export function DriverLink({ id, name, className = '' }: { id?: string | null; name?: string | null; className?: string }) {
+  const me = useQuery({ queryKey: ['me'], queryFn: () => api<Me>('/api/me'), staleTime: 60_000, retry: false }).data
+  if (!name) return <span className="sub">—</span>
+  const may = can(me, 'Master') || can(me, 'Ops')
+  return id && may ? <Link to={`/drivers/${id}`} className={className || undefined} data-driver-link onClick={e => e.stopPropagation()}>{name}</Link> : <span className={className || undefined}>{name}</span>
 }
 
 /** A trip number that opens «صفحة الرحلة» (/trips/:id); plain text when the id is unknown. Clicks do not reach the row behind it. */

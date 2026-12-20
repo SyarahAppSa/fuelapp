@@ -4,7 +4,9 @@ import { useQuery } from '@tanstack/react-query'
 import { api } from './api'
 
 export interface CompanySettings { timeZone: string; currency: string; locale: string; volumeUnit: string; vatRate: number; unitLabel: string }
-export interface CompanySettingsView { name: string; settings: CompanySettings; canEdit: boolean; units: string[] }
+/** The seller block of «PDF رسمي»: VAT registration number, address and logo (a PNG/JPEG data URL). */
+export interface CompanyProfile { vatNumber?: string | null; address?: string | null; logo?: string | null }
+export interface CompanySettingsView { name: string; settings: CompanySettings; profile?: CompanyProfile; canEdit: boolean; units: string[] }
 
 export const DEFAULT_SETTINGS: CompanySettings = { timeZone: 'Asia/Riyadh', currency: 'SAR', locale: 'ar-SA', volumeUnit: 'L', vatRate: 0.15, unitLabel: 'لتر' }
 

@@ -3,11 +3,11 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { BadgeCheck, Ban, Banknote, Calculator, CircleCheck, Coins, Hourglass, Plus, Tags, Wallet } from 'lucide-react'
+import { BadgeCheck, Ban, Banknote, Calculator, CircleCheck, Coins, Filter, Hourglass, Plus, Tags, Wallet } from 'lucide-react'
 import { api, can, post } from '../api'
 import { useMe } from '../App'
-import { useAction } from '../ui'
-import { Badge, Button, CellText, compact, DataTable, DateRange, Field, InsightBand, InsightCard, ListCard, Modal, PageHeader, RankBars, SearchInput, StatusTabs, Tabs, Toolbar, type Column,
+import { DriverLink, TripLink, useAction } from '../ui'
+import { Badge, Button, Card, CellText, compact, DataTable, Drawer, FactList, Skeleton, fullDate, DateRange, Field, InsightBand, InsightCard, ListCard, Modal, PageHeader, RankBars, SearchInput, StatusTabs, Tabs, Toolbar, type Column,
   DocExport, ExportButton, xcols, filterText, type XWhere } from '../ds'
 import { ReasonModal, matches } from './adminKit'
 import { PayModal, PaidBar, monthStart, sr, today } from '../sales'
@@ -38,6 +38,7 @@ export default function Allowances() {
   const [gen, setGen] = useState(false)
   const [paying, setPaying] = useState<Allowance | null>(null)
   const [rejecting, setRejecting] = useState<Allowance | null>(null)
+  const [openId, setOpenId] = useState<string | null>(null)   // «رد السائق» drawer
   const list = useQuery({ queryKey: ['allowances'], queryFn: () => api<Data>('/api/allowances') })
   const d = list.data
   const rows = d?.rows ?? []
@@ -50,20 +51,21 @@ export default function Allowances() {
   const cols: Column<Allowance>[] = [
     { key: 't', header: 'الرحلة', sm: 'lead', render: a => <CellText main={<Link to={`/trips/${a.tripId}`} className="num" onClick={e => e.stopPropagation()}>{a.tripNo}</Link>} sub={a.source === 'manual' ? 'يدوي' : 'من التعرفة'} />,
       x: [{ path: 'tripNo' }, { path: 'source', label: 'المصدر', map: SOURCE }, { path: 'createdAt', label: 'تاريخ الاحتساب', type: 'date' }] },
-    { key: 'd', header: 'السائق', render: a => <button type="button" className="linklike" onClick={() => setDriver(driver === a.driverId ? '' : a.driverId)} title="تصفية بهذا السائق">{a.driverName}</button>, x: { path: 'driverName' } },
+    { key: 'd', header: 'السائق', render: a => <span className="row" style={{ gap: 4 }}><DriverLink id={a.driverId} name={a.driverName} />
+      <Button size="sm" variant="quiet" iconOnly icon={Filter} aria-label={`تصفية بالسائق ${a.driverName}`} title="تصفية بهذا السائق" onClick={e => { e.stopPropagation(); setDriver(driver === a.driverId ? '' : a.driverId) }} /></span>, x: { path: 'driverName' } },
     { key: 'a', header: 'المبلغ', num: true, render: a => <b className="num">{sr(a.amount)}</b>, x: { path: 'amount', label: 'المبلغ (ر.س)', type: 'money', sum: true } },
     { key: 'p', header: 'المسدد / المبلغ', num: true, sm: 'hide', render: a => a.status === 'Approved' ? <PaidBar total={a.amount} paid={a.paid} /> : <span className="sub">—</span>,
       x: [{ path: 'paid', label: 'المسدد (ر.س)', type: 'money', sum: true }, { path: 'remaining', label: 'المتبقي (ر.س)', type: 'money', sum: true }] },
     { key: 's', header: 'الحالة', render: a => <span className="ds-stcell"><Badge tone={TONE[a.status]} dot data-status={a.status}>{a.status === 'Approved' && a.remaining === 0 ? 'مسدد' : a.statusLabel}</Badge>{a.note && <span className="ds-reason t-muted" title={a.note}>{a.note}</span>}</span>,
       x: [{ path: 'statusLabel' }, { path: 'note', label: 'ملاحظة' }, { path: 'decidedAt', label: 'وقت القرار', type: 'datetime' }] },
-    { key: 'x', header: <span className="sr">إجراءات</span>, smLabel: 'إجراءات', sm: 'full', render: a => <span className="sl-actions">
+    { key: 'x', header: <span className="sr">إجراءات</span>, smLabel: 'إجراءات', sm: 'full', render: a => <span className="sl-actions" onClick={e => e.stopPropagation()}>
       {a.status === 'Pending' && approve && <><Button size="sm" variant="primary" icon={BadgeCheck} loading={act.busy} onClick={() => act.run(() => post(`/api/allowances/${a.id}/approve`, {}), `اعتُمد رد ${a.tripNo}.`)}>اعتماد</Button>
         <Button size="sm" variant="quiet" icon={Ban} onClick={() => setRejecting(a)}>رفض</Button></>}
       {a.status === 'Approved' && a.remaining > 0 && pay && <Button size="sm" icon={Banknote} onClick={() => setPaying(a)}>سداد</Button>}
     </span> },
   ]
   const dcols: Column<DriverTotal>[] = [
-    { key: 'n', header: 'السائق', sm: 'lead', render: x => <b>{x.driverName}</b>, x: { path: 'driverName' } },
+    { key: 'n', header: 'السائق', sm: 'lead', render: x => <b><DriverLink id={x.driverId} name={x.driverName} /></b>, x: { path: 'driverName' } },
     { key: 't', header: 'الرحلات', num: true, render: x => x.trips, x: { path: 'trips', type: 'int', sum: true } },
     { key: 'pe', header: 'بانتظار الاعتماد', num: true, render: x => <span className="num">{sr(x.pending)}</span>, x: { path: 'pending', type: 'money', sum: true } },
     { key: 'ap', header: 'المستحق (معتمد)', num: true, render: x => <span className="num">{sr(x.approved)}</span>, x: { path: 'approved', type: 'money', sum: true } },
@@ -106,10 +108,11 @@ export default function Allowances() {
             <SearchInput value={q} onChange={e => setQ(e.target.value)} placeholder="رقم الرحلة أو السائق" aria-label="بحث في الردود" maxLength={60} />
             {driver && <span className="sl-drill">{driverName}<button type="button" aria-label="إلغاء تصفية السائق" onClick={() => setDriver('')}>×</button></span>}
           </Toolbar>}>
-          <DataTable columns={cols} rows={d ? shown : undefined} rowKey={a => a.id} loading={list.isLoading} error={list.error} rowAttrs={a => ({ 'data-id': a.id })}
+          <DataTable columns={cols} rows={d ? shown : undefined} rowKey={a => a.id} loading={list.isLoading} error={list.error} rowAttrs={a => ({ 'data-id': a.id })} onRowClick={a => setOpenId(a.id)}
             rowClass={a => a.status === 'Pending' ? 'warnrow' : undefined} empty={rows.length ? 'لا ردود مطابقة.' : 'لا ردود بعد. اضغط «احتساب الردود لفترة».'} />
         </ListCard>}
       {gen && <GenerateModal onClose={() => setGen(false)} />}
+      <AllowanceDrawer id={openId} onClose={() => setOpenId(null)} />
       <PayModal open={!!paying} title={paying ? `سداد رد ${paying.driverName} — ${paying.tripNo}` : ''} remaining={paying?.remaining ?? 0} busy={act.busy} onClose={() => setPaying(null)}
         onPay={b => { const a = paying!; act.run(async () => { await post(`/api/allowances/${a.id}/pay`, b); setPaying(null) }, `سُجّل السداد لرد ${a.tripNo}.`) }} />
       <ReasonModal open={!!rejecting} title="رفض رد السائق" label="سبب الرفض" confirm="رفض" busy={act.busy} onClose={() => setRejecting(null)}
@@ -155,5 +158,53 @@ function GenerateModal({ onClose }: { onClose: () => void }) {
           </div></div>}
       </div>
     </Modal>
+  )
+}
+
+interface AllowanceRecord {
+  allowance: Allowance; payments: { id: string; amount: number; date: string; method?: string; ref?: string; note?: string; createdAt: string }[]
+  trip?: { id: string; no: string; status: string; product: string; qtyRequested: number; customer?: string; site?: string; plate?: string } | null
+  createdBy?: string; decidedBy?: string
+}
+const RECORD_FIELDS = [
+  { path: 'allowance.tripNo', label: 'الرحلة' }, { path: 'allowance.driverName', label: 'السائق' }, { path: 'trip.customer', label: 'العميل' }, { path: 'trip.plate', label: 'المركبة' },
+  { path: 'allowance.source', label: 'المصدر', map: SOURCE }, { path: 'allowance.amount', label: 'المبلغ (ر.س)', type: 'money' as const }, { path: 'allowance.paid', label: 'المسدد (ر.س)', type: 'money' as const },
+  { path: 'allowance.remaining', label: 'المتبقي (ر.س)', type: 'money' as const }, { path: 'allowance.statusLabel', label: 'الحالة' }, { path: 'allowance.note', label: 'ملاحظة' },
+  { path: 'allowance.createdAt', label: 'تاريخ الاحتساب', type: 'datetime' as const }, { path: 'createdBy', label: 'احتسبه' }, { path: 'allowance.decidedAt', label: 'وقت القرار', type: 'datetime' as const }, { path: 'decidedBy', label: 'قرره' },
+]
+const RECORD_SHEETS = [{ name: 'الدفعات', rows: 'payments', columns: [{ path: 'date', label: 'التاريخ', type: 'date' as const }, { path: 'amount', label: 'المبلغ (ر.س)', type: 'money' as const, sum: true },
+  { path: 'method', label: 'الطريقة' }, { path: 'ref', label: 'المرجع' }, { path: 'note', label: 'ملاحظة' }] }]
+
+/** «رد السائق»: one allowance — trip, amount, decision and every payment — with Excel / print like any record. */
+function AllowanceDrawer({ id, onClose }: { id: string | null; onClose: () => void }) {
+  const q = useQuery({ queryKey: ['allowances', id], queryFn: () => api<AllowanceRecord>(`/api/allowances/${id}`), enabled: !!id })
+  const r = q.data, a = r?.allowance
+  return (
+    <Drawer open={!!id} onClose={onClose} width={560} title={a ? <>رد السائق <span className="num">{a.tripNo}</span></> : 'رد السائق'}>
+      {q.isError ? <div className="err">{(q.error as Error).message}</div> : !r || !a ? <Skeleton lines={5} h={18} gap={12} /> : <div className="ds-stack" data-allowance={a.id}>
+        <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+          <Badge tone={TONE[a.status]} dot>{a.status === 'Approved' && a.remaining === 0 ? 'مسدد' : a.statusLabel}</Badge>
+          <DocExport compact title="رد السائق" no={a.tripNo} path={`/api/allowances/${a.id}`} data={r} fields={RECORD_FIELDS} sheets={RECORD_SHEETS} date={a.createdAt} />
+        </div>
+        <FactList items={[
+          { k: 'السائق', v: <DriverLink id={a.driverId} name={a.driverName} /> },
+          { k: 'الرحلة', v: <><TripLink id={a.tripId} no={a.tripNo} />{r.trip?.customer && <span className="sub"> · {r.trip.customer}</span>}</> },
+          !!r.trip?.plate && { k: 'المركبة', v: <span className="num">{r.trip.plate}</span> },
+          { k: 'المصدر', v: (SOURCE as Record<string, string>)[a.source] ?? a.source },
+          { k: 'المبلغ', v: <b className="num">{sr(a.amount)} ر.س</b> },
+          a.status === 'Approved' && { k: 'المسدد / المتبقي', v: <PaidBar total={a.amount} paid={a.paid} /> },
+          { k: 'احتُسب', v: <span className="num">{fullDate(a.createdAt)}{r.createdBy ? ` · ${r.createdBy}` : ''}</span> },
+          !!a.decidedAt && { k: 'القرار', v: <span className="num">{fullDate(a.decidedAt)}{r.decidedBy ? ` · ${r.decidedBy}` : ''}</span> },
+          !!a.note && { k: 'ملاحظة', v: a.note },
+        ]} />
+        <Card flush title="الدفعات" className="ds-list" actions={<span className="ds-count num">{r.payments.length}</span>}>
+          <DataTable columns={[
+            { key: 'd', header: 'التاريخ', sm: 'lead', render: p => <span className="num">{p.date}</span> },
+            { key: 'a', header: 'المبلغ', num: true, render: p => <b className="num">{sr(p.amount)}</b> },
+            { key: 'm', header: 'الطريقة / المرجع', render: p => <CellText main={p.method ?? '—'} sub={p.ref} subNum /> },
+          ] as Column<AllowanceRecord['payments'][number]>[]} rows={r.payments} rowKey={p => p.id} empty="لا دفعات بعد." />
+        </Card>
+      </div>}
+    </Drawer>
   )
 }

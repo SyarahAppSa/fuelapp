@@ -37,6 +37,102 @@ public class MasterDataController(FuelUpDb db, ActorAccessor actor, AuditWriter 
         var full = a.Can(Section.Master, PermissionLevel.Edit) || a.Can(Section.Users, PermissionLevel.Edit);   // national ID is personal data: not for view-only accounts
         return Ok(await db.Drivers.OrderBy(x => x.Name).Select(x => new { x.Id, x.Name, x.EmpNo, x.Phone, x.Type, NationalId = full ? x.NationalId : null, x.CarrierId }).ToListAsync());
     }
+    /// <summary>
+    /// «ملف السائق»: one driver's profile with what the office follows about him, read-only. Same right as the drivers tab (Master or Ops view);
+    /// each further block is filled only when the account may read it where it lives (otherwise null), so the file never shows more than the
+    /// source pages: documents (DocumentService.CanSeeDates), trips (Ops), allowances (Costs + the logistics module), custody (Custody),
+    /// leaves (the readiness readers). The national ID follows the drivers tab rule.
+    /// </summary>
+    [HttpGet("drivers/{id:guid}")]
+    public async Task<IActionResult> DriverFile(Guid id, [FromServices] DocumentService docs)
+    {
+        var a = await Need(PermissionLevel.View);
+        var full = a.Can(Section.Master, PermissionLevel.Edit) || a.Can(Section.Users, PermissionLevel.Edit);
+        var d = await db.Drivers.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id) ?? throw new NotFoundException("السائق");
+        var now = DateTimeOffset.UtcNow; var today = Ksa.Day(now);
+        var carrier = d.CarrierId is { } cid ? await db.Carriers.Where(x => x.Id == cid).Select(x => x.Name).FirstOrDefaultAsync() : null;
+        var account = await db.Users.Where(u => u.DriverId == id).Select(u => new { u.Username, u.IsActive }).FirstOrDefaultAsync();
+
+        // trucks: the current assignment first, then the history (newest first)
+        var asg = await db.VehicleAssignments.Where(x => x.DriverId == id).OrderBy(x => x.To != null).ThenByDescending(x => x.From).Take(30).ToListAsync();
+        var vids = asg.Select(x => x.VehicleId).Distinct().ToList();
+        var vs = await db.Vehicles.Where(v => vids.Contains(v.Id)).ToDictionaryAsync(v => v.Id);
+        var vehicles = asg.Select(x => new { x.VehicleId, plate = vs.GetValueOrDefault(x.VehicleId)?.Plate, internalNo = vs.GetValueOrDefault(x.VehicleId)?.InternalNo, x.From, x.To, current = x.To == null, x.Note });
+
+        object? documents = null;
+        if (DocumentService.CanSeeDates(a))
+        {
+            var warn = await docs.WarnDaysAsync();
+            var types = await db.DocumentTypes.ToDictionaryAsync(t => t.Id);
+            documents = (await db.Documents.Where(x => x.OwnerId == id && x.OwnerKind == "driver").ToListAsync()).Select(x =>
+            {
+                var st = DocRules.Status(x.Expiry, today, warn);
+                var t = types.GetValueOrDefault(x.TypeId);
+                return new { x.Id, typeName = t?.Name ?? "", mandatory = t?.MandatoryForDispatch ?? false, x.Number, x.IssueDate, x.Expiry, daysLeft = x.Expiry is { } e ? e.DayNumber - today.DayNumber : (int?)null, status = st, statusLabel = DocRules.Label(st) };
+            }).OrderBy(x => x.Expiry is null).ThenBy(x => x.Expiry).ToList();
+        }
+
+        object? trips = null, tripStats = null;
+        if (a.Can(Section.Ops))
+        {
+            var recent = await db.Trips.AsNoTracking().Include(t => t.Loading).Where(t => t.DriverId == id).OrderByDescending(t => t.CreatedAt).Take(20).ToListAsync();
+            trips = recent.Select(t => new { t.Id, t.No, status = t.Status, t.CreatedAt, loadedAt = t.Loading?.At, t.Product, t.QtyRequested, loadedQty = t.Loading?.Qty,
+                customer = t.Snapshot?.CustomerName, site = t.Snapshot?.Site, station = t.Snapshot?.StationName, plate = t.Snapshot?.Plate, t.OrderId });
+            var since = now.AddDays(-30);
+            tripStats = new
+            {
+                total = await db.Trips.CountAsync(t => t.DriverId == id && t.Status != TripStatus.Cancelled),
+                last30 = await db.Trips.CountAsync(t => t.DriverId == id && t.Status != TripStatus.Cancelled && t.CreatedAt >= since),
+                open = await db.Trips.CountAsync(t => t.DriverId == id && t.Status != TripStatus.Approved && t.Status != TripStatus.Cancelled),
+                underReview = await db.Trips.CountAsync(t => t.DriverId == id && t.Status == TripStatus.UnderReview),
+            };
+        }
+
+        object? allowances = null;
+        if (a.Can(Section.Costs) && await ModuleGate.IsOnAsync(db, Modules.Logistics))
+        {
+            var rows = await db.DriverAllowances.Where(x => x.DriverId == id).OrderByDescending(x => x.CreatedAt).Take(200).ToListAsync();
+            var live = rows.Where(x => x.Status != ApprovalState.Rejected).ToList();
+            var ids = rows.Select(x => x.Id).ToList();
+            var payments = await db.Payments.Where(p => p.Kind == "allowance" && ids.Contains(p.DocId)).OrderByDescending(p => p.Date).ThenByDescending(p => p.CreatedAt).Take(100)
+                .Select(p => new { p.Id, p.DocId, tripNo = p.DocNo, p.Amount, p.Date, p.Method, p.Ref }).ToListAsync();
+            allowances = new
+            {
+                payments,
+                rows = rows.Select(x => new { x.Id, x.TripId, x.TripNo, x.Amount, x.Source, status = x.Status, statusLabel = x.Status switch { ApprovalState.Approved => "معتمد", ApprovalState.Rejected => "مرفوض", _ => "بانتظار الاعتماد" },
+                    x.Paid, remaining = x.Status == ApprovalState.Approved ? x.Amount - x.Paid : 0, x.Note, x.CreatedAt, x.DecidedAt }),
+                totals = new
+                {
+                    pending = live.Where(x => x.Status == ApprovalState.Pending).Sum(x => x.Amount), approved = live.Where(x => x.Status == ApprovalState.Approved).Sum(x => x.Amount),
+                    paid = live.Sum(x => x.Paid), remaining = live.Where(x => x.Status == ApprovalState.Approved).Sum(x => x.Amount - x.Paid),
+                },
+            };
+        }
+
+        object? custody = null;
+        if (a.Can(Section.Custody))
+        {
+            var L = await CustodyLookups.LoadAsync(db);
+            var parts = await db.Parts.Where(p => p.Status == PartStatus.Issued && p.HolderKind == "driver" && p.HolderId == id).OrderBy(p => p.InternalNo).ToListAsync();
+            var qty = await db.HolderBalances.Where(x => x.HolderKind == "driver" && x.HolderId == id && x.Qty > 0).ToListAsync();
+            custody = new
+            {
+                parts = parts.Select(p => new { p.Id, p.InternalNo, name = L.Item(p.CatalogId), code = L.Code(p.CatalogId), p.Serial, p.Brand, p.Model, p.HolderSince, p.Condition }),
+                quantities = qty.Select(x => new { x.CatalogId, code = L.Code(x.CatalogId), name = L.Item(x.CatalogId), unit = L.Catalog.GetValueOrDefault(x.CatalogId)?.Unit, x.Qty, x.Since }),
+            };
+        }
+
+        object? leaves = null;
+        if (a.Can(Section.Ops) || a.Can(Section.Assign) || (a.Can(Section.VehicleFile) && a.Role != Role.Driver))   // ReadinessController.CanRead
+            leaves = (await db.DriverLeaves.Where(x => x.DriverId == id && x.CancelledAt == null).OrderByDescending(x => x.From).Take(20).ToListAsync())
+                .Select(x => new { x.Id, x.From, x.To, x.Kind, x.Note, current = x.From <= today && x.To >= today });
+
+        return Ok(new
+        {
+            driver = new { d.Id, d.Name, d.EmpNo, d.Phone, d.Type, NationalId = full ? d.NationalId : null, d.CarrierId, carrier, account },
+            vehicles, currentPlate = vehicles.FirstOrDefault(x => x.current)?.plate, documents, trips, tripStats, allowances, custody, leaves,
+        });
+    }
     [HttpGet("customers")] public async Task<IActionResult> Customers() { await Need(PermissionLevel.View); return Ok(await db.Customers.OrderBy(x => x.Name).ToListAsync()); }
     [HttpGet("meters")] public async Task<IActionResult> Meters() { await Need(PermissionLevel.View); return Ok(await db.Meters.OrderBy(x => x.Serial).ToListAsync()); }
 

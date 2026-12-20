@@ -9,7 +9,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useLocation } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { FileSpreadsheet, ListChecks, Printer, X } from 'lucide-react'
+import { FileBadge, FileSpreadsheet, ListChecks, Printer, X } from 'lucide-react'
 import { api, can, download, type Me } from '../api'
 import { Button } from './core'
 import { useToast } from './overlay'
@@ -216,17 +216,19 @@ function rowsAt(data: Json, path?: string): Json[] {
 }
 
 /** «تنزيل Excel» + «طباعة / PDF» of one record: a header block (fields) and its lines (sheets). Same spec for both. */
-export function DocExport({ title, no, path, data, fields, sheets = [], date, file, portal, compact, print = true, href }: {
+export function DocExport({ title, no, path, data, fields, sheets = [], date, file, portal, compact, print = true, href, pdf }: {
   /** e.g. «عرض سعر» */ title: string; /** the record number */ no?: string; /** the detail GET */ path: string; data: Json
   fields: (XCol & { label: string })[]; sheets?: XSheet[]; /** the record's date (ISO or yyyy-MM-dd) shown on the print header */ date?: string | null
   file?: string; portal?: boolean; compact?: boolean
   /** false: the page has its own print layout (custody record, truck file); only Excel here */ print?: boolean
   /** the record's own richer workbook (e.g. the certificate's) instead of the generic one */ href?: string
+  /** «PDF رسمي»: the server-made official PDF of the record (GET …/pdf, same right as reading it; audited) */ pdf?: string
 }) {
   const ok = useCanExport(portal)
   const toast = useToast()
   const [busy, setBusy] = useState(false)
   const [printing, setPrinting] = useState(false)
+  const [pdfBusy, setPdfBusy] = useState(false)
   const { pathname } = useLocation()
   const full = no ? `${title} ${no}` : title
   async function xlsx() {
@@ -237,9 +239,15 @@ export function DocExport({ title, no, path, data, fields, sheets = [], date, fi
       toast({ tone: 'ok', text: 'نُزّل ملف Excel.' })
     } catch (e) { toast({ tone: 'crit', text: (e as Error).message }) } finally { setBusy(false) }
   }
+  async function official() {
+    if (!pdf) return
+    setPdfBusy(true)
+    try { await download(pdf); toast({ tone: 'ok', text: 'نُزّل PDF الرسمي.' }) } catch (e) { toast({ tone: 'crit', text: (e as Error).message }) } finally { setPdfBusy(false) }
+  }
   return <span className="ds-xbtns ds-xdoc noprint" data-doc-export={title}>
     {ok && <Button size={compact ? 'sm' : 'md'} variant="quiet" icon={FileSpreadsheet} loading={busy} onClick={xlsx} data-act={href ? 'excel' : 'doc-excel'} aria-label="تنزيل Excel" title={`تنزيل ${full} Excel`}><span className="ds-xlbl">Excel</span></Button>}
     {print && <Button size={compact ? 'sm' : 'md'} variant="quiet" icon={Printer} onClick={() => setPrinting(true)} data-act="doc-print" aria-label="طباعة / PDF" title={`طباعة ${full} أو حفظه PDF`}><span className="ds-xlbl">طباعة / PDF</span></Button>}
+    {pdf && <Button size={compact ? 'sm' : 'md'} variant="quiet" icon={FileBadge} loading={pdfBusy} onClick={official} data-act="doc-pdf" aria-label="PDF رسمي" title={`تنزيل ${full} PDF رسمي من الخادم`}><span className="ds-xlbl">PDF رسمي</span></Button>}
     {printing && <PrintDoc title={title} no={no} date={date} data={data} fields={fields} sheets={sheets} onDone={() => setPrinting(false)} />}
   </span>
 }

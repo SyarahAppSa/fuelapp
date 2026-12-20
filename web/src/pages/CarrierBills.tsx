@@ -207,7 +207,7 @@ function BillView({ id }: { id: string }) {
         <span style={{ flex: 1 }} />
         {b.status === 'Draft' && can(me, 'Approve', 'Edit') && <Button variant="primary" icon={BadgeCheck} loading={act.busy} onClick={() => act.run(() => post(`/api/carrier-bills/${b.id}/approve`), 'اعتُمدت الفاتورة.')}>اعتماد الفاتورة</Button>}
         {b.status === 'Approved' && b.remaining > 0 && can(me, 'Costs', 'Edit') && <Button variant="primary" icon={Banknote} onClick={() => setPaying(true)}>تسجيل سداد</Button>}
-        <DocExport compact title="فاتورة ناقل" no={b.no} path={`/api/carrier-bills/${b.id}`} data={q.data} date={b.date} fields={BILL_FIELDS} sheets={BILL_SHEETS} />
+        <DocExport compact title="فاتورة ناقل" no={b.no} path={`/api/carrier-bills/${b.id}`} data={q.data} date={b.date} fields={BILL_FIELDS} sheets={BILL_SHEETS} pdf={`/api/carrier-bills/${b.id}/pdf`} />
       </div>
       <dl className="sl-dl">
         <div><dt>الناقل / المورد</dt><dd>{b.partyName}</dd></div><div><dt>رقم فاتورة المورد</dt><dd className="num">{b.supplierInvoiceNo}</dd></div>

@@ -12,7 +12,7 @@ import {
 } from 'lucide-react'
 import { api, can, fmt, ksa, post, signed, upload, type TripView } from '../api'
 import { useMe } from '../App'
-import { formData, useAction, useBlobs, useDrivers, useVehicles } from '../ui'
+import { DriverLink, formData, useAction, useBlobs, useDrivers, useVehicles } from '../ui'
 import { useCarriers, sr } from '../sales'
 import { NextActorChip, type NextActor } from '../work'
 import { PhaseChip } from '../readiness'
@@ -162,7 +162,7 @@ export default function TripPage() {
   const facts = [
     { k: 'العميل', v: <>{s?.customerName}<span className="sub">{s?.site}</span></> },
     { k: 'موقع التعبئة', v: s?.stationName },
-    { k: 'السائق / الشاحنة', v: <>{s?.driverName}<span className="sub num">{s?.plate}</span></> },
+    { k: 'السائق / الشاحنة', v: <><DriverLink id={t.driverId} name={s?.driverName} /><span className="sub num">{s?.plate}</span></> },
     { k: 'المنتج', v: t.product },
     { k: 'طلب التحميل', v: <span className="num">{t.sourceRef}</span> },
     { k: 'المنفّذ', v: d.stages.length > 1 ? `${d.stages.length} مراحل` : d.carrier?.name ?? 'أسطول الشركة' },

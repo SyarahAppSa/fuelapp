@@ -53,6 +53,7 @@ import OrderImport, { OrderImportBatch } from './pages/OrderImport'
 import Returnables, { ReturnableLabels } from './pages/Returnables'
 import EquipmentList, { EquipmentLabels, EquipmentView } from './pages/Equipment'
 import Modules from './pages/Modules'
+import DriverFile from './pages/DriverFile'
 import { Gate } from './sitegaps'
 import { CertificatesList, CertificateView, ChangeOrderForm, ChangeOrderView, ChangeOrdersList } from './pages/Projects'
 import { CostCenterView, CostCenters, Downtime } from './pages/ProjectOps'
@@ -261,6 +262,7 @@ function Layout() {
             <Route path="/assign" element={<Assignments />} />
             <Route path="/meters" element={<Meters />} />
             <Route path="/master" element={<MasterData />} />
+            <Route path="/drivers/:id" element={<DriverFile />} />
             <Route path="/users" element={<Users />} />
             <Route path="/custody" element={<Custody />} />
             <Route path="/custody/part/:id" element={<PartView />} />
