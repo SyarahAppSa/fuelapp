@@ -33,6 +33,7 @@ public static class AcctDefaults
         new("1145", "مخزون قطع الغيار", AccountType.Asset, "11", Control: "inventory"),
         new("1150", "ضريبة القيمة المضافة — المدخلات", AccountType.Asset, "11", Control: "vat"),
         new("1160", "مصروفات مدفوعة مقدمًا", AccountType.Asset, "11"),
+        new("1170", "مصروفات مستردة من العملاء (مدفوعة نيابة عنهم)", AccountType.Asset, "11"),
         new("12", "الأصول غير المتداولة", AccountType.Asset, "1", false),
         new("1210", "الشاحنات والصهاريج", AccountType.Asset, "12"),
         new("1220", "المعدات والعدادات", AccountType.Asset, "12"),
@@ -69,6 +70,9 @@ public static class AcctDefaults
         new("4120", "إيرادات رسوم الانتظار", AccountType.Revenue, "41"),
         new("4130", "إيرادات رسوم أخرى", AccountType.Revenue, "41"),
         new("4140", "إيرادات المشاريع (المستخلصات)", AccountType.Revenue, "41"),
+        new("4150", "إيرادات التخليص الجمركي", AccountType.Revenue, "41"),
+        new("4160", "إيرادات الشحن الدولي", AccountType.Revenue, "41"),
+        new("4170", "إيرادات التخزين والمناولة (الساحات)", AccountType.Revenue, "41"),
         new("4190", "مردودات ومسموحات المبيعات", AccountType.Revenue, "41", Normal: NormalBalance.Debit),
         new("49", "إيرادات أخرى", AccountType.Revenue, "4", false),
         new("4900", "إيرادات متنوعة", AccountType.Revenue, "49"),
@@ -82,6 +86,8 @@ public static class AcctDefaults
         new("5140", "تكلفة الانتظار", AccountType.Expense, "5"),
         new("5150", "الصيانة وقطع الغيار", AccountType.Expense, "5"),
         new("5160", "تكلفة الوقود المورّد", AccountType.Expense, "5"),
+        new("5170", "تكلفة التخليص الجمركي (الوكلاء)", AccountType.Expense, "5"),
+        new("5175", "تكلفة الشحن الدولي (الخطوط والوكلاء)", AccountType.Expense, "5"),
         new("5190", "تكاليف تشغيل أخرى", AccountType.Expense, "5"),
         new("6", "المصروفات العمومية والإدارية", AccountType.Expense, null, false),
         new("6100", "الرواتب والأجور", AccountType.Expense, "6"),
@@ -121,6 +127,12 @@ public static class AcctDefaults
         ("payroll_deductions", "2174", "استقطاعات وجزاءات الرواتب"), ("payroll_eos_expense", "6130", "مكافأة نهاية الخدمة"),
         ("payroll_leave_expense", "6130", "بدل رصيد الإجازات"), ("payroll_eos_payable", "2176", "مخالصات نهاية الخدمة المستحقة"),
         ("payroll_bank", "1102", "بنك صرف الرواتب والسلف"),
+        // «التجارة واللوجستيات» (trade events, AccountingTrade.cs): services are revenue with VAT; disbursements paid on the customer's behalf are NOT
+        // revenue and carry no VAT — they go through the «مصروفات مستردة» clearing account (paid: Dr clearing · Cr bank; invoiced: Dr AR · Cr clearing)
+        ("trade_revenue_clearance", "4150", "إيراد التخليص الجمركي (التجارة)"), ("trade_revenue_freight", "4160", "إيراد الشحن الدولي (التجارة)"),
+        ("trade_revenue_storage", "4170", "إيراد التخزين والمناولة (الساحات)"), ("trade_disbursements", "1170", "مصروفات مستردة من العملاء (نيابة عنهم، بلا ضريبة)"),
+        ("trade_cost_clearance", "5170", "تكلفة التخليص (الوكلاء)"), ("trade_cost_freight", "5175", "تكلفة الشحن الدولي (الخطوط والوكلاء)"),
+        ("trade_payable", "2120", "ذمم وكلاء التخليص والخطوط الملاحية"), ("trade_bank", "1102", "بنك المدفوعات نيابة عن العملاء وتحصيل التجارة"),
     ];
 
     public static readonly (string Code, string Name, decimal Rate, TaxCategory Cat, string Dir)[] Taxes =
@@ -177,8 +189,27 @@ public class AcctBooks(FuelUpDb db)
         if (_map.TryGetValue(key, out var id)) return id;
         // a key added after the company's books were set up: its default account, when the chart has it
         if (AcctDefaults.Mappings.FirstOrDefault(m => m.Key == key) is { Code: { } code } && (await AccountsAsync(ct)).Values.FirstOrDefault(x => x.Code == code && x.IsActive) is { } acc) return _map[key] = acc.Id;
+        // …and a default account added to the chart later (a module released after the company's set-up): created once under its parent, then mapped
+        if (AcctDefaults.Mappings.FirstOrDefault(m => m.Key == key) is { Code: { } c2 } && await AddDefaultAccountAsync(c2, ct) is { } added)
+        {
+            db.AcctMappings.Add(new AcctMapping { Key = key, AccountId = added.Id });
+            return _map[key] = added.Id;
+        }
         var label = AcctDefaults.Mappings.FirstOrDefault(m => m.Key == key).Label ?? key;
         throw new DomainException($"لم يُربط حساب «{label}» في «ربط الحسابات».");
+    }
+
+    /// <summary>A default chart account the company's chart lacks (its code unused), created under its default parent when that parent exists.</summary>
+    private async Task<Account?> AddDefaultAccountAsync(string code, CancellationToken ct)
+    {
+        var accounts = await AccountsAsync(ct);
+        if (AcctDefaults.Chart.FirstOrDefault(x => x.Code == code) is not { Parent: { } pc } x || accounts.Values.Any(a => a.Code == code)) return null;
+        if (accounts.Values.FirstOrDefault(a => a.Code == pc && !a.IsPostable) is not { } parent) return null;
+        var acc = new Account { Code = x.Code, Name = x.Name, Type = x.Type, Normal = x.Normal ?? JournalRules.NormalOf(x.Type), ParentId = parent.Id, Level = parent.Level + 1,
+            IsPostable = x.Postable, Control = x.Control, System = true };
+        db.Accounts.Add(acc);
+        accounts[acc.Id] = acc;
+        return acc;
     }
 
     /// <summary>The period of a date; the calendar year is opened (twelve open months) the first time a date in it is posted.</summary>

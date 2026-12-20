@@ -52,7 +52,8 @@ public static class TradeScenario
         var boss = new Actor(admin.Id, null, Enum.GetValues<Section>().ToDictionary(s => s, _ => PermissionLevel.Edit), company.Id, Role.Admin);
         var actor = ActorAccessor.Fixed(boss, db, tenant);
         var audit = new AuditWriter(db);
-        var events = new TradeEvents(db, new NoopTradeAccounting());
+        // the same ledger seam as a signed-in user: with «المحاسبة» set up (Seed__AccountingScenario) the scenario's events are posted, else they wait as «pending-gl»
+        var events = new TradeEvents(db, new TradeGlPosting(db, new PostingEngine(db, audit), actor, Microsoft.Extensions.Logging.Abstractions.NullLogger<TradeGlPosting>.Instance));
         var invoices = new TradeInvoiceService(db, audit, events);
         var charges = new TradeChargeService(db, audit, events);
         var store = new FileStore(cfg);

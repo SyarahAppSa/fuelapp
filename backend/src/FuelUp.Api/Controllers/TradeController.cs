@@ -23,7 +23,8 @@ public record ReceiptInput([Range(typeof(decimal), "0.01", "100000000")] decimal
 /// Each call checks the module it touches (switched on, and its section level).
 /// </summary>
 [ApiController, Route("api/trade")]
-public class TradeController(FuelUpDb db, ActorAccessor actor, AuditWriter audit, TradeInvoiceService invoices, FileStore store, SecurityEvents secEvents) : ControllerBase
+public class TradeController(FuelUpDb db, ActorAccessor actor, AuditWriter audit, TradeInvoiceService invoices, FileStore store, SecurityEvents secEvents,
+    TradeEInvoicing? einvoice = null, FuelUp.Zatca.ZatcaDb? zdb = null) : ControllerBase
 {
     private static readonly string[] Billing = [Modules.Customs, Modules.Shipping, Modules.Yards];
 
@@ -198,7 +199,7 @@ public class TradeController(FuelUpDb db, ActorAccessor actor, AuditWriter audit
             invoice = TradeInvoiceService.View(inv, today),
             createdBy = TradeNames.Of(users, inv.CreatedBy), issuedBy = TradeNames.Of(users, inv.IssuedBy),
             receipts = receipts.Select(r => new { r.Id, r.Amount, r.Date, r.Method, r.Ref, r.CreatedAt, by = TradeNames.Of(users, r.CreatedBy) }),
-            events = evs.Select(e => new { e.Id, e.Key, e.Kind, e.Date, e.Net, e.Vat, e.Total, lines = e.Lines.Count }),
+            events = evs.Select(e => new { e.Id, e.Key, e.Kind, e.Date, e.Net, e.Vat, e.Total, lines = e.Lines.Count, glStatus = e.GlStatus, entryNo = e.EntryNo, glProblem = e.GlProblem }),
             can = new
             {
                 issue = inv.Status == TradeInvoiceStatus.Draft && TradeAccess.CanApprove(a, s),
@@ -220,6 +221,7 @@ public class TradeController(FuelUpDb db, ActorAccessor actor, AuditWriter audit
         await invoices.IssueAsync(a, inv);
         await db.SaveChangesAsync();
         if (tx != null) await tx.CommitAsync();
+        if (einvoice != null) await einvoice.OnIssuedAsync(inv, a.UserId);   // after the invoice and its entry are saved: the e-document reports a fact of the books
         return Ok(await DetailAsync(a, inv));
     }
 
@@ -231,10 +233,57 @@ public class TradeController(FuelUpDb db, ActorAccessor actor, AuditWriter audit
         if (db.IsPostgres) await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM trade_invoices WHERE id = {id} FOR UPDATE");
         var inv = await db.Set<TradeInvoice>().FirstOrDefaultAsync(x => x.Id == id) ?? throw new NotFoundException("الفاتورة");
         await ModuleGate.RequireAsync(db, inv.Module);
+        var wasIssued = inv.Status == TradeInvoiceStatus.Issued;
         await invoices.CancelAsync(a, inv, i.Reason);
         await db.SaveChangesAsync();
         if (tx != null) await tx.CommitAsync();
+        if (wasIssued && einvoice != null) await einvoice.OnCancelledAsync(inv, a.UserId);   // an e-invoiced invoice is cancelled by a credit note at the platform
         return Ok(await DetailAsync(a, inv));
+    }
+
+    /// <summary>
+    /// «الفوترة الإلكترونية (فاتورة)» card of a trade invoice: the e-document (and the credit note of a cancelled one), what blocks it, and whether the
+    /// account may send (EInvoicing: Edit). Read with the invoice's module View.
+    /// </summary>
+    [HttpGet("invoices/{id:guid}/einvoice")]
+    public async Task<IActionResult> EInvoice(Guid id)
+    {
+        await AnyAsync(PermissionLevel.View);
+        var inv = await db.Set<TradeInvoice>().FirstOrDefaultAsync(x => x.Id == id) ?? throw new NotFoundException("الفاتورة");
+        var a = await ModuleAsync(inv.Module, PermissionLevel.View);
+        if (einvoice is null || zdb is null) return Ok(new { configured = false, canSend = false, issued = false, document = (object?)null, credit = (object?)null, problems = Array.Empty<string>() });
+        var configured = await zdb.Units.AnyAsync(u => u.Status == FuelUp.Zatca.EgsStatus.Active);
+        object? Doc(FuelUp.Zatca.EInvoiceDocument? d) => d is null ? null : new
+        {
+            d.Id, d.SourceKind, status = d.Status.ToString(), statusLabel = FuelUp.Zatca.EInvoiceService.Label(d.Status, d.Simplified), typeLabel = FuelUp.Zatca.ZatcaEnvironments.KindLabel(d.Kind, d.Simplified),
+            d.Simplified, environment = d.Environment.ToString(), environmentLabel = FuelUp.Zatca.ZatcaEnvironments.Label(d.Environment), d.Icv, d.Uuid, d.Attempt, d.Tries, d.LastError,
+            d.AcceptedAt, d.FirstSentAt, d.Total, d.Vat, warnings = FuelUp.Zatca.EInvoiceService.Messages(d.WarningsJson), errors = FuelUp.Zatca.EInvoiceService.Messages(d.ErrorsJson), hasCleared = d.ClearedXml != null,
+        };
+        var d = await zdb.Documents.Where(x => x.SourceKind == TradeEInvoicing.Kind && x.SourceId == id).OrderByDescending(x => x.Attempt).FirstOrDefaultAsync();
+        var c = await zdb.Documents.Where(x => x.SourceKind == TradeEInvoicing.CreditKind && x.SourceId == id).OrderByDescending(x => x.Attempt).FirstOrDefaultAsync();
+        var problems = d is null && inv.Status == TradeInvoiceStatus.Issued && configured ? await einvoice.CheckAsync(inv) : [];
+        var excluded = inv.Lines.Where(l => TradeEInvoicing.Excluded(inv, l)).Sum(l => l.Net);
+        return Ok(new
+        {
+            configured, canSend = a.Can(Section.EInvoicing, PermissionLevel.Edit), issued = inv.Status != TradeInvoiceStatus.Draft, cancelled = inv.Status == TradeInvoiceStatus.Cancelled,
+            document = Doc(d), credit = Doc(c), problems, disbursementsOutside = excluded,
+        });
+    }
+
+    /// <summary>«إرسال إلى الهيئة» (EInvoicing: Edit): the invoice, or the credit note of a cancelled one; a rejected document is re-issued after its data is fixed.</summary>
+    [HttpPost("invoices/{id:guid}/einvoice")]
+    public async Task<IActionResult> SendEInvoice(Guid id)
+    {
+        var a = await actor.GetAsync(); a.Require(Section.EInvoicing, PermissionLevel.Edit);
+        if (einvoice is null) throw new DomainException("الفوترة الإلكترونية غير متاحة هنا.");
+        var inv = await db.Set<TradeInvoice>().FirstOrDefaultAsync(x => x.Id == id) ?? throw new NotFoundException("الفاتورة");
+        var credit = inv.Status == TradeInvoiceStatus.Cancelled;
+        var before = credit ? await einvoice.CreditStatusAsync(id) : await einvoice.StatusAsync(id);
+        var t = await einvoice.SubmitAsync(id, a.UserId, regenerate: before?.Status == "Rejected", credit: credit);
+        audit.Write(a, "tradeinvoice", id, credit ? "إرسال الإشعار الدائن للفاتورة الملغاة إلى الهيئة (فاتورة)" : "إرسال الفاتورة إلى الهيئة (فاتورة)",
+            $"{inv.No} · {t.StatusLabel} · ICV {t.Icv} · {FuelUp.Zatca.ZatcaEnvironments.Label(t.Environment)}");
+        await db.SaveChangesAsync();
+        return Ok(t);
     }
 
     /// <summary>«تحصيل» on an issued invoice; the same clientId never collects twice (the first receipt is returned, repeated=true).</summary>

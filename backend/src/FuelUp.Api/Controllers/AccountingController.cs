@@ -124,6 +124,7 @@ public static class Acct
         ("charge", _) or ("cost", _) => tripId is { } t ? $"/trips/{t}" : "/costs", ("journal", { } i) => $"/accounting/journal/{i}",
         ("cheque", { } i) => $"/accounting/cheques?open={i}", ("custody", { } i) => $"/accounting/cash-custody?open={i}", ("asset", { } i) => $"/accounting/assets?open={i}",
         ("payroll", { } i) => $"/hr/payroll/{i}", ("loan", _) => "/hr/payroll/adjustments", ("eos", _) => "/hr/eos",
+        ("tradeinvoice" or "trade-invoice", { } i) => $"/trade/invoices/{i}", ("trade-payreq", _) => "/customs/payment-requests", ("trade-charge", _) or ("trade-receipt", _) or ("tradereceipt", _) => null,
         _ => null,
     };
 
@@ -132,6 +133,8 @@ public static class Acct
         "invoice" => "فاتورة عميل", "note" => "إشعار دائن/مدين", "bill" => "فاتورة ناقل/مورد", "allowance" => "رد سائق", "payment" => "تحصيل/سداد", "voucher" => "سند",
         "allocation" => "تخصيص دفعة مقدمة", "charge" => "رسوم رحلة", "cost" => "تكلفة تشغيل", "opening" => "أرصدة افتتاحية", "journal" => "قيد", "cheque" => "شيك",
         "payroll" => "مسير رواتب", "loan" => "سلفة / قرض موظف", "eos" => "مخالصة نهاية خدمة",
+        "trade-invoice" or "tradeinvoice" => "فاتورة تجارة (تخليص / شحن / تخزين)", "trade-receipt" or "tradereceipt" => "تحصيل فاتورة تجارة", "trade-payreq" => "طلب صرف نيابة عن العميل",
+        "trade-charge" => "تكلفة وكيل / خط ملاحي",
         "custody" => "عهدة نقدية", "asset" => "أصل ثابت", "depreciation" => "إهلاك", "closing" => "إقفال السنة", "allocation-overhead" => "توزيع مصروفات", "revaluation" => "إعادة تقييم عملة",
         null => "يدوي", _ => type,
     };

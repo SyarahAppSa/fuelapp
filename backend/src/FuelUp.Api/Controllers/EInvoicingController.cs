@@ -29,7 +29,7 @@ public record EBuyerInput([Required, StringLength(200)] string LegalName, [Strin
 public record ETestInput(EDocKind Kind, bool Simplified, Guid? OriginalDocumentId, [Range(typeof(decimal), "0.01", "1000000")] decimal? Amount, [StringLength(300)] string? Reason, Guid? CustomerId);
 
 [ApiController, Route("api/einvoicing")]
-public class EInvoicingController(FuelUpDb db, ZatcaDb zdb, ActorAccessor actor, AuditWriter audit, EInvoiceService svc, InvoiceEInvoicing invoices, NoteEInvoicing notes) : ControllerBase
+public class EInvoicingController(FuelUpDb db, ZatcaDb zdb, ActorAccessor actor, AuditWriter audit, EInvoiceService svc, InvoiceEInvoicing invoices, NoteEInvoicing notes, TradeEInvoicing trade) : ControllerBase
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -316,6 +316,15 @@ public class EInvoicingController(FuelUpDb db, ZatcaDb zdb, ActorAccessor actor,
                 send = $"/api/accounting/notes/{n.Id}/einvoice", customerName = n.CustomerName, customerId = n.CustomerId, issuedAt = n.IssuedAt, total = n.Total,
                 problems = problems.Count > 0 ? problems : ["جاهز — يُرسل مع الدفعة التالية أو بزر «إرسال الآن»."], ready = problems.Count == 0 });
         }
+        // trade invoices (customs CI / shipping SI / yards YI) issued since «يبدأ من», and the credit notes of cancelled e-invoiced ones
+        foreach (var t in await trade.TodoAsync(zdb, since, 200))
+        {
+            var credit = t.Status == TradeInvoiceStatus.Cancelled;
+            var problems = await svc.CheckAsync(TradeEInvoicing.Request(t, null, credit));
+            list.Add(new { key = t.Id, invoiceId = t.Id, no = credit ? $"{t.No}-CN" : t.No, kindLabel = credit ? "إشعار دائن (فاتورة تجارة ملغاة)" : TradeInvoiceService.Title(t.Module), link = $"/trade/invoices/{t.Id}",
+                send = $"/api/trade/invoices/{t.Id}/einvoice", customerName = t.CustomerName, customerId = t.CustomerId, issuedAt = credit ? t.CancelledAt : t.IssuedAt, total = t.Total,
+                problems = problems.Count > 0 ? problems : ["جاهزة — تُرسل مع الدفعة التالية أو بزر «إرسال الآن»."], ready = problems.Count == 0 });
+        }
         return list;
     }
 
@@ -416,6 +425,7 @@ public class EInvoicingController(FuelUpDb db, ZatcaDb zdb, ActorAccessor actor,
         }
         else if (d.Status == EDocStatus.Rejected && d.SourceKind == InvoiceEInvoicing.Kind) t = await invoices.SubmitAsync(d.SourceId, a.UserId, regenerate: true);
         else if (d.Status == EDocStatus.Rejected && NoteEInvoicing.IsNote(d.SourceKind)) t = await notes.SubmitAsync(d.SourceId, a.UserId, regenerate: true);
+        else if (d.Status == EDocStatus.Rejected && TradeEInvoicing.IsTrade(d.SourceKind)) t = await trade.SubmitAsync(d.SourceId, a.UserId, regenerate: true, credit: d.SourceKind == TradeEInvoicing.CreditKind);
         else if (d.Status == EDocStatus.Rejected) throw new DomainException("المستند المرفوض يُعاد من مصدره (القيد أو الإشعار) بعد تصحيحه.");
         else throw new DomainException($"المستند {EInvoiceService.Label(d.Status, d.Simplified)}؛ لا يُعاد إرساله. التصحيح بإشعار دائن أو مدين.");
         audit.Write(a, "einvoicing", d.Id, d.Status == EDocStatus.Rejected ? "إعادة إصدار المستند الإلكتروني بعد التصحيح" : "إعادة محاولة الإرسال إلى الهيئة", $"{d.SourceNo} · {t.StatusLabel}");

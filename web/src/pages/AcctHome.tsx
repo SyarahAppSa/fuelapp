@@ -5,7 +5,7 @@ import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import {
   BookOpen, CalendarRange, CheckCheck, FileSpreadsheet, Landmark, Link2, ListChecks, Scale, Settings2, Upload, Wallet, Receipt, Banknote, FileText,
-  Building2, ChartPie, Coins, ShieldCheck, Send, BookOpenCheck, Users, HandCoins, CreditCard, PiggyBank,
+  Building2, ChartPie, Coins, ShieldCheck, Send, BookOpenCheck, Users, HandCoins, CreditCard, PiggyBank, Ship,
 } from 'lucide-react'
 import { api } from '../api'
 import { Alert, Badge, Button, Card, DataTable, EmptyState, Field, Modal, PageHeader, StatStrip, StatTile, Tabs } from '../ds'
@@ -25,6 +25,7 @@ const LINKS: { to: string; label: string; sub: string; icon: typeof BookOpen }[]
   { to: '/accounting/vat', label: 'ضريبة القيمة المضافة', sub: 'الإقرار ببنوده، المطابقة مع الأستاذ، ملف Excel', icon: ShieldCheck },
   { to: '/einvoicing', label: 'متابعة الفوترة الإلكترونية', sub: 'الفواتير والإشعارات لدى «فاتورة»: بانتظار الإرسال، المعتمدة، المرفوضة', icon: Send },
   { to: '/accounting/payroll-events', label: 'أحداث الرواتب', sub: 'استحقاق المسيرات وصرفها والسلف ونهاية الخدمة في الدفاتر', icon: Users },
+  { to: '/accounting/trade-events', label: 'أحداث التجارة', sub: 'فواتير التخليص والشحن والتخزين والمصروفات نيابة عن العملاء وتكاليف الوكلاء', icon: Ship },
   { to: '/accounting/credit', label: 'حدود الائتمان', sub: 'حد العميل وتصنيفه ومنطقته', icon: Wallet },
   { to: '/accounting/assets', label: 'الأصول الثابتة', sub: 'الشاحنات والصهاريج والمعدات والإهلاك', icon: Building2 },
   { to: '/accounting/budgets', label: 'الموازنات', sub: 'الفعلي مقابل الموازنة وتنبيهات التجاوز', icon: PiggyBank },
@@ -45,6 +46,7 @@ export default function AcctHome() {
   const journal = useQuery({ queryKey: ['acct', 'home-journal'], enabled: !!s?.initialized, queryFn: () => api<R>('/api/accounting/journal') })
   const costs = useQuery({ queryKey: ['acct', 'home-costs'], enabled: !!s?.initialized, queryFn: () => api<R[]>('/api/accounting/posting/costs?pending=true') })
   const hr = useQuery({ queryKey: ['acct', 'home-hr'], enabled: !!s?.initialized, queryFn: () => api<R>('/api/accounting/payroll-events?status=pending-gl') })
+  const trade = useQuery({ queryKey: ['acct', 'home-trade'], enabled: !!s?.initialized, queryFn: () => api<R>('/api/accounting/trade-events?status=pending-gl') })
   const tabs = journal.data?.tabs ?? {}
   return <>
     <PageHeader title="المحاسبة والمالية" icon={BookOpenCheck} subtitle="الدفاتر مربوطة بالرحلات والفواتير والتحصيل: كل رقم يفتح القيد والمستند الذي أنشأه." />
@@ -65,6 +67,7 @@ export default function AcctHome() {
         <StatTile label="مستندات لم تُرحّل" icon={CheckCheck} value={pending.data?.counts?.ready ?? '…'} tone={pending.data?.counts?.ready ? 'warn' : ''} to="/accounting/posting" data-ready={pending.data?.counts?.ready} />
         <StatTile label="تكاليف بانتظار المالية" icon={Wallet} value={costs.data?.length ?? '…'} tone={costs.data?.length ? 'warn' : ''} to="/accounting/posting?tab=costs" />
         <StatTile label="أحداث رواتب بانتظار الدفاتر" icon={Users} value={hr.data?.pending ?? '…'} tone={hr.data?.pending ? 'warn' : ''} to="/accounting/payroll-events" />
+        <StatTile label="أحداث تجارة بانتظار الدفاتر" icon={Ship} value={trade.data?.pending ?? '…'} tone={trade.data?.pending ? 'warn' : ''} to="/accounting/trade-events" />
       </StatStrip>
       <Card title="بانتظار إجراء" icon={ListChecks}>
         <div className="acct-queue">

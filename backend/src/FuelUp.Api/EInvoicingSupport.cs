@@ -25,6 +25,7 @@ public static class EInvoicingSetup
         services.AddScoped<IEInvoiceEvents, AuditEInvoiceEvents>();
         services.AddScoped<InvoiceEInvoicing>();
         services.AddScoped<NoteEInvoicing>();   // the accounting module's credit / debit notes (AccountingEInvoicing.cs)
+        services.AddScoped<TradeEInvoicing>();  // trade invoices CI / SI / YI and their credit notes (AccountingTrade.cs)
         services.AddHostedService<EInvoiceWorker>();
     }
 
@@ -113,8 +114,8 @@ public class AuditEInvoiceEvents(FuelUpDb db) : IEInvoiceEvents
 
     private async Task Write(EInvoiceDocument d, string action, string detail, CancellationToken ct)
     {
-        db.Audit.Add(new AuditEntry { At = DateTimeOffset.UtcNow, UserId = d.CreatedBy, Entity = d.SourceKind == InvoiceEInvoicing.Kind ? "invoice" : "einvoice",
-            EntityId = d.SourceKind == InvoiceEInvoicing.Kind ? d.SourceId : d.Id, Action = action, Detail = detail.Length > 1000 ? detail[..1000] : detail });
+        var (entity, entityId) = d.SourceKind == InvoiceEInvoicing.Kind ? ("invoice", d.SourceId) : TradeEInvoicing.IsTrade(d.SourceKind) ? ("tradeinvoice", d.SourceId) : ("einvoice", d.Id);
+        db.Audit.Add(new AuditEntry { At = DateTimeOffset.UtcNow, UserId = d.CreatedBy, Entity = entity, EntityId = entityId, Action = action, Detail = detail.Length > 1000 ? detail[..1000] : detail });
         await db.SaveChangesAsync(ct);
     }
 }
@@ -170,5 +171,6 @@ public class EInvoiceWorker(IServiceScopeFactory scopes, OwnerDb owner, IConfigu
             catch (DomainException) { }   // data missing: listed on the monitoring page until it is completed
         }
         await sp.GetRequiredService<NoteEInvoicing>().SweepAsync(zdb, p, ct);   // credit / debit notes of the books
+        await sp.GetRequiredService<TradeEInvoicing>().SweepAsync(zdb, p, ct);  // trade invoices (CI / SI / YI) and the credit notes of cancelled ones
     }
 }

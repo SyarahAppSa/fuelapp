@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Ban, CircleDollarSign, FileUp, Paperclip, Pencil, Plus, Search, Send, type LucideIcon } from 'lucide-react'
 import { api, post, upload, type Me } from '../../api'
 import '../../ds/pages-trade.css'
+import { EInvoiceCard } from '../EInvoicing'
 import {
   Alert, Badge, Button, Card, CellText, DataTable, DateCell, DocExport, EmptyState, ExportButton, FactList, Field, ListCard, Modal, PageHeader, Skeleton, StatStrip, StatTile, StatusTabs,
   filterText, useToast, type Column, type XField,
@@ -238,7 +239,7 @@ export const invCols: Column<TradeInv>[] = [
 interface InvDetail {
   invoice: TradeInv; createdBy?: string; issuedBy?: string
   receipts: { id: string; amount: number; date: string; method?: string; ref?: string; by?: string }[]
-  events: { id: string; key: string; kind: string; date: string; net: number; vat: number; total: number; lines: number }[]
+  events: { id: string; key: string; kind: string; date: string; net: number; vat: number; total: number; lines: number; glStatus?: string; entryNo?: string; glProblem?: string }[]
   can: { issue: boolean; cancel: boolean; collect: boolean }
 }
 const MOD_BACK: Record<string, [string, string]> = { customs: ['التخليص الجمركي', '/customs/invoices'], shipping: ['الشحن الدولي', '/shipping/invoices'], yards: ['ساحات التخزين', '/yards/invoices'] }
@@ -248,7 +249,7 @@ const INV_FIELDS: XField[] = INV_X.map(c => ({ ...c, path: `invoice.${c.path}`, 
 export function TradeInvoiceView() {
   const { id } = useParams()
   const q = useQuery({ queryKey: ['trade', 'invoice', id], queryFn: () => api<InvDetail>(`/api/trade/invoices/${id}`) })
-  const { busy, err, act } = useAct([['trade']])
+  const { busy, err, act } = useAct([['trade'], ['einvoicing']])
   const [mode, setMode] = useState<'' | 'collect' | 'cancel'>('')
   const d = q.data, i = d?.invoice
   if (q.isError) return <Alert tone="crit">{(q.error as Error).message}</Alert>
@@ -294,6 +295,7 @@ export function TradeInvoiceView() {
         i.periodFrom ? { k: 'الفترة', v: <span className="num">{day(i.periodFrom)} — {day(i.periodTo)}</span> } : null,
         { k: 'أنشأها', v: d.createdBy ?? '—' }, d.issuedBy ? { k: 'اعتمدها', v: d.issuedBy } : null, i.cancelReason ? { k: 'سبب الإلغاء', v: i.cancelReason } : null, i.note ? { k: 'ملاحظة', v: i.note } : null,
       ]} /></Card>
+      {i.status !== 'Draft' && <EInvoiceCard path={`/api/trade/invoices/${id}/einvoice`} />}
       <Card title="البنود" flush><div className="ds-list"><DataTable className="ds-table stack" rows={i.lines} rowKey={l => String(l.no)} rowAttrs={l => ({ 'data-line': l.serviceType })} columns={[
         { key: 'd', header: 'البيان', sm: 'lead', render: l => <CellText main={l.description} sub={l.passThrough ? 'مصروف مسترد' : l.serviceType} /> },
         { key: 'q', header: 'الكمية', num: true, render: l => l.qty },
@@ -308,10 +310,12 @@ export function TradeInvoiceView() {
       <Card title="الأحداث المحاسبية" sub="ما رُفع لوحدة المحاسبة (حدث واحد لكل عملية)" flush>{d.events.length === 0 ? <EmptyState title="لا أحداث بعد (المسودة لا ترحّل)." /> : <div className="ds-list"><DataTable className="ds-table stack" rows={d.events} rowKey={e => e.id} rowAttrs={e => ({ 'data-event': e.kind })} columns={[
         { key: 'k', header: 'الحدث', sm: 'lead', render: e => <CellText main={EVENT_LABEL[e.kind] ?? e.kind} sub={e.key} /> }, { key: 'd', header: 'التاريخ', render: e => <span className="num">{day(e.date)}</span> },
         { key: 'n', header: 'الصافي', num: true, render: e => money(e.net) }, { key: 'v', header: 'الضريبة', num: true, render: e => money(e.vat) }, { key: 't', header: 'الإجمالي', num: true, render: e => money(e.total) },
+        { key: 'g', header: 'الدفاتر', render: e => <span data-gl={e.glStatus}>{e.entryNo ? <span className="num">{e.entryNo}</span> : <span className="sub" title={e.glProblem ?? undefined}>{GL_LABEL[e.glStatus ?? ''] ?? '—'}</span>}</span> },
       ]} /></div>}</Card>
     </div>
   )
 }
+const GL_LABEL: Record<string, string> = { posted: 'مرحّل', 'pending-gl': 'بانتظار الدفاتر', history: 'قبل بداية الترحيل' }
 export const EVENT_LABEL: Record<string, string> = { Revenue: 'إيراد', Disbursement: 'مصروف على حساب العميل', Cost: 'تكلفة', Receipt: 'تحصيل', Reversal: 'عكس قيد' }
 
 // ───────────── statement, balances, events ─────────────

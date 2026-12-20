@@ -62,13 +62,18 @@ const docXml = (id: string, no: string, cleared = false) => download(`/api/einvo
 
 /* ── «متابعة الفوترة الإلكترونية» ─────────────────────────────────────────── */
 
+/** the source page of an e-document: customer invoices, the books' notes, trade invoices (CI / SI / YI) and their credit notes */
+const SOURCE_LINK: Record<string, (id: string) => string> = {
+  invoice: id => `/invoices/${id}`, 'credit-note': id => `/accounting/notes/${id}`, 'debit-note': id => `/accounting/notes/${id}`,
+  'trade-invoice': id => `/trade/invoices/${id}`, 'trade-credit-note': id => `/trade/invoices/${id}`,
+}
 const TABS: Record<string, string> = { pending: 'بانتظار الإرسال', cleared: 'معتمدة', reported: 'مُبلّغ عنها', rejected: 'مرفوضة', warnings: 'بتحذيرات', overdue: 'متأخرة الإبلاغ', needs: 'تحتاج بيانات' }
 const KINDS: Record<string, string> = { Invoice: 'فواتير', CreditNote: 'إشعارات دائنة', DebitNote: 'إشعارات مدينة' }
 
 function docColumns(open: (r: EDocRow) => void): Column<EDocRow>[] {
   return [
     { key: 'no', header: 'المستند', sm: 'lead', render: r => <span className="sl-lane">
-      {r.sourceKind === 'invoice' || r.sourceKind === 'credit-note' || r.sourceKind === 'debit-note' ? <Link className="num" to={r.sourceKind === 'invoice' ? `/invoices/${r.sourceId}` : `/accounting/notes/${r.sourceId}`} onClick={e => e.stopPropagation()}><b>{r.sourceNo}</b></Link> : <b className="num">{r.sourceNo}</b>}
+      {SOURCE_LINK[r.sourceKind] ? <Link className="num" to={SOURCE_LINK[r.sourceKind](r.sourceId)} onClick={e => e.stopPropagation()}><b>{r.sourceNo}</b></Link> : <b className="num">{r.sourceNo}</b>}
       <span>{r.typeLabel}{r.originalNo && <> على <span className="num">{r.originalNo}</span></>}</span></span> },
     { key: 'b', header: 'المشتري', wrap: true, render: r => r.buyerName ?? <span className="sub">—</span> },
     { key: 'd', header: 'التاريخ', render: r => <span className="num">{shortDate(r.issuedAt)}</span> },
@@ -156,7 +161,7 @@ export function DocDrawer({ id, onClose, edit }: { id: string | null; onClose: (
   const q = useQuery({ queryKey: ['einvoicing', 'document', id], queryFn: () => api<DocDetail>(`/api/einvoicing/documents/${id}`), enabled: !!id })
   useEffect(() => { act.clear() }, [id])   // eslint-disable-line react-hooks/exhaustive-deps
   const x = q.data, r = x?.document
-  const retryable = r && (r.status === 'Pending' || (r.status === 'Rejected' && ['invoice', 'credit-note', 'debit-note'].includes(r.sourceKind)))
+  const retryable = r && (r.status === 'Pending' || (r.status === 'Rejected' && ['invoice', 'credit-note', 'debit-note', 'trade-invoice', 'trade-credit-note'].includes(r.sourceKind)))
   return (
     <Drawer open={!!id} onClose={onClose} width={640} title={r ? `${r.typeLabel} ${r.sourceNo}` : 'المستند الإلكتروني'} footer={r && <span className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
       <Button icon={FileText} onClick={() => act.run(() => docPdf(r.id, r.sourceNo), 'نُزّلت النسخة المقروءة.')}>النسخة المقروءة PDF</Button>
@@ -227,19 +232,24 @@ export function DocDrawer({ id, onClose, edit }: { id: string | null; onClose: (
 
 /* ── e-invoice card on the invoice page ──────────────────────────────────── */
 
+type CardDoc = Pick<EDocRow, 'id' | 'status' | 'statusLabel' | 'typeLabel' | 'simplified' | 'environment' | 'environmentLabel' | 'icv' | 'uuid' | 'attempt' | 'tries' | 'lastError' | 'acceptedAt' | 'firstSentAt' | 'warnings' | 'errors' | 'hasCleared'> & { hash?: string }
 interface InvoiceEInvoice {
   configured: boolean; canSend: boolean; issued: boolean; problems: string[]
-  document: (Pick<EDocRow, 'id' | 'status' | 'statusLabel' | 'typeLabel' | 'simplified' | 'environment' | 'environmentLabel' | 'icv' | 'uuid' | 'attempt' | 'tries' | 'lastError' | 'acceptedAt' | 'firstSentAt' | 'warnings' | 'errors' | 'hasCleared'> & { hash: string }) | null
+  document: CardDoc | null
+  /** trade invoices: the credit note of a cancelled e-invoiced invoice, and the disbursements kept outside the tax invoice */
+  credit?: CardDoc | null; cancelled?: boolean; disbursementsOutside?: number
 }
 
-export function EInvoiceCard({ invoiceId }: { invoiceId: string }) {
+/** The e-invoice of a customer invoice (default) or of another source page (`path`: GET for the status, POST to send — e.g. a trade invoice). */
+export function EInvoiceCard({ invoiceId, path }: { invoiceId?: string; path?: string }) {
   const act = useAction()
   const [open, setOpen] = useState(false)
-  const q = useQuery({ queryKey: ['einvoicing', 'invoice', invoiceId], queryFn: () => api<InvoiceEInvoice>(`/api/invoices/${invoiceId}/einvoice`) })
+  const url = path ?? `/api/invoices/${invoiceId}/einvoice`
+  const q = useQuery({ queryKey: ['einvoicing', 'invoice', url], queryFn: () => api<InvoiceEInvoice>(url) })
   const x = q.data
   if (!x || (!x.configured && !x.document)) return null
-  const d = x.document
-  const send = () => act.run(() => post(`/api/invoices/${invoiceId}/einvoice`), 'أُرسلت الفاتورة إلى الهيئة.')
+  const d = x.document, c = x.credit
+  const send = () => act.run(async () => { await post(url); await q.refetch() }, x.cancelled ? 'أُرسل الإشعار الدائن إلى الهيئة.' : 'أُرسلت الفاتورة إلى الهيئة.')
   return (
     <Card title="الفوترة الإلكترونية (فاتورة)" className="noprint" data-einvoice={d?.status ?? 'none'} actions={<Link to="/einvoicing" className="sub">متابعة الفوترة الإلكترونية</Link>}>
       {act.banner}
@@ -271,6 +281,13 @@ export function EInvoiceCard({ invoiceId }: { invoiceId: string }) {
         </div>
         <DocDrawer id={open ? d.id : null} onClose={() => setOpen(false)} edit={x.canSend} />
       </>}
+      {!!x.disbursementsOutside && <p className="sub" data-einv-outside={x.disbursementsOutside}>المصروفات المستردة نيابة عن العميل ({sr(x.disbursementsOutside)}) خارج الفاتورة الضريبية الإلكترونية: لا تخضع للضريبة ولا تُكتب مع البنود الخاضعة.</p>}
+      {x.cancelled && d && d.status !== 'Rejected' && <div data-einv-credit={c?.status ?? 'none'} style={{ marginTop: 8 }}>
+        <b>الإشعار الدائن لإلغاء الفاتورة:</b>{' '}
+        {c ? <><Badge tone={DOC_TONE[c.status]} dot>{c.statusLabel}</Badge> <span className="num sub">ICV {c.icv}</span>
+          {x.canSend && (c.status === 'Pending' || c.status === 'Rejected') && <Button size="sm" variant="primary" icon={RefreshCw} loading={act.busy} onClick={send}>{c.status === 'Pending' ? 'إعادة المحاولة' : 'إعادة الإصدار بعد التصحيح'}</Button>}</>
+          : x.canSend ? <Button size="sm" variant="primary" icon={Send} loading={act.busy} onClick={send}>إرسال الإشعار الدائن</Button> : <span className="sub">يُرسل مع الدفعة التالية.</span>}
+      </div>}
     </Card>
   )
 }

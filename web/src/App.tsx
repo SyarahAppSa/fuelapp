@@ -61,6 +61,7 @@ import AcctJournal, { AcctAccounts, JournalForm, JournalView } from './pages/Acc
 import AcctReports from './pages/AcctReports'
 import AcctParties, { AcctCredit, AcctNotes, NoteView } from './pages/AcctParties'
 import AcctPayroll from './pages/AcctPayroll'
+import { AcctTradeEvents } from './pages/AcctModuleEvents'
 import AcctVouchers, { AcctCashCustody, AcctCheques, AcctFacilities, VoucherView } from './pages/AcctTreasury'
 import AcctBanks, { AcctReconciliation, AcctVat } from './pages/AcctBank'
 import AcctAssets, { AcctBudgets, AcctCurrencies, AcctOverhead } from './pages/AcctPlanning'
@@ -313,6 +314,7 @@ function Layout() {
             <Route path="/accounting/notes/:id" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><NoteView /></Gate> : <Navigate to="/" replace />} />
             <Route path="/accounting/credit" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><AcctCredit /></Gate> : <Navigate to="/" replace />} />
             <Route path="/accounting/payroll-events" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><AcctPayroll /></Gate> : <Navigate to="/" replace />} />
+            <Route path="/accounting/trade-events" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><AcctTradeEvents /></Gate> : <Navigate to="/" replace />} />
             <Route path="/accounting/vouchers" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><AcctVouchers /></Gate> : <Navigate to="/" replace />} />
             <Route path="/accounting/vouchers/:id" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><VoucherView /></Gate> : <Navigate to="/" replace />} />
             <Route path="/accounting/banks" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><AcctBanks /></Gate> : <Navigate to="/" replace />} />

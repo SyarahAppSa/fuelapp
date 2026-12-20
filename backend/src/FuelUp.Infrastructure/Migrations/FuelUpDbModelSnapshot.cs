@@ -9319,6 +9319,19 @@ namespace FuelUp.Infrastructure.Migrations
                         .HasColumnType("date")
                         .HasColumnName("date");
 
+                    b.Property<string>("EntryNo")
+                        .HasColumnType("text")
+                        .HasColumnName("entry_no");
+
+                    b.Property<string>("GlProblem")
+                        .HasColumnType("text")
+                        .HasColumnName("gl_problem");
+
+                    b.Property<string>("GlStatus")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("gl_status");
+
                     b.Property<string>("Key")
                         .IsRequired()
                         .HasColumnType("text")
@@ -9347,6 +9360,10 @@ namespace FuelUp.Infrastructure.Migrations
                         .HasColumnType("text")
                         .HasColumnName("party");
 
+                    b.Property<DateTimeOffset?>("PostedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("posted_at");
+
                     b.Property<Guid>("SourceId")
                         .HasColumnType("uuid")
                         .HasColumnName("source_id");
@@ -9371,6 +9388,9 @@ namespace FuelUp.Infrastructure.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_trade_accounting_events");
+
+                    b.HasIndex("GlStatus")
+                        .HasDatabaseName("ix_trade_accounting_events_gl_status");
 
                     b.HasIndex("SourceId")
                         .HasDatabaseName("ix_trade_accounting_events_source_id");

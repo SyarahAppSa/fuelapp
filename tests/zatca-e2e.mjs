@@ -141,6 +141,58 @@ if (!SANDBOX) {
     ok(je.length === 1 && Math.abs(je[0].totalDebit - 115) < 0.01, `its accounting effect posted exactly once (${je.map(e => e.no).join(', ')})`, je);
     r = await A('GET', '/api/einvoicing/documents?kind=CreditNote');
     ok(r.j.rows.filter(x => x.sourceKind === 'credit-note' && x.sourceId === noteId).length === 1, 'the monitoring page lists it once, as the accounting note', r.j.rows.map(x => [x.sourceKind, x.sourceNo, x.status]));
+
+    // «التجارة واللوجستيات»: a customs invoice (service 1,000 + VAT, disbursement 500 paid on the customer's behalf) through the same connector;
+    // its entry: no revenue and no VAT on the disbursement (docs/ACCOUNTING.md §6ب, docs/ZATCA.md «فواتير التجارة»)
+    console.log('\n— trade invoice (customs) through the same connector');
+    const TL = async (kind, name, group) => (await A('POST', '/api/trade/lookups', { kind, name: `${name} ${tag}`, group, vatable: group === 'Service', seq: 0, isActive: true })).j?.id;
+    const port = await TL('trade.port', 'ميناء جدة الاختبار', 'Sea'), agent = await TL('trade.agent', 'وكيل الاختبار');
+    const one = (j) => j?.id ? j : Object.values(j ?? {}).find(v => v && typeof v === 'object' && v.id) ?? j;
+    const txn = one((await A('POST', '/api/customs/txns', { customerId, direction: 'Import', mode: 'Sea', docType: 'BL', docNo: `BL-Z-${tag}`, portId: port, agentId: agent, containers: [{ no: `ZTCU${tag}`.slice(0, 11), size: '40' }], packages: 1 })).j);
+    ok(!!txn?.id, `clearance ${txn?.no} for the same customer`, txn);
+    const ch = async (b) => (await A('POST', `/api/customs/txns/${txn?.id}/charges`, b)).s;
+    ok(await ch({ side: 'Revenue', name: 'أتعاب التخليص', qty: 1, rate: 1000, vatable: true }) === 200 && await ch({ side: 'Disbursement', name: 'رسوم جمركية مدفوعة نيابة عن العميل', qty: 1, rate: 500 }) === 200,
+      'service 1,000 (VAT) and a disbursement 500 (no VAT) on the clearance');
+    let ti = (await A('POST', '/api/customs/invoices', { txnIds: [txn?.id] })).j; ti = ti?.invoice ?? ti;
+    ok(ti?.total === 1650 && ti?.vat === 150 && ti?.passThrough === 500, `trade invoice ${ti?.no}: 1,000 + 150 VAT + 500 disbursement = 1,650`, ti);
+    r = await A('POST', `/api/trade/invoices/${ti?.id}/issue`);
+    ok(r.s === 200, `trade invoice ${ti?.no} issued`, r.j);
+    const tev = r.j?.events?.find(e => e.kind === 'Revenue');
+    ok(tev?.glStatus === 'posted' && !!tev.entryNo, `its revenue event posted once in the books (${tev?.entryNo})`, r.j?.events);
+    const tje = (await A('GET', `/api/accounting/journal?sourceType=trade-invoice&sourceId=${ti?.id}`)).j?.rows?.filter(e => e.sourceId === ti?.id) ?? [];
+    const tjd = tje[0] ? (await A('GET', `/api/accounting/journal/${tje[0].id}`)).j : null;
+    const tl = (code) => (tjd?.lines ?? []).filter(l => l.code === code);
+    ok(tje.length === 1 && tl('1110')[0]?.debit === 1650 && tl('4150').reduce((x, l) => x + l.credit, 0) === 1000 && tl('2160')[0]?.credit === 150 && tl('1170')[0]?.credit === 500 && !tl('1170')[0]?.taxCode,
+      'entry: AR 1,650 · revenue 1,000 · output VAT 150 · disbursement 500 to «مصروفات مستردة» — no revenue, no VAT, no tax code', tjd?.lines?.map(l => [l.code, l.debit, l.credit, l.taxCode]));
+    r = await A('GET', `/api/trade/invoices/${ti?.id}/einvoice`);
+    const tdoc = r.j?.document;
+    ok(tdoc?.status === 'Cleared' && !tdoc.simplified, `trade invoice cleared by the platform on issue (${tdoc?.statusLabel}, ICV ${tdoc?.icv})`, r.j);
+    summary.tradeInvoice = { no: ti?.no, status: tdoc?.status, icv: tdoc?.icv, total: tdoc?.total, vat: tdoc?.vat, outside: r.j?.disbursementsOutside, warnings: tdoc?.warnings, errors: tdoc?.errors };
+    r = await A('GET', '/api/einvoicing/documents');
+    ok(r.j.rows.filter(x => x.sourceKind === 'trade-invoice' && x.sourceId === ti?.id).length === 1, 'the monitoring page lists it once, as a trade invoice', r.j.rows.map(x => [x.sourceKind, x.sourceNo, x.status]));
+    // a second invoice (service only) issued then cancelled: the platform gets a credit note on it, and the books a linked reversal
+    ok(await ch({ side: 'Revenue', name: 'خدمة إضافية', qty: 2, rate: 100, vatable: true }) === 200, 'another service line');
+    let t2 = (await A('POST', '/api/customs/invoices', { txnIds: [txn?.id] })).j; t2 = t2?.invoice ?? t2;
+    r = await A('POST', `/api/trade/invoices/${t2?.id}/issue`);
+    ok(r.s === 200 && (await A('GET', `/api/trade/invoices/${t2?.id}/einvoice`)).j?.document?.status === 'Cleared', `${t2?.no} issued and cleared`);
+    r = await A('POST', `/api/trade/invoices/${t2?.id}/cancel`, { reason: 'إصدار خاطئ — اختبار الإلغاء' });
+    ok(r.s === 200 && r.j?.events?.some(e => e.kind === 'Reversal' && e.glStatus === 'posted'), `${t2?.no} cancelled: its reversal posted`, r.j?.events);
+    r = await A('GET', `/api/trade/invoices/${t2?.id}/einvoice`);
+    ok(r.j?.credit?.status === 'Cleared', `the cancellation reached the platform as a credit note on ${t2?.no} (${r.j?.credit?.statusLabel})`, r.j);
+    summary.tradeCreditNote = { no: `${t2?.no}-CN`, status: r.j?.credit?.status, icv: r.j?.credit?.icv, errors: r.j?.credit?.errors };
+    ok((await A('POST', `/api/trade/invoices/${ti?.id}/einvoice`)).j?.uuid === tdoc?.uuid, 're-sending the trade invoice returns the same e-document');
+    // a disbursements-only invoice: sent with its lines «خارج نطاق الضريبة» (category O, VATEX-SA-OOS); the books get no revenue and no VAT
+    // (on a clearance of its own: cancelling CI-…-0002 put its service line back to «مفتوح» on the first one)
+    const txn3 = one((await A('POST', '/api/customs/txns', { customerId, direction: 'Import', mode: 'Sea', docType: 'BL', docNo: `BL-Z3-${tag}`, portId: port, agentId: agent, containers: [{ no: `ZTCV${tag}`.slice(0, 11), size: '20' }], packages: 1 })).j);
+    ok((await A('POST', `/api/customs/txns/${txn3?.id}/charges`, { side: 'Disbursement', name: 'أجور ميناء مدفوعة نيابة عن العميل', qty: 1, rate: 300 })).s === 200, 'a lone disbursement 300 on another clearance');
+    let t3 = (await A('POST', '/api/customs/invoices', { txnIds: [txn3?.id] })).j; t3 = t3?.invoice ?? t3;
+    r = await A('POST', `/api/trade/invoices/${t3?.id}/issue`);
+    const t3e = (await A('GET', `/api/trade/invoices/${t3?.id}/einvoice`)).j;
+    ok(r.s === 200 && t3?.total === 300 && t3?.vat === 0 && t3e?.document?.status === 'Cleared' && t3e?.document?.vat === 0, `${t3?.no} (disbursements only, category O) cleared (${t3e?.document?.statusLabel})`, { t3, t3e });
+    const t3j = (await A('GET', `/api/accounting/journal?sourceType=trade-invoice&sourceId=${t3?.id}`)).j?.rows?.filter(e => e.sourceId === t3?.id) ?? [];
+    const t3d = t3j[0] ? (await A('GET', `/api/accounting/journal/${t3j[0].id}`)).j : null;
+    ok(t3j.length === 1 && (t3d?.lines ?? []).every(l => ['1110', '1170'].includes(l.code) && !l.taxCode), 'its entry: AR / «مصروفات مستردة» only — no revenue, no VAT', t3d?.lines?.map(l => [l.code, l.debit, l.credit, l.taxCode]));
+    summary.tradeDisbursementsOnly = { no: t3?.no, status: t3e?.document?.status, icv: t3e?.document?.icv, warnings: t3e?.document?.warnings, errors: t3e?.document?.errors };
   }
   r = await A('POST', '/api/einvoicing/test-documents', { kind: 'Invoice', simplified: true, amount: 230 });
   ok(r.s === 200 && r.j.status === 'Reported', `simplified invoice: ${r.j.statusLabel}`, r.j);

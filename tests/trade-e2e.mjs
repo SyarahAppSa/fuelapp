@@ -125,6 +125,32 @@ const revEv = evs.find(e => e.key === `invoice:${inv0.id}:issue`);
 const svcNet = revEv?.lines.filter(l => l.serviceType !== 'customs.disbursement').reduce((s, l) => s + l.net, 0);
 ok(revEv && near(svcNet, 1800) && near(revEv.vat, 270) && near(revEv.total, 6070) && near(revEv.net - svcNet, 4000), 'the issue event: services 1,800 + VAT 270, disbursement lines 4,000 (no VAT), total 6,070', revEv);
 ok(evs.filter(e => e.kind === 'Receipt').length === rcBefore + 1, 'the repeated receipt raised one event only');
+// ── the events in the books (docs/ACCOUNTING.md «التجارة»): before accounting is set up they wait «بانتظار الدفاتر»; «ترحيل المعلق» posts
+// them once, in order; the disbursement lines go to «مصروفات مستردة من العملاء» — never revenue, never VAT.
+{
+  const acctOn = (await G(admin, '/api/accounting/status')).j?.initialized;
+  const myEv = (await G(admin, '/api/accounting/trade-events?module=customs')).j?.rows?.find(e => e.key === `invoice:${inv0.id}:issue`);
+  if (!acctOn) {
+    ok(myEv?.status === 'pending-gl', 'accounting not set up yet: the invoice event waits «بانتظار الدفاتر» (backlog)', myEv);
+    const su = await P(admin, '/api/accounting/setup', { postingFrom: ksa(-30), yearStartMonth: 1 });
+    ok(su.s === 200, 'accounting set up (default chart with the trade accounts and rules)', su.j);
+  }
+  ok((await P(clerk, '/api/accounting/trade-events/post-pending')).s === 403, 'a trade clerk cannot post to the books (403)');
+  const pp = await P(admin, '/api/accounting/trade-events/post-pending');
+  ok(pp.s === 200 && pp.j.remaining === 0, `the backlog posted in order (${pp.j?.posted} events, ${pp.j?.remaining} left)`, pp.j);
+  const again = await P(admin, '/api/accounting/trade-events/post-pending');
+  ok(again.s === 200 && again.j.posted === 0, 'posting the backlog again posts nothing (one entry per event)', again.j);
+  const te = (await G(admin, `/api/accounting/journal?sourceType=trade-invoice&sourceId=${inv0.id}`)).j?.rows?.filter(e => e.sourceId === inv0.id) ?? [];
+  const jd = te[0] ? (await G(admin, `/api/accounting/journal/${te[0].id}`)).j : null;
+  const sum = (code, f) => (jd?.lines ?? []).filter(l => l.code === code).reduce((s, l) => s + l[f], 0);
+  ok(te.length === 1 && near(sum('1110', 'debit'), 6070) && near(sum('1170', 'credit'), 4000) && near(sum('2160', 'credit'), 270) && near(sum('4150', 'credit'), 1800)
+    && (jd?.lines ?? []).filter(l => l.code === '1170').every(l => !l.taxCode),
+    `invoice entry ${te[0]?.no}: AR 6,070 = clearance revenue 1,800 + VAT 270 + disbursements 4,000 to «مصروفات مستردة» (no revenue, no VAT, no tax code)`, jd?.lines?.map(l => [l.code, l.debit, l.credit, l.taxCode]));
+  const pr = (await G(admin, '/api/accounting/trade-events?module=customs')).j?.rows ?? [];
+  const dsb = pr.find(e => e.kind === 'Disbursement'), dj = dsb?.entryNo ? (await G(admin, `/api/accounting/journal?sourceType=trade-payreq&sourceId=${dsb.sourceId}`)).j?.rows?.[0] : null;
+  const dl = dj ? (await G(admin, `/api/accounting/journal/${dj.id}`)).j?.lines ?? [] : [];
+  ok(dl.length > 0 && dl.every(l => ['1170', '1102'].includes(l.code) && !l.taxCode), 'the duties paid for the customer: Dr «مصروفات مستردة» / Cr bank — no expense, no input VAT', dl.map(l => [l.code, l.debit, l.credit]));
+}
 const pdf = await fetch(`${process.env.API || 'http://127.0.0.1:5004'}/api/trade/invoices/${inv0.id}/pdf`, { headers: { authorization: 'Bearer ' + clerk } });
 ok(pdf.status === 200 && (pdf.headers.get('content-type') ?? '').includes('pdf'), 'official PDF of the invoice');
 await pdf.arrayBuffer();

@@ -192,6 +192,14 @@ public class TradeAccountingEvent : Entity
     public decimal Total { get; set; }
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
     public Guid CreatedBy { get; set; }
+    /// <summary>
+    /// «في الدفاتر» (docs/ACCOUNTING.md §6ب): pending-gl until the posting engine journalises the event under its key (posted, with the entry number),
+    /// or history when it is dated before «بداية الترحيل» (covered by the opening balances, never posted). GlProblem: why it waits.
+    /// </summary>
+    public string GlStatus { get; set; } = "pending-gl";
+    public string? EntryNo { get; set; }
+    public DateTimeOffset? PostedAt { get; set; }
+    public string? GlProblem { get; set; }
 }
 
 public class TradeAccountingLine

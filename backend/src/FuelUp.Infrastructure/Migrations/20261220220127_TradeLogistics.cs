@@ -450,6 +450,10 @@ namespace FuelUp.Infrastructure.Migrations
                     total = table.Column<decimal>(type: "numeric(14,2)", nullable: false),
                     created_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
                     created_by = table.Column<Guid>(type: "uuid", nullable: false),
+                    gl_status = table.Column<string>(type: "text", nullable: false),
+                    entry_no = table.Column<string>(type: "text", nullable: true),
+                    posted_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
+                    gl_problem = table.Column<string>(type: "text", nullable: true),
                     company_id = table.Column<Guid>(type: "uuid", nullable: false)
                 },
                 constraints: table =>
@@ -842,6 +846,11 @@ namespace FuelUp.Infrastructure.Migrations
                 table: "trade_accounting_events",
                 columns: new[] { "company_id", "key" },
                 unique: true);
+
+            migrationBuilder.CreateIndex(
+                name: "ix_trade_accounting_events_gl_status",
+                table: "trade_accounting_events",
+                column: "gl_status");
 
             migrationBuilder.CreateIndex(
                 name: "ix_trade_accounting_events_source_id",

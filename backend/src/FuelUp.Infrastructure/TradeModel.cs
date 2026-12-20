@@ -33,7 +33,7 @@ public static class TradeModel
             e.Property(x => x.VatRate).HasColumnType("numeric(6,4)");
         });
         b.Entity<TradeReceipt>(e => { e.ToTable("trade_receipts"); e.HasIndex(x => x.InvoiceId); e.HasIndex(x => new { x.CompanyId, x.ClientId }).IsUnique(); });
-        b.Entity<TradeAccountingEvent>(e => { e.ToTable("trade_accounting_events"); e.HasIndex(x => new { x.CompanyId, x.Key }).IsUnique(); e.HasIndex(x => x.SourceId); Json(e.Property(x => x.Lines)); });
+        b.Entity<TradeAccountingEvent>(e => { e.ToTable("trade_accounting_events"); e.HasIndex(x => new { x.CompanyId, x.Key }).IsUnique(); e.HasIndex(x => x.SourceId); e.HasIndex(x => x.GlStatus); Json(e.Property(x => x.Lines)); });
         b.Entity<TradeCharge>(e =>
         {
             e.ToTable("trade_charges"); e.HasIndex(x => new { x.OwnerType, x.OwnerId }); e.HasIndex(x => x.InvoiceId); e.HasIndex(x => x.PaymentRequestId);

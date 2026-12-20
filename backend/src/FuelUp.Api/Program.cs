@@ -85,7 +85,8 @@ builder.Services.AddScoped<SessionService>();
 builder.Services.AddScoped<TradeEvents>();
 builder.Services.AddScoped<TradeInvoiceService>();
 builder.Services.AddScoped<TradeChargeService>();
-builder.Services.AddScoped<ITradeAccounting, NoopTradeAccounting>();
+builder.Services.AddScoped<TradeGlPosting>();
+builder.Services.AddScoped<ITradeAccounting>(sp => sp.GetRequiredService<TradeGlPosting>());   // trade events → general ledger, same key (AccountingTrade.cs)
 builder.Services.AddSingleton<IFasahGateway, FasahNotConnected>();
 builder.Services.AddSingleton<TokenService>();
 builder.Services.AddSingleton<MfaService>();
