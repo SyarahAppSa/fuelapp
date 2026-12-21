@@ -3,6 +3,9 @@
 //   the OFL font IBM Plex Sans Arabic embedded (no host fonts), the number and Arabic labels extractable as text (pdftotext, when installed),
 //   an issued invoice of a company with a VAT number titled «فاتورة ضريبية مبسطة» with the ZATCA QR caption, without it a plain «فاتورة»;
 //   a driver account is refused (403); every download is one audit row «تنزيل PDF رسمي»; the company settings check the VAT number and logo.
+//   Portals (GET /api/portal/…/pdf): a carrier gets its own carrier bill, a contractor the issued invoices, offered quotes and certificates of its
+//   sites, a consultant the certificates of its contracts (200 application/pdf); another carrier's / customer's / contract's record → 404, an office
+//   …/pdf from a portal account → 403; the portal downloads are audited and marked «البوابة»; the portal pages' «PDF رسمي» buttons download them.
 //   Browser: the «PDF رسمي» button on the quote page downloads the server PDF; a driver name in «البيانات الأساسية» opens «ملف السائق»
 //   (trucks, trips, allowance statement); a row of «ردود السائقين» opens its drawer.
 // Needs the web build in backend/src/FuelUp.Api/wwwroot and psql access to the API's database (audit check), like exports-web.mjs:
@@ -88,6 +91,68 @@ for (const [kind, rec] of docs) {
   const r = await pdf(drv, `/api/${kind}/${idOf(rec)}/pdf`);
   ok(r.s === 403, `driver account: ${kind} PDF refused (${r.s})`);
 }
+
+// ── the portals: GET /api/portal/…/pdf, scoped to the account's own carrier, sites or contracts ───────────────────────
+//   carrier → its own carrier bills; contractor → issued invoices and offered quotes of its sites, certificates of its contracts sent for review;
+//   consultant → certificates of the contracts bound to it. Someone else's record → 404; an office …/pdf from a portal account → 403.
+const tag = Date.now().toString(36).slice(-5);
+const mkUser = async (username, role, scope, password) => {
+  const r = await call(admin, 'POST', '/api/users', { username, displayName: username, password, role, ...scope });
+  ok(r.s === 200, `admin creates the portal account ${username} (${role})`, r.j);
+  return (await login(username, password)).token;
+};
+const billRec = bill.carrierId ? bill : (await G(admin, `/api/carrier-bills/${idOf(bill)}`)).j.bill;
+const certContract = (await G(admin, `/api/contracts/${cert.contractId}`)).j.contract;
+const offered = quotes.find(q => ['Approved', 'Converted', 'Expired'].includes(q.status));
+const internal = quotes.find(q => ['Draft', 'Rejected'].includes(q.status));
+const submitted = certs.find(c => c.status !== 'Draft' && c.contractId === cert.contractId) ?? cert;
+ok(billRec?.carrierId && certContract?.customerId && offered && issued.customerId, `portal scope: carrier of ${noOf(bill)}, customer of ${certContract?.no}, offered quote ${offered?.no}, invoice ${issued?.no}`);
+const otherSite = (await call(admin, 'POST', '/api/master/customers', { name: `موقع آخر PDF ${tag}`, project: 'مشروع آخر', site: 'الدمام' })).j;
+const otherCarrier = (await call(admin, 'POST', '/api/carriers', { name: `ناقل آخر PDF ${tag}`, approved: true })).j;
+const otherContract = (await call(admin, 'POST', '/api/contracts', { customerId: otherSite.id, title: `عقد آخر PDF ${tag}`, from: new Date().toISOString().slice(0, 10), to: null, paymentDays: 30, status: 'Active' })).j;
+const PT = {
+  carrier: await mkUser(`pdf.carrier.${tag}`, 'Carrier', { carrierId: billRec.carrierId }, 'Pdf-Carrier-Pass-2026x'),
+  contractor: await mkUser(`pdf.contractor.${tag}`, 'Contractor', { siteIds: [...new Set([issued.customerId, offered.customerId, certContract.customerId])] }, 'Pdf-Contractor-Pass-2026x'),
+  consultant: await mkUser(`pdf.consultant.${tag}`, 'Consultant', { contractIds: [cert.contractId] }, 'Pdf-Consultant-Pass-2026x'),
+  otherCarrier: await mkUser(`pdf.carrier2.${tag}`, 'Carrier', { carrierId: otherCarrier.id }, 'Pdf-Carrier2-Pass-2026x'),
+  otherContractor: await mkUser(`pdf.contractor2.${tag}`, 'Contractor', { siteIds: [otherSite.id] }, 'Pdf-Contractor2-Pass-2026x'),
+  otherConsultant: await mkUser(`pdf.consultant2.${tag}`, 'Consultant', { contractIds: [otherContract.id] }, 'Pdf-Consultant2-Pass-2026x'),
+};
+const own = [
+  ['carrier', `/api/portal/carrier/bills/${idOf(bill)}/pdf`, noOf(bill), 'فاتورة ناقل'],
+  ['contractor', `/api/portal/invoices/${idOf(issued)}/pdf`, noOf(issued), 'فاتورة'],
+  ['contractor', `/api/portal/quotes/${offered.id}/pdf`, offered.no, 'عرض سعر'],
+  ['contractor', `/api/portal/certificates/${submitted.id}/pdf`, submitted.no, 'مستخلص'],
+  ['consultant', `/api/portal/consultant/certificates/${submitted.id}/pdf`, submitted.no, 'مستخلص'],
+];
+for (const [who, path, no] of own) {
+  const r = await pdf(PT[who], path); downloads++;
+  ok(r.s === 200 && r.type.startsWith('application/pdf') && r.buf.subarray(0, 5).toString() === '%PDF-' && r.cd.includes(`${no}.pdf`) && /no-store/.test(r.cache),
+    `${who} portal: own document ${path.replace(/[0-9a-f-]{36}/, '{id}')} → ${r.s} ${r.type} (${r.cd.split("''").pop()})`);
+  if (pdftotext && r.s === 200) ok(text(r.buf).includes(no), `${who} portal: the PDF carries ${no}`);
+}
+const quotesList = await G(PT.contractor, '/api/portal/quotes');
+ok(quotesList.s === 200 && quotesList.j.some(q => q.id === offered.id) && quotesList.j.every(q => !['Draft', 'Rejected'].includes(q.status)) && quotesList.j.every(q => !('carrierRate' in q) && !('carrierName' in q)),
+  `contractor portal «عروض الأسعار»: ${quotesList.j?.length} offered quote(s) of its sites, no drafts or internal rejections, no carrier or carrier price`);
+const notMine = [
+  ['otherCarrier', `/api/portal/carrier/bills/${idOf(bill)}/pdf`, "another carrier's bill"],
+  ['otherContractor', `/api/portal/invoices/${idOf(issued)}/pdf`, "another customer's invoice"],
+  ['otherContractor', `/api/portal/quotes/${offered.id}/pdf`, "another customer's quote"],
+  ['otherContractor', `/api/portal/certificates/${submitted.id}/pdf`, "a certificate of another customer's contract"],
+  ['otherConsultant', `/api/portal/consultant/certificates/${submitted.id}/pdf`, 'a certificate of a contract not assigned to the consultant'],
+  ...(internal ? [['contractor', `/api/portal/quotes/${internal.id}/pdf`, `its own quote still internal (${internal.status})`]] : []),
+  ['contractor', '/api/portal/invoices/00000000-0000-0000-0000-000000000001/pdf', 'an unknown invoice'],
+];
+for (const [who, path, what] of notMine) { const r = await pdf(PT[who], path); ok(r.s === 404, `${who}: ${what} → ${r.s} (expected 404)`); }
+const office = [['carrier', `/api/carrier-bills/${idOf(bill)}/pdf`], ['contractor', `/api/invoices/${idOf(issued)}/pdf`], ['contractor', `/api/quotes/${offered.id}/pdf`],
+  ['contractor', `/api/certificates/${submitted.id}/pdf`], ['consultant', `/api/certificates/${submitted.id}/pdf`]];
+for (const [who, path] of office) { const r = await pdf(PT[who], path); ok(r.s === 403, `${who}: office endpoint ${path.replace(/[0-9a-f-]{36}/, '{id}')} → ${r.s} (expected 403)`); }
+const cross = [['carrier', `/api/portal/invoices/${idOf(issued)}/pdf`], ['contractor', `/api/portal/carrier/bills/${idOf(bill)}/pdf`], ['consultant', `/api/portal/certificates/${submitted.id}/pdf`],
+  ['contractor', `/api/portal/consultant/certificates/${submitted.id}/pdf`], ['driver', `/api/portal/invoices/${idOf(issued)}/pdf`]];
+for (const [who, path] of cross) { const r = await pdf(who === 'driver' ? drv : PT[who], path); ok(r.s === 403, `${who}: another portal's endpoint ${path.replace(/[0-9a-f-]{36}/, '{id}')} → ${r.s} (expected 403)`); }
+const portalAudit = sql(`select count(*) from audit where action = 'تنزيل PDF رسمي' and detail like '%البوابة%'`);
+ok(Number(portalAudit) === own.length, `audit: the ${own.length} portal downloads are marked «البوابة» (${portalAudit})`);
+
 const notFound = await pdf(admin, '/api/invoices/00000000-0000-0000-0000-000000000001/pdf');
 ok(notFound.s === 404, `unknown invoice → ${notFound.s}`);
 const audit1 = Number(sql(`select count(*) from audit where action = 'تنزيل PDF رسمي'`));
@@ -134,6 +199,37 @@ if (await row.count()) {
   const dt = (await drawer.count()) ? await drawer.innerText() : '';
   ok(/رد السائق/.test(dt), 'allowances: a row opens the «رد السائق» drawer');
 } else console.log('INFO no allowance rows: drawer not checked');
+// portal pages: the carrier's bill card and the contractor's «عروض الأسعار» / invoices / certificate each download their own «PDF رسمي»
+async function portalPage(user) {   // the sign-in endpoint is rate limited per client: a 429 is waited out and the form sent again
+  const c = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: 'ar-SA', timezoneId: 'Asia/Riyadh', acceptDownloads: true });
+  const p = await c.newPage(); p.on('pageerror', e => errors.push(e.message));
+  await p.goto(B + '/login');
+  for (let i = 0; ; i++) {
+    await p.fill('#u', user[0]); await p.fill('#p', user[1]);
+    const [res] = await Promise.all([p.waitForResponse(r => r.url().endsWith('/api/auth/login')), p.click('button.pri')]);
+    if (res.status() !== 429 || i > 10) break;
+    await new Promise(r => setTimeout(r, 15000));
+  }
+  await p.waitForSelector('#code'); await p.fill('#code', await nextCode(user[0])); await p.click('button.pri');
+  await p.waitForURL(u => /\/portal\//.test(u.pathname), { timeout: 20000 });
+  return p;
+}
+async function clickPdf(p, url, scope, no, label) {
+  await p.goto(B + url);
+  const b = p.locator(`${scope} [data-act="doc-pdf"]`).first();
+  await b.waitFor({ timeout: 15000 });
+  const [d] = await Promise.all([p.waitForEvent('download', { timeout: 30000 }), b.click()]);
+  const out = join(dir, `portal-${no}.pdf`); await d.saveAs(out);
+  ok(d.suggestedFilename().endsWith(`${no}.pdf`) && readFileSync(out).subarray(0, 5).toString() === '%PDF-', `${label}: «PDF رسمي» downloads ${d.suggestedFilename()}`);
+}
+const pc = await portalPage([`pdf.carrier.${tag}`, 'Pdf-Carrier-Pass-2026x']);
+await clickPdf(pc, '/portal/bills', `[data-bill="${noOf(bill)}"]`, noOf(bill), 'carrier portal «فواتيري ومدفوعاتي»');
+const pk = await portalPage([`pdf.contractor.${tag}`, 'Pdf-Contractor-Pass-2026x']);
+await clickPdf(pk, '/portal/quotes', `[data-quote="${offered.no}"]`, offered.no, 'contractor portal «عروض الأسعار»');
+await clickPdf(pk, '/portal/costs?from=2026-01-01&to=2027-12-31', `[data-invoice="${noOf(issued)}"]`, noOf(issued), 'contractor portal «تكلفة المواقع» invoice row');
+await clickPdf(pk, `/portal/certificates/${submitted.id}`, '', submitted.no, 'contractor portal certificate page');
+const pn = await portalPage([`pdf.consultant.${tag}`, 'Pdf-Consultant-Pass-2026x']);
+await clickPdf(pn, `/portal/review/${submitted.id}`, '', submitted.no, 'consultant portal certificate page');
 await browser.close();
 ok(errors.length === 0, `no page errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
 

@@ -10,7 +10,8 @@ import {
   ArrowRight, Building, Camera, ClipboardList, Coins, Droplet, Droplets, Handshake, History, Hourglass, Layers, Plus, Printer, Receipt, RefreshCw,
   Route, Scale, Signature, Timer, Trash2, Truck, Wrench,
 } from 'lucide-react'
-import { api, can, fmt, ksa, post, signed, upload, type TripView } from '../api'
+import { api, can, fmt, ksa, moduleOn, post, signed, upload, type TripView } from '../api'
+import TripFinanceCard from './AcctTripFinance'
 import { useMe } from '../App'
 import { DriverLink, formData, useAction, useBlobs, useDrivers, useVehicles } from '../ui'
 import { useCarriers, sr } from '../sales'
@@ -137,6 +138,7 @@ export default function TripPage() {
       {d.fillReport && <div className="tp-more"><Link to={`/fill-reports/${d.fillReport.id}`}>تقرير التعبئة <span className="num">{d.fillReport.no}</span></Link></div>}
     </Card>
     <ChargesCard d={d} />
+    {can(me, 'Accounting') && moduleOn(me, 'accounting') && <TripFinanceCard tripId={t.id} />}
     {d.can.costs && d.costs.length > 0 && <Card title="التكاليف المسجّلة على الرحلة" icon={Coins} flush>
       <DataTable rows={d.costs} rowKey={x => x.id} columns={[
         { key: 'k', header: 'النوع', sm: 'lead', render: x => <b>{x.kindLabel}</b> },

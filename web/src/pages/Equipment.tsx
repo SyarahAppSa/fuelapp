@@ -65,6 +65,7 @@ function Rate({ rate, norm, unit }: { rate?: number | null; norm?: number | null
     <b className="num">{n0(rate)}</b><small>{unit}{norm != null && <> · معيار <span className="num">{n0(norm)}</span></>}</small></span>
 }
 
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 export default function EquipmentList({ me: _me }: { me?: Me }) {
   const [sp, setSp] = useSearchParams()
   const nav = useNavigate()

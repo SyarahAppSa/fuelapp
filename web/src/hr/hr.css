@@ -1,0 +1,69 @@
+/* «الموارد البشرية والرواتب» pages (web/src/hr). Tokens only; every layout falls to one column at phone width. */
+.hr-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 14px; align-items: start }
+.hr-form.one { grid-template-columns: minmax(0, 1fr) }
+.hr-form > fieldset { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 14px; margin: 0; padding: 12px 14px 14px;
+  border: 1px solid var(--line); border-radius: var(--r-md); min-width: 0 }
+.hr-form > fieldset > legend { padding: 0 6px; font-weight: 700; color: var(--ink-2); font-size: var(--fs-sm) }
+.hr-form > fieldset > .hr-items, .hr-form > fieldset > p, .hr-form > fieldset > .hr-check { grid-column: 1 / -1 }
+.hr-form select, .hr-form textarea { width: 100%; min-width: 0 }
+.hr-check { display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-sm); color: var(--ink); cursor: pointer; min-height: 32px }
+.hr-check input { width: 18px; height: 18px; accent-color: var(--brand) }
+.hr-days { display: flex; flex-wrap: wrap; gap: 4px 14px }
+
+.hr-items { display: grid; gap: 8px }
+.hr-items-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 600; font-size: var(--fs-sm); color: var(--ink-2) }
+.hr-item { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto; gap: 8px; align-items: center }
+
+.hr-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 14px }
+.hr-grid2 > * { min-width: 0 }
+.hr-file { min-width: 0 }
+.hr-note { white-space: pre-wrap; margin: 0; color: var(--ink-2) }
+.hr-files { display: inline-flex; flex-wrap: wrap; gap: 4px 10px }
+.hr-files .linkish, .hr-file .linkish { border: 0; background: none; padding: 0; color: var(--brand); text-decoration: underline; cursor: pointer; font: inherit;
+  display: inline-flex; align-items: center; gap: 4px; overflow-wrap: anywhere; text-align: start }
+.hr-loading { padding: 32px 0; text-align: center; color: var(--ink-3) }
+.hr-errs { margin: 6px 0 0; padding-inline-start: 18px; font-size: var(--fs-sm) }
+.sl-actions { display: inline-flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end }
+
+/* the payroll run steps */
+.hr-flow { list-style: none; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; margin: 12px 0; padding: 0; counter-reset: s }
+.hr-flow li { counter-increment: s; display: grid; gap: 2px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface);
+  font-weight: 600; font-size: var(--fs-sm); color: var(--ink-3); min-width: 0 }
+.hr-flow li::before { content: counter(s); font-family: var(--f-num); font-size: var(--fs-xs) }
+.hr-flow li .sub { font-weight: 400; font-size: var(--fs-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.hr-flow li.done { background: var(--ok-soft); color: var(--ok); border-color: transparent }
+.hr-flow li.now { background: var(--brand-soft); color: var(--brand); border-color: var(--brand-line) }
+
+/* payslip items, instalments, posting lines */
+.hr-items-t { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: var(--fs-sm) }
+.hr-items-t th, .hr-items-t td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: start; overflow-wrap: anywhere }
+.hr-items-t th { color: var(--ink-3); font-weight: 600 }
+.hr-items-t .num { text-align: end; font-family: var(--f-num); white-space: nowrap }
+.hr-items-t tr.deduction td { color: var(--crit) }
+.hr-items-t tr.employer td, .hr-items-t tr.info td { color: var(--ink-3) }
+.hr-items-t tfoot th { color: var(--ink); border-bottom: 0 }
+
+/* leave calendar */
+.hr-cal { overflow-x: auto; max-width: 100%; display: grid; gap: 2px; padding-bottom: 4px }
+.hr-cal-row { display: grid; grid-template-columns: 150px repeat(31, minmax(18px, 1fr)); gap: 2px; align-items: center; min-width: 760px }
+.hr-cal-head { font-size: var(--fs-xs); color: var(--ink-3); text-align: center }
+.hr-cal-name { font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: start; position: sticky; inset-inline-start: 0; background: var(--surface); z-index: 1 }
+.hr-cal-d { display: inline-block; min-height: 22px; border-radius: var(--r-sm); background: var(--surface-2); font-family: var(--f-num) }
+.hr-cal-head .hr-cal-d { background: none; min-height: 0 }
+.hr-cal-head .hr-cal-d.we { color: var(--ink-3); opacity: .6 }
+.hr-cal-head .hr-cal-d.today { color: var(--brand); font-weight: 700 }
+.hr-cal-d.hol { background: var(--surface-3) }
+.hr-cal-d.on { background: var(--info) }
+.hr-cal-d.on.annual { background: var(--brand) }
+.hr-cal-d.on.sick { background: var(--crit) }
+.hr-cal-d.on.pend { background: var(--warn) }
+.hr-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 10px 0 0; font-size: var(--fs-xs); color: var(--ink-3) }
+.hr-legend .hr-cal-d { width: 14px; min-height: 14px }
+
+@media (max-width: 720px) {
+  .hr-form, .hr-form > fieldset, .hr-grid2 { grid-template-columns: minmax(0, 1fr) }
+  .hr-flow { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 3px }
+  .hr-flow li { padding: 6px 4px; font-size: var(--fs-xs) }
+  .hr-flow li .sub { display: none }
+  .hr-item { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto }
+}

@@ -15,7 +15,11 @@ type Level = 'None' | 'View' | 'Edit'
 interface UserRow { id: string; username: string; displayName: string; role: string; driverId?: string; carrierId?: string; siteIds?: string[]; contractIds?: string[]; isActive: boolean; mfaEnabled: boolean; lastLoginAt?: string; permissions: { section: string; level: Level }[] }
 
 const sections: [string, string][] = [['Ops', 'التشغيل والرحلات'], ['Moves', 'تقارير الحركة'], ['Approve', 'الاعتماد'], ['Assign', 'الإسناد'], ['Meters', 'العدادات'], ['Tracking', 'التتبع'],
-  ['Custody', 'العهد وقطع الغيار'], ['VehicleFile', 'ملف المركبة'], ['Costs', 'التكاليف'], ['Master', 'البيانات الأساسية'], ['Users', 'المستخدمون'], ['Driver', 'تطبيق السائق'], ['Export', 'التصدير'], ['Attendance', 'الحضور والانصراف (للمشرفين)'], ['FillReports', 'تقارير التعبئة (مراجعة واعتماد)'], ['Documents', 'وثائق المركبات والسائقين'], ['Sites', 'المواقع والخزانات'], ['Sales', 'المبيعات والعقود']]
+  ['Custody', 'العهد وقطع الغيار'], ['VehicleFile', 'ملف المركبة'], ['Costs', 'التكاليف'], ['Master', 'البيانات الأساسية'], ['Users', 'المستخدمون'], ['Driver', 'تطبيق السائق'], ['Export', 'التصدير'], ['Attendance', 'الحضور والانصراف (للمشرفين)'], ['FillReports', 'تقارير التعبئة (مراجعة واعتماد)'], ['Documents', 'وثائق المركبات والسائقين'], ['Sites', 'المواقع والخزانات'], ['Sales', 'المبيعات والعقود'], ['EInvoicing', 'الفوترة الإلكترونية (فاتورة)'],
+  ['Hr', 'الموارد البشرية (الملفات والإجازات والحضور)'], ['Payroll', 'الرواتب (اطلاع على المبالغ / إعداد)'], ['PayrollApprove', 'اعتماد الرواتب (اطلاع = مراجعة)'], ['PayrollPay', 'صرف الرواتب وملف البنك'],
+  ['Accounting', 'المحاسبة (دفاتر وقيود وتقارير)'], ['AcctReview', 'مراجعة القيود'], ['AcctApprove', 'اعتماد القيود والمستندات المالية'], ['AcctPost', 'الترحيل والعكس'], ['AcctPay', 'القبض والصرف'], ['AcctClose', 'إقفال الفترات والإعدادات المالية'],
+  ['Crm', 'علاقات العملاء'], ['Customs', 'التخليص الجمركي'], ['Shipping', 'الشحن الدولي'], ['Yards', 'ساحات التخزين'],
+  ['PurchaseRequest', 'طلبات الشراء'], ['PurchaseApprove', 'اعتماد المشتريات'], ['Purchasing', 'المشتريات (المشتري)'], ['Receiving', 'استلام المشتريات'], ['Warehouses', 'المستودعات (أمين المستودع)'], ['StockApprove', 'اعتماد تسويات المخزون'], ['Maintenance', 'الصيانة']]
 const secName = (s: string) => sections.find(x => x[0] === s)?.[1] ?? s
 /** A short list for the users table: all sections, or the first three and how many more (the full list is in the title and the matrix). */
 const brief = (ps: { section: string }[]) => ps.length >= sections.length ? 'كل الأقسام'
@@ -24,8 +28,12 @@ const brief = (ps: { section: string }[]) => ps.length >= sections.length ? 'ك�
 const groups: [string, [string, string][]][] = [
   ['التشغيل', [['Ops', 'التشغيل'], ['Assign', 'الإسناد'], ['Approve', 'الاعتماد'], ['Moves', 'تقارير الحركة'], ['Tracking', 'التتبع'], ['Sites', 'المواقع'], ['FillReports', 'تقارير التعبئة']]],
   ['الأسطول', [['VehicleFile', 'ملف المركبة'], ['Documents', 'الوثائق'], ['Meters', 'العدادات'], ['Driver', 'تطبيق السائق']]],
-  ['المبيعات والمال', [['Sales', 'المبيعات والعقود'], ['Custody', 'العهد'], ['Costs', 'التكاليف'], ['Export', 'التصدير']]],
+  ['المبيعات والمال', [['Sales', 'المبيعات والعقود'], ['Custody', 'العهد'], ['Costs', 'التكاليف'], ['EInvoicing', 'الفوترة الإلكترونية'], ['Export', 'التصدير']]],
+  ['المحاسبة', [['Accounting', 'المحاسبة'], ['AcctReview', 'المراجعة'], ['AcctApprove', 'الاعتماد المالي'], ['AcctPost', 'الترحيل'], ['AcctPay', 'القبض والصرف'], ['AcctClose', 'الإقفال']]],
+  ['المشتريات والمستودعات', [['PurchaseRequest', 'طلب شراء'], ['PurchaseApprove', 'اعتماد الشراء'], ['Purchasing', 'المشتري'], ['Receiving', 'الاستلام'], ['Warehouses', 'المستودعات'], ['StockApprove', 'اعتماد التسويات'], ['Maintenance', 'الصيانة']]],
   ['الإدارة', [['Master', 'البيانات الأساسية'], ['Users', 'المستخدمون'], ['Attendance', 'الحضور']]],
+  ['الموارد البشرية', [['Hr', 'الموارد البشرية'], ['Payroll', 'الرواتب'], ['PayrollApprove', 'اعتماد الرواتب'], ['PayrollPay', 'صرف الرواتب']]],
+  ['التجارة واللوجستيات', [['Crm', 'علاقات العملاء'], ['Customs', 'التخليص'], ['Shipping', 'الشحن الدولي'], ['Yards', 'الساحات']]],
 ]
 const roles: [string, string][] = [['Admin', 'مدير المنظومة'], ['OpsSupervisor', 'مشرف تشغيل'], ['Storekeeper', 'أمين مستودع'], ['Driver', 'سائق'], ['Viewer', 'اطلاع فقط'], ['Custom', 'مخصص'], ['Carrier', 'ناقل (بوابة)'], ['Contractor', 'مقاول (بوابة)'], ['Consultant', 'استشاري (بوابة)']]
 const USER_X: XField[] = [{ path: 'displayName', label: 'الاسم' }, { path: 'username', label: 'اسم المستخدم' }, { path: 'role', label: 'الدور', map: Object.fromEntries(roles) },

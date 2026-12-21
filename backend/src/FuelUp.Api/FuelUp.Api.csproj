@@ -23,6 +23,7 @@
   <ItemGroup>
     <ProjectReference Include="..\FuelUp.Infrastructure\FuelUp.Infrastructure.csproj" />
     <ProjectReference Include="..\FuelUp.Domain\FuelUp.Domain.csproj" />
+    <ProjectReference Include="..\FuelUp.Zatca\FuelUp.Zatca.csproj" />
   </ItemGroup>
 
   <ItemGroup>

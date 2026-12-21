@@ -64,15 +64,36 @@ builder.Services.AddScoped<PaymentService>();
 builder.Services.AddScoped<ContractService>();
 builder.Services.AddScoped<IContractSignature, ManualContractSignature>();   // e-signature hook: manual until a provider is connected (ContractSupport.cs)
 builder.Services.AddScoped<ProfitService>();
+builder.Services.AddScoped<PostingEngine>();
+builder.Services.AddScoped<IPostingService>(sp => sp.GetRequiredService<PostingEngine>());   // the posting seam for other modules (docs/ACCOUNTING.md)
+builder.Services.AddScoped<IStatementMailer, NoStatementMailer>();   // e-mail hook for statements: no provider yet
 builder.Services.AddScoped<ReconciliationBuilder>();
 builder.Services.AddScoped<DisruptionService>();
 builder.Services.AddScoped<SiteOverviewBuilder>();
 builder.Services.AddScoped<WorkService>();
+builder.Services.AddScoped<FuelUp.Api.Shell.NoticeService>();
+builder.Services.AddScoped<FuelUp.Api.Shell.BiService>();
+FuelUp.Api.Hr.HrModule.AddHr(builder.Services);   // الموارد البشرية والرواتب (Hr/HrModule.cs)
+builder.Services.AddScoped<FuelUp.Api.Hr.HrEventOutbox>();
+builder.Services.AddScoped<HrGlPosting>();
+builder.Services.AddScoped<FuelUp.Api.Hr.IPayrollPosting>(sp => sp.GetRequiredService<HrGlPosting>());   // payroll → general ledger, same key (AccountingPayroll.cs)
+builder.Services.AddScoped<InventoryGlPosting>();
+builder.Services.AddScoped<IInventoryAccounting>(sp => sp.GetRequiredService<InventoryGlPosting>());   // inventory / purchasing / service-center events → general ledger, same key (AccountingInventory.cs)
+builder.Services.AddScoped<InventoryService>();
+builder.Services.AddScoped<IRfqSender, NoRfqSender>();   // RFQ e-mail hook: none until a mail provider is connected
 builder.Services.AddSingleton(new OwnerDb(new DbContextOptionsBuilder<FuelUpDb>().UseNpgsql(Cs("Migrations") ?? runtimeCs).UseSnakeCaseNamingConvention().AddInterceptors(interceptor).Options));
 builder.Services.AddSingleton<DocumentAlertWorker>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<DocumentAlertWorker>());
+builder.Services.AddEInvoicing(runtimeCs);   // «الفوترة الإلكترونية» (FuelUp.Zatca, EInvoicingSupport.cs)
 builder.Services.AddScoped<ActorAccessor>();
 builder.Services.AddScoped<SessionService>();
+// «التجارة واللوجستيات» (docs/TRADE.md): shared billing / charges, the accounting-events sink (no-op until the accounting module plugs in) and the Fasah placeholder.
+builder.Services.AddScoped<TradeEvents>();
+builder.Services.AddScoped<TradeInvoiceService>();
+builder.Services.AddScoped<TradeChargeService>();
+builder.Services.AddScoped<TradeGlPosting>();
+builder.Services.AddScoped<ITradeAccounting>(sp => sp.GetRequiredService<TradeGlPosting>());   // trade events → general ledger, same key (AccountingTrade.cs)
+builder.Services.AddSingleton<IFasahGateway, FasahNotConnected>();
 builder.Services.AddSingleton<TokenService>();
 builder.Services.AddSingleton<MfaService>();
 builder.Services.AddSingleton<SecurityEvents>();
@@ -168,7 +189,9 @@ else if (MfaService.Exempt.Count > 0) app.Logger.LogWarning("Trial environment: 
     var tenant = new TenantContext();
     await using var owner = new FuelUpDb(opts, tenant);
     await owner.Database.MigrateAsync();
+    await EInvoicingSetup.MigrateAsync(ownerCs);   // its own tables and history, before hardening so they get row-level security too
     await DbHardening.ApplyAsync(owner, cfg["Database:AppRole"]);
+    await EInvoicingSetup.HardenAsync(ownerCs, cfg["Database:AppRole"]);
     if (cfg.GetValue<bool>("Seed:Demo")) await DemoSeeder.RunAsync(owner, tenant);
     await Bootstrap.RunAsync(owner, tenant, cfg, app.Logger);
     await PresetSync.RunAsync(owner, tenant, app.Logger);
@@ -184,6 +207,23 @@ else if (MfaService.Exempt.Count > 0) app.Logger.LogWarning("Trial environment: 
     {
         try { await LogisticsScenario.RunAsync(owner, tenant, cfg, app.Environment, app.Logger); }
         catch (Exception e) { app.Logger.LogError(e, "Logistics scenario failed"); tenant.Clear(); }
+    }
+    await FuelUp.Api.Hr.HrModule.StartAsync(owner, tenant, cfg, app.Environment, app.Logger);
+    await FinanceKit.RunAsync(owner, tenant, cfg, app.Logger);
+    if (cfg.GetValue<bool>("Seed:AccountingScenario"))
+    {
+        try { await AccountingScenario.RunAsync(owner, tenant, cfg, app.Environment, app.Logger); }
+        catch (Exception e) { app.Logger.LogError(e, "Accounting scenario failed"); tenant.Clear(); }
+    }
+    if (cfg.GetValue<bool>("Seed:TradeScenario"))
+    {
+        try { await TradeScenario.RunAsync(owner, tenant, cfg, app.Environment, app.Logger); }
+        catch (Exception e) { app.Logger.LogError(e, "Trade scenario failed"); tenant.Clear(); }
+    }
+    if (cfg.GetValue<bool>("Seed:PurchasingScenario"))
+    {
+        try { await PurchasingScenario.RunAsync(owner, tenant, cfg, app.Environment, app.Logger); }
+        catch (Exception e) { app.Logger.LogError(e, "Purchasing scenario failed"); tenant.Clear(); }
     }
     await WorkBoardDemo.RunAsync(owner, tenant, cfg, app.Logger);
     if (Cs("Migrations") is null)

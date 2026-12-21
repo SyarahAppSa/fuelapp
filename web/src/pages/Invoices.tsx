@@ -12,6 +12,7 @@ import { useAction } from '../ui'
 import { Badge, Button, Card, compact, DataTable, DateFilter, FactList, InsightBand, InsightCard, ListCard, PageHeader, RankBars, SearchInput, StatusTabs, Toolbar, useDebounced,
   DocExport, ExportButton, xcols, useSelection, filterText } from '../ds'
 import { PayModal, PaidBar, sr } from '../sales'
+import { EInvoiceCard } from './EInvoicing'
 import { InvoiceRows, STATE_TONE, invoiceColumns, type InvoiceListRow, type InvoiceTotals } from './ContractView'
 
 interface Register {
@@ -137,6 +138,7 @@ export function InvoiceView() {
             <tr><td colSpan={4}>الضريبة ({Math.round(inv.vatRate * 10000) / 100}%)</td><td className="num">{sr(inv.vat)}</td></tr>
             <tr><td colSpan={4}><b>الإجمالي ({inv.currency})</b></td><td className="num"><b>{sr(inv.total)}</b></td></tr></>} />
         </Card>
+        <EInvoiceCard invoiceId={inv.id} />
         {inv.status === 'Issued' && <Card flush title="التحصيل" actions={<PaidBar total={inv.total} paid={m.collected} />}>
           <DataTable rows={collections} rowKey={p => p.id} empty="لا تحصيل بعد." rowAttrs={p => ({ 'data-amount': String(p.amount) })} columns={[
             { key: 'd', header: 'التاريخ', sm: 'lead', render: p => <span className="num">{p.date}</span> },

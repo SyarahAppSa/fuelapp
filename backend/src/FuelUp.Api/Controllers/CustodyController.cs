@@ -1105,6 +1105,10 @@ public class CustodyController(FuelUpDb db, ActorAccessor actor, AuditWriter aud
         var w = await svc.WarehouseAsync(i.WarehouseId);
         return await Tx(async () =>
         {
+            // the weighted average of «المستودعات» moves with every costed receipt (docs/PURCHASING.md)
+            var onHand = await db.StockBalances.Where(x => x.CatalogId == c.Id).SumAsync(x => (decimal?)x.Qty) ?? 0;
+            var inCost = i.UnitCost ?? (c.AvgCost > 0 ? c.AvgCost : c.UnitCost ?? 0);
+            c.AvgCost = InventoryMath.WeightedAverage(onHand, c.AvgCost, i.Qty, inCost);
             await svc.AddStockAsync(c.Id, w.Id, i.Qty, Clean(i.Bin));
             if (i.UnitCost is { } uc) c.UnitCost = uc;
             LogQty(a, "stock-receive", c.Id, i.Qty, m => { m.ToWarehouseId = w.Id; m.UnitCost = i.UnitCost ?? c.UnitCost; m.Cost = (i.UnitCost ?? c.UnitCost) * i.Qty; m.Vendor = Clean(i.Supplier); m.DocRef = Clean(i.InvoiceNo); m.BatchNo = Clean(i.BatchNo); m.Note = Clean(i.Note); });

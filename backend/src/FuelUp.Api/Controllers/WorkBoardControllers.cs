@@ -19,16 +19,25 @@ public record OrderDocPolicyInput([MaxLength(10)] List<OrderDocRequirement> Requ
 /// readers of fleet readiness (operations, assignment, office truck file).
 /// </summary>
 [ApiController, Route("api/work"), Authorize]
-public class WorkController(ActorAccessor actor, WorkService work) : ControllerBase
+public class WorkController(ActorAccessor actor, WorkService work, FuelUp.Api.Shell.NoticeService notices) : ControllerBase
 {
     [HttpGet("inbox")]
     public async Task<IActionResult> Inbox([FromQuery, StringLength(40)] string? kind, [FromQuery] bool mine = false)
     {
         var a = await actor.GetAsync();
         var all = await work.InboxAsync(a);
+        // The ERP steps of the notification centre (approvals in accounting, payroll, purchasing, warehouses…) are actions too: the inbox and
+        // the bell list the same things. Only the computed kinds are taken (the user's own alert rows are already inbox items).
+        var (erp, _) = await notices.ComputeAsync(a);
+        all.AddRange(erp.Where(n => ShellRules.Kind(n.Kind) is not null).Select(n =>
+        {
+            var sev = n.Severity switch { "crit" => WorkRules.High, "warn" => WorkRules.Medium, _ => WorkRules.Low };
+            return new WorkItem(n.Key, n.Kind, n.KindLabel, n.Title, n.Text, n.Module, Guid.Empty, "", n.Link,
+                "أنت", null, "", null, n.Severity == "crit", sev, "act", null, [new WorkAction("open", "فتح", "link", n.Link)], n.At);
+        }));
         var counts = all.GroupBy(i => i.Kind).ToDictionary(g => g.Key, g => new
         {
-            label = WorkRules.Label(g.Key), total = g.Count(), act = g.Count(i => i.Relation == "act"), overdue = g.Count(i => i.Overdue && i.Relation == "act"),
+            label = ShellRules.Kind(g.Key)?.Label ?? WorkRules.Label(g.Key), total = g.Count(), act = g.Count(i => i.Relation == "act"), overdue = g.Count(i => i.Overdue && i.Relation == "act"),
         });
         var items = all.Where(i => (kind is null || i.Kind == kind) && (!mine || i.Relation == "act")).ToList();
         return Ok(new

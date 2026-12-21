@@ -1,0 +1,70 @@
+/* «التجارة واللوجستيات»: CRM, customs clearance, international shipping, storage yards. Tokens only (see ds/README.md). Prefix: trade- */
+
+/* ── module home ── */
+.trade-search { position: relative; max-width: 460px; width: 100% }
+.trade-search svg { position: absolute; inset-inline-start: 11px; top: 50%; transform: translateY(-50%); color: var(--ink-3); pointer-events: none }
+.trade-search input { padding-inline-start: 34px }
+.trade-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--sp-4); align-items: start; min-width: 0 }
+.trade-group { min-width: 0 }
+.trade-screens { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px }
+.trade-screens a { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border-radius: var(--r-sm); color: var(--ink); text-decoration: none; min-width: 0 }
+.trade-screens a:hover, .trade-screens a:focus-visible { background: var(--brand-soft) }
+.trade-screens svg { color: var(--brand); flex: none; margin-top: 2px }
+.trade-screens span { min-width: 0 }
+.trade-screens b { display: block; font-size: 14px; font-weight: 600 }
+.trade-screens small { display: block; color: var(--ink-3); font-size: var(--fs-xs, 12px); line-height: 1.5; overflow-wrap: anywhere }
+
+/* ── forms and repeated lines ── */
+.trade-line { padding: 10px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-2, var(--surface)) }
+.trade-pad { padding: var(--sp-3) var(--sp-4); border-bottom: 1px solid var(--line) }
+.trade-checks { display: flex; flex-wrap: wrap; gap: 6px 14px; max-height: 180px; overflow: auto; padding: 6px 2px }
+.trade-checks label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; font-size: 13px }
+.trade-checks input { width: auto; min-height: 0 }
+.trade-upload { cursor: pointer; display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap }
+.trade-upload select { width: auto; min-height: 30px; padding: 2px 6px; font-size: 12px }
+.trade-upload input[type=file] { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden }
+
+/* ── simple lists (files, history, links) ── */
+.trade-files { list-style: none; margin: 0; padding: 0 }
+.trade-files li { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; padding: 9px var(--sp-4); border-bottom: 1px solid var(--line); min-width: 0; overflow-wrap: anywhere }
+.trade-files li:last-child { border-bottom: 0 }
+.trade-files small { color: var(--ink-3) }
+
+/* ── report switcher ── */
+.trade-report-nav { display: flex; flex-wrap: wrap; gap: 6px }
+.trade-report-nav a { padding: 6px 12px; border: 1px solid var(--line); border-radius: var(--r-pill); color: var(--ink-2); text-decoration: none; font-size: 13px; background: var(--surface) }
+.trade-report-nav a.on { background: var(--brand); border-color: var(--brand); color: var(--brand-ink) }
+
+/* ── CRM pipeline board ── */
+.trade-board { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(220px, 1fr); gap: var(--sp-3); overflow-x: auto; padding-bottom: 6px; max-width: 100% }
+.trade-col { background: var(--surface-2, var(--surface)); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 10px; display: flex; flex-direction: column; gap: 8px; min-width: 0 }
+.trade-col h3 { margin: 0; font-size: 14px; display: flex; justify-content: space-between; gap: 8px }
+.trade-col h3 .num { color: var(--ink-3); font-weight: 500 }
+.trade-cardlet { display: flex; flex-direction: column; gap: 3px; padding: 9px 10px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); color: var(--ink); text-decoration: none; font-size: 13px; overflow-wrap: anywhere }
+.trade-cardlet:hover { border-color: var(--brand-line, var(--brand)) }
+.trade-cardlet.late { border-inline-start: 4px solid var(--crit) }
+.trade-cardlet small { color: var(--ink-3) }
+
+/* ── occupancy bar ── */
+.trade-bar { display: flex; align-items: center; gap: 8px; min-width: 110px }
+.trade-bar i { display: block; height: 8px; border-radius: var(--r-pill); background: var(--ok); flex: none; max-width: 70% }
+.trade-bar i.warn { background: var(--warn) }
+.trade-bar i.crit { background: var(--crit) }
+.trade-bar span { font-size: 12px; color: var(--ink-2) }
+
+@media (max-width: 640px) {
+  .trade-board { grid-auto-flow: row; grid-auto-columns: auto; overflow-x: visible }
+  .trade-groups { grid-template-columns: 1fr }
+}
+
+/* ── report tables: columns come from the data, so the table scrolls inside its card instead of the page ── */
+.trade-wide { overflow-x: auto; max-width: 100%; min-width: 0 }
+.trade-wide td, .trade-wide th { max-width: 320px; overflow-wrap: anywhere }
+.ds-stack:has(> [data-section]) { min-width: 0 }
+[data-section] { min-width: 0; max-width: 100% }
+
+/* long descriptions (storage periods, container lists) wrap inside the stacked phone rows instead of running past the card */
+:is([data-page^="crm"], [data-page^="customs"], [data-page^="shipping"], [data-page^="yards"], [data-page^="trade"]) .ds-table td { overflow-wrap: anywhere; min-width: 0 }
+/* billing and invoice lines: the description is the point of the row, so it wraps instead of being cut */
+:is([data-page="yards-billing"], [data-page="trade-invoice"]) .ds-cell-m { white-space: normal; overflow-wrap: anywhere }
+:is([data-page="yards-billing"], [data-page="trade-invoice"]) .ds-cell { --cell-max: 100% }

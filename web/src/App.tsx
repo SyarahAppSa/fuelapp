@@ -1,13 +1,12 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Navigate, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import qrcode from 'qrcode-generator'
 import {
-  Building, Camera, ChartColumn, CircleX, ClipboardList, Clock, Database, Eye, EyeOff, FileChartColumn, FileCheck, Gauge, IdCard, KeyRound, ListTodo, LoaderCircle,
-  Lock, LogIn, Package, FileText, ReceiptText, FileSignature, Handshake, Wallet, Receipt, CircleDollarSign, ChartNoAxesCombined, PackageCheck, Scale, ShieldCheck, Siren, Truck, User, UserRoundCheck, Users as UsersIcon, Workflow, type LucideIcon,
-  ClipboardCheck, GitCompareArrows, HardHat, PauseCircle, Landmark, Boxes, Cog, FileSpreadsheet, LayoutGrid, Timer,
+  CircleX, Eye, EyeOff, KeyRound, ListTodo, LoaderCircle,
+  Lock, LogIn, Scale, ShieldCheck, Truck, User, type LucideIcon,
 } from 'lucide-react'
-import { api, can, enrollMfa, login, moduleOn, verifyMfa, type LoginStep, type Me } from './api'
+import { api, can, enrollMfa, login, verifyMfa, type LoginStep, type Me } from './api'
 import { Sidebar, Topbar, type NavItem } from './shell'
 import { Spinner } from './ds'
 import Dashboard from './pages/Dashboard'
@@ -41,22 +40,48 @@ import Contracts from './pages/Contracts'
 import ContractView from './pages/ContractView'
 import Invoices, { InvoiceView } from './pages/Invoices'
 import AgingPage from './pages/Aging'
+import EInvoicingMonitor, { EInvoicingSettings } from './pages/EInvoicing'
 import Quotes, { QuoteNew, QuoteView } from './pages/Quotes'
 import Allowances from './pages/Allowances'
 import CarrierBills from './pages/CarrierBills'
 import Costs from './pages/Costs'
 import Profit from './pages/Profit'
 import Palette from './Palette'
+import Bi from './pages/Bi'
+import { ModuleHomeRoute, pushRecent, useFavorites } from './modhome'
+import { modDef, screenOfPath, visibleScreens } from './screens'
 import Portal from './portal/Portal'
 import { isPortalRole } from './portal/common'
 import OrderImport, { OrderImportBatch } from './pages/OrderImport'
 import Returnables, { ReturnableLabels } from './pages/Returnables'
 import EquipmentList, { EquipmentLabels, EquipmentView } from './pages/Equipment'
 import Modules from './pages/Modules'
+import AcctHome, { AcctMappings, AcctOpening, AcctPeriods, AcctPosting } from './pages/AcctHome'
+import AcctJournal, { AcctAccounts, JournalForm, JournalView } from './pages/AcctJournal'
+import AcctReports from './pages/AcctReports'
+import AcctParties, { AcctCredit, AcctNotes, NoteView } from './pages/AcctParties'
+import AcctPayroll from './pages/AcctPayroll'
+import { AcctInventoryEvents, AcctTradeEvents } from './pages/AcctModuleEvents'
+import AcctVouchers, { AcctCashCustody, AcctCheques, AcctFacilities, VoucherView } from './pages/AcctTreasury'
+import AcctBanks, { AcctReconciliation, AcctVat } from './pages/AcctBank'
+import AcctAssets, { AcctBudgets, AcctCurrencies, AcctOverhead } from './pages/AcctPlanning'
 import DriverFile from './pages/DriverFile'
 import { Gate } from './sitegaps'
 import { CertificatesList, CertificateView, ChangeOrderForm, ChangeOrderView, ChangeOrdersList } from './pages/Projects'
 import { CostCenterView, CostCenters, Downtime } from './pages/ProjectOps'
+import { EmployeeFile, Employees, HrDocuments, Org, Training } from './hr/People'
+import { HrAttendance, Leaves } from './hr/Time'
+import { Eos, PayrollAdjustments, PayrollRun, PayrollRuns, PayrollSettings } from './hr/Pay'
+import { MyHr } from './hr/MyHr'
+import Crm from './pages/trade/Crm'
+import Customs from './pages/trade/Customs'
+import Shipping from './pages/trade/Shipping'
+import Yards from './pages/trade/Yards'
+import { TradeInvoiceView } from './pages/trade/kit'
+import { AdjustmentView, AdjustmentsPage, IssueView, IssuesPage, ItemView, ItemsPage, StockPage, StocktakeView, StocktakesPage, TransferView, TransfersPage, WarehousesPage } from './purchasing/Inventory'
+import { LandedCostsPage, MatchesPage, OrderView, OrdersPage, ReceiptView, ReceiptsPage, RequestView, RequestsPage, ReturnsPage, RfqView, RfqsPage, SuppliersPage } from './purchasing/Purchasing'
+import { WsCustomerView, WsCustomersPage, WsJobView, WsJobsPage, WsReportsPage, WsSetupPage } from './purchasing/Workshop'
+import { MaintenanceCosts, PlansPage, VehicleHistory, WorkOrderView, WorkOrdersPage } from './purchasing/Maintenance'
 
 export function useMe() {
   return useQuery({ queryKey: ['me'], queryFn: () => api<Me>('/api/me'), staleTime: 60_000, retry: false })
@@ -157,9 +182,13 @@ function Login() {
 function Layout() {
   const { data: me, isError, isLoading } = useMe()
   // narrow screens: the side menu is a drawer, open only on the page where it was opened (any navigation closes it)
-  const { pathname } = useLocation()
+  const { pathname, search } = useLocation()
   const [menuAt, setMenuAt] = useState<string | null>(null)
   const menu = menuAt === pathname
+  const visible = useMemo(() => visibleScreens(me), [me])
+  const favs = useFavorites(me)
+  const here = screenOfPath(pathname, search, visible)
+  useEffect(() => { if (here) pushRecent(me, here.id) }, [here?.id, me]) // eslint-disable-line react-hooks/exhaustive-deps
   const [rail, setRailState] = useState(() => { try { return localStorage.getItem('fuelup:rail') === '1' } catch { return false } })
   const setRail = (v: boolean) => { setRailState(v); try { localStorage.setItem('fuelup:rail', v ? '1' : '0') } catch { /* private mode */ } }
   useEffect(() => {
@@ -173,64 +202,23 @@ function Layout() {
   if (isLoading) return <div className="boot"><img src="/logo_mark.png" alt="" /><Spinner /></div>
   // carrier / contractor accounts get the portal only: no office shell, menu or office calls (the server refuses them anyway)
   if (me && isPortalRole(me.role)) return <Portal me={me} />
-  // «وحدات النظام»: a module the company turned off leaves the menu (its pages show «غير مفعّلة», its API answers 403)
-  const logi = moduleOn(me, 'logistics'), proj = moduleOn(me, 'projects')
-  const links: NavItem[] = [
-    // «لوحة عملي»: every office account starts here (its items are filtered by permission on the server); drivers keep their own pages
-    { to: '/', label: 'لوحة عملي', icon: ListTodo, group: 'يومي', show: me?.role !== 'Driver', badge: 'inbox' },
-    { to: '/disruptions', label: 'مركز معالجة التعثر', icon: Siren, group: 'التشغيل', show: can(me, 'Ops') || can(me, 'Assign'), badge: 'disruptions' },
-    { to: '/orders', label: 'طلبات العملاء', icon: ClipboardList, group: 'التشغيل', show: can(me, 'Ops') },
-    { to: '/orders/import', label: 'استيراد الطلبات', icon: FileSpreadsheet, group: 'التشغيل', show: can(me, 'Ops') && moduleOn(me, 'orderImport') },
-    { to: '/dispatch', label: 'لوحة التوزيع', icon: Workflow, group: 'التشغيل', show: can(me, 'Ops') },
-    { to: '/trips', label: 'الرحلات', icon: Truck, group: 'التشغيل', show: can(me, 'Ops') },
-    { to: '/sites', label: 'تشغيل المواقع', icon: Building, group: 'التشغيل', show: can(me, 'Sites') },
-    { to: '/returnables', label: 'القابلة للإرجاع', icon: Boxes, group: 'التشغيل', show: can(me, 'Sites') && moduleOn(me, 'returnables') },
-    { to: '/equipment', label: 'سجل المعدات', icon: Cog, group: 'التشغيل', show: can(me, 'Sites') && moduleOn(me, 'equipment') },
-    { to: '/quotes', label: 'عروض الأسعار', icon: FileText, group: 'المبيعات والعقود', show: can(me, 'Sales') && logi },
-    { to: '/contracts', label: 'العقود والتعرفة', icon: FileSignature, group: 'المبيعات والعقود', show: can(me, 'Sales') && (logi || proj) },
-    { to: '/carriers', label: 'الناقلون', icon: Handshake, group: 'المبيعات والعقود', show: can(me, 'Sales') && logi },
-    { to: '/fill-reports', label: 'تقارير التعبئة', icon: FileCheck, group: 'التوثيق والمطابقة', show: can(me, 'FillReports') },
-    { to: '/loading-docs', label: 'توثيق التعبئة', icon: Camera, group: 'التوثيق والمطابقة', show: can(me, 'FillReports') },
-    { to: '/fill-report', label: 'تقرير الكميات والعمليات', icon: FileChartColumn, group: 'التوثيق والمطابقة', show: can(me, 'Moves') },
-    // «المشاريع»: progress certificates, change orders, contract items (contractor = Sales, reviewer = Approve)
-    { to: '/projects/certificates', label: 'المستخلصات', icon: ClipboardCheck, group: 'المشاريع', show: (can(me, 'Sales') || can(me, 'Approve')) && proj },
-    { to: '/projects/change-orders', label: 'أوامر التغيير', icon: GitCompareArrows, group: 'المشاريع', show: (can(me, 'Sales') || can(me, 'Approve') || can(me, 'Ops', 'Edit')) && proj },
-    { to: '/contracts?type=project', label: 'عقود المشاريع وبنودها', icon: HardHat, group: 'المشاريع', show: can(me, 'Sales') && proj },
-    { to: '/projects/downtime', label: 'سجل التوقف', icon: PauseCircle, group: 'المشاريع', show: (can(me, 'Sales') || can(me, 'Approve') || can(me, 'Ops')) && proj },
-    { to: '/projects/cost-centers', label: 'مراكز تكلفة المشاريع', icon: Landmark, group: 'المشاريع', show: can(me, 'Costs') && proj },
-    { to: '/assign', label: 'الإسناد', icon: UserRoundCheck, group: 'الأسطول والعهد', show: can(me, 'Assign') },
-    // same rule as the server (DocumentService.CanSeeDates): office roles with «ملف المركبة» too, never the driver
-    { to: '/documents', label: 'وثائق المركبات والسائقين', icon: IdCard, group: 'الأسطول والعهد', show: can(me, 'Documents') || can(me, 'Ops') || can(me, 'Master') || (can(me, 'VehicleFile') && me?.role !== 'Driver') },
-    { to: '/meters', label: 'العدادات', icon: Gauge, group: 'الأسطول والعهد', show: can(me, 'Meters') },
-    { to: '/custody', label: 'العُهد وقطع الغيار', icon: Package, group: 'الأسطول والعهد', show: can(me, 'Custody') },
-    { to: '/my-custody', label: 'عهدتي', icon: PackageCheck, group: 'الأسطول والعهد', show: !!me?.driverId },
-    { to: '/invoices', label: 'الفواتير', icon: ReceiptText, group: 'المالية', show: can(me, 'Costs') },
-    { to: '/aging', label: 'أعمار الديون', icon: Scale, group: 'المالية', show: can(me, 'Costs') },
-    { to: '/allowances', label: 'ردود السائقين', icon: Wallet, group: 'المالية', show: can(me, 'Costs') && logi },
-    { to: '/carrier-bills', label: 'فواتير الناقلين', icon: Receipt, group: 'المالية', show: can(me, 'Costs') && logi },
-    { to: '/costs', label: 'تكاليف التشغيل', icon: CircleDollarSign, group: 'المالية', show: can(me, 'Costs') && logi },
-    { to: '/profit', label: 'الربحية', icon: ChartNoAxesCombined, group: 'المالية', show: can(me, 'Costs') && logi },
-    { to: '/attendance', label: 'الحضور والانصراف', icon: Clock, group: 'الموارد', show: true },
-    { to: '/dashboard', label: 'لوحة التحكم', icon: ChartColumn, group: 'التقارير', show: can(me, 'Ops') },
-    { to: '/reports/waiting', label: 'الانتظار عند البوابات', icon: Timer, group: 'التقارير', show: can(me, 'Ops') && logi },
-    { to: '/master', label: 'البيانات الأساسية', icon: Database, group: 'الإدارة', show: can(me, 'Master') },
-    { to: '/users', label: 'المستخدمون والصلاحيات', icon: UsersIcon, group: 'الإدارة', show: can(me, 'Users') },
-    { to: '/admin/modules', label: 'وحدات النظام', icon: LayoutGrid, group: 'الإدارة', show: can(me, 'Users') },
-    { to: '/security', label: 'الأمان والجلسات', icon: ShieldCheck, group: 'الإدارة', show: true },
-  ]
-  const shown = links.filter(l => l.show)
-  const ctx = shown.filter(l => l.to === '/' ? pathname === '/' : pathname === l.to || pathname.startsWith(l.to + '/')).sort((a, b) => b.to.length - a.to.length)[0]
+  // the side menu, the search and the module home pages all come from the screen registry (screens.ts): a module the company turned off
+  // leaves the menu (its pages show «غير مفعّلة», its API answers 403), and a screen shows only to the sections that open it
+  const shown: NavItem[] = visible.filter(s => s.nav).map(s => ({ id: s.id, to: s.to, label: s.navLabel ?? s.title, icon: s.icon, group: s.nav!, show: true, badge: s.badge }))
+  const favLinks: NavItem[] = favs.screens.map(s => ({ id: s.id, to: s.to, label: s.title, icon: s.icon, group: 'المفضلة', show: true, fav: true }))
   return (
     <div className={`app${rail ? ' rail' : ''}`}>
-      <Sidebar links={shown} open={menu} onNavigate={() => setMenuAt(null)} rail={rail} setRail={setRail} />
+      <Sidebar links={[...shown, ...favLinks]} open={menu} onNavigate={() => setMenuAt(null)} rail={rail} setRail={setRail} />
       {menu && <div className="side-backdrop" onClick={() => setMenuAt(null)} aria-hidden="true" />}
       <div className="shell">
-        <Topbar me={me} menu={menu} onMenu={() => setMenuAt(menu ? null : pathname)} context={{ group: ctx?.group, label: ctx?.label }} />
+        <Topbar me={me} menu={menu} onMenu={() => setMenuAt(menu ? null : pathname)} context={{ group: here ? (here.group === 'home' ? here.nav : modDef(here.mod)?.title) : undefined, label: here?.title, screen: here?.id }} />
         <main className="main">
           <Routes>
             {/* office accounts start on «لوحة عملي»; a driver starts on the first page his sections open (custody, attendance…).
                 Old dashboard links (/?from=…&to=…) still open the dashboard. */}
-            <Route path="/" element={<Home driver={me?.role === 'Driver'} fallback={shown.find(l => !['/', '/dashboard', '/attendance', '/my-custody', '/security'].includes(l.to))?.to ?? (me?.driverId ? '/my-custody' : '/attendance')} />} />
+            <Route path="/" element={<Home driver={me?.role === 'Driver'} fallback={shown.find(l => !['/', '/dashboard', '/attendance', '/my-custody', '/security'].includes(l.to) && !l.to.startsWith('/m/'))?.to ?? (me?.driverId ? '/my-custody' : '/attendance')} />} />
+            <Route path="/m/:mod" element={<ModuleHomeRoute me={me} />} />
+            <Route path="/bi" element={me?.role === 'Driver' ? <Navigate to="/" replace /> : <Bi me={me} />} />
             <Route path="/dashboard" element={can(me, 'Ops') ? <Dashboard /> : <Navigate to="/" replace />} />
             <Route path="/trips" element={<Trips />} />
             <Route path="/trips/:id" element={<TripPage />} />
@@ -256,6 +244,36 @@ function Layout() {
             <Route path="/equipment" element={<Gate me={me} module="equipment"><EquipmentList me={me} /></Gate>} />
             <Route path="/equipment/labels" element={<Gate me={me} module="equipment"><EquipmentLabels /></Gate>} />
             <Route path="/equipment/:id" element={<Gate me={me} module="equipment"><EquipmentView /></Gate>} />
+            <Route path="/accounting" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><AcctHome /></Gate> : <Navigate to="/" replace />} />
+            <Route path="/accounting/journal" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><AcctJournal /></Gate> : <Navigate to="/" replace />} />
+            <Route path="/accounting/journal/new" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><JournalForm /></Gate> : <Navigate to="/" replace />} />
+            <Route path="/accounting/journal/:id" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><JournalView /></Gate> : <Navigate to="/" replace />} />
+            <Route path="/accounting/journal/:id/edit" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><JournalForm /></Gate> : <Navigate to="/" replace />} />
+            <Route path="/accounting/accounts" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><AcctAccounts /></Gate> : <Navigate to="/" replace />} />
+            <Route path="/accounting/reports" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><AcctReports /></Gate> : <Navigate to="/" replace />} />
+            <Route path="/accounting/parties" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><AcctParties /></Gate> : <Navigate to="/" replace />} />
+            <Route path="/accounting/notes" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><AcctNotes /></Gate> : <Navigate to="/" replace />} />
+            <Route path="/accounting/notes/:id" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><NoteView /></Gate> : <Navigate to="/" replace />} />
+            <Route path="/accounting/credit" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><AcctCredit /></Gate> : <Navigate to="/" replace />} />
+            <Route path="/accounting/payroll-events" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><AcctPayroll /></Gate> : <Navigate to="/" replace />} />
+            <Route path="/accounting/trade-events" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><AcctTradeEvents /></Gate> : <Navigate to="/" replace />} />
+            <Route path="/accounting/inventory-events" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><AcctInventoryEvents /></Gate> : <Navigate to="/" replace />} />
+            <Route path="/accounting/vouchers" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><AcctVouchers /></Gate> : <Navigate to="/" replace />} />
+            <Route path="/accounting/vouchers/:id" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><VoucherView /></Gate> : <Navigate to="/" replace />} />
+            <Route path="/accounting/banks" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><AcctBanks /></Gate> : <Navigate to="/" replace />} />
+            <Route path="/accounting/reconciliation" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><AcctReconciliation /></Gate> : <Navigate to="/" replace />} />
+            <Route path="/accounting/cheques" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><AcctCheques /></Gate> : <Navigate to="/" replace />} />
+            <Route path="/accounting/cash-custody" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><AcctCashCustody /></Gate> : <Navigate to="/" replace />} />
+            <Route path="/accounting/facilities" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><AcctFacilities /></Gate> : <Navigate to="/" replace />} />
+            <Route path="/accounting/vat" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><AcctVat /></Gate> : <Navigate to="/" replace />} />
+            <Route path="/accounting/assets" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><AcctAssets /></Gate> : <Navigate to="/" replace />} />
+            <Route path="/accounting/budgets" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><AcctBudgets /></Gate> : <Navigate to="/" replace />} />
+            <Route path="/accounting/overhead" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><AcctOverhead /></Gate> : <Navigate to="/" replace />} />
+            <Route path="/accounting/currencies" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><AcctCurrencies /></Gate> : <Navigate to="/" replace />} />
+            <Route path="/accounting/posting" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><AcctPosting /></Gate> : <Navigate to="/" replace />} />
+            <Route path="/accounting/periods" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><AcctPeriods /></Gate> : <Navigate to="/" replace />} />
+            <Route path="/accounting/mappings" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><AcctMappings /></Gate> : <Navigate to="/" replace />} />
+            <Route path="/accounting/opening" element={can(me, 'Accounting') ? <Gate me={me} module="accounting"><AcctOpening /></Gate> : <Navigate to="/" replace />} />
             <Route path="/admin/modules" element={<Modules />} />
             <Route path="/documents" element={<Documents />} />
             <Route path="/documents/:id" element={<DocumentView />} />
@@ -286,18 +304,73 @@ function Layout() {
             <Route path="/quotes/:id/edit" element={<Gate me={me} module="logistics"><QuoteNew /></Gate>} />
             <Route path="/contracts" element={<Gate me={me} module={['logistics', 'projects']}><Contracts /></Gate>} />
             <Route path="/contracts/:id" element={<Gate me={me} module={['logistics', 'projects']}><ContractView /></Gate>} />
+            <Route path="/purchasing/requests" element={<Gate me={me} module="purchasing"><RequestsPage /></Gate>} />
+            <Route path="/purchasing/requests/:id" element={<Gate me={me} module="purchasing"><RequestView /></Gate>} />
+            <Route path="/purchasing/rfqs" element={<Gate me={me} module="purchasing"><RfqsPage /></Gate>} />
+            <Route path="/purchasing/rfqs/:id" element={<Gate me={me} module="purchasing"><RfqView /></Gate>} />
+            <Route path="/purchasing/orders" element={<Gate me={me} module="purchasing"><OrdersPage /></Gate>} />
+            <Route path="/purchasing/orders/:id" element={<Gate me={me} module="purchasing"><OrderView /></Gate>} />
+            <Route path="/purchasing/receipts" element={<Gate me={me} module="purchasing"><ReceiptsPage /></Gate>} />
+            <Route path="/purchasing/receipts/:id" element={<Gate me={me} module="purchasing"><ReceiptView /></Gate>} />
+            <Route path="/purchasing/returns" element={<Gate me={me} module="purchasing"><ReturnsPage /></Gate>} />
+            <Route path="/purchasing/landed-costs" element={<Gate me={me} module="purchasing"><LandedCostsPage /></Gate>} />
+            <Route path="/purchasing/matches" element={<Gate me={me} module="purchasing"><MatchesPage /></Gate>} />
+            <Route path="/purchasing/suppliers" element={<Gate me={me} module="purchasing"><SuppliersPage /></Gate>} />
+            <Route path="/inventory/items" element={<Gate me={me} module={['warehouses', 'purchasing']}><ItemsPage /></Gate>} />
+            <Route path="/inventory/items/:id" element={<Gate me={me} module={['warehouses', 'purchasing']}><ItemView /></Gate>} />
+            <Route path="/inventory/stock" element={<Gate me={me} module="warehouses"><StockPage /></Gate>} />
+            <Route path="/inventory/issues" element={<Gate me={me} module="warehouses"><IssuesPage /></Gate>} />
+            <Route path="/inventory/issues/:id" element={<Gate me={me} module="warehouses"><IssueView /></Gate>} />
+            <Route path="/inventory/transfers" element={<Gate me={me} module="warehouses"><TransfersPage /></Gate>} />
+            <Route path="/inventory/transfers/:id" element={<Gate me={me} module="warehouses"><TransferView /></Gate>} />
+            <Route path="/inventory/adjustments" element={<Gate me={me} module="warehouses"><AdjustmentsPage /></Gate>} />
+            <Route path="/inventory/adjustments/:id" element={<Gate me={me} module="warehouses"><AdjustmentView /></Gate>} />
+            <Route path="/inventory/stocktakes" element={<Gate me={me} module="warehouses"><StocktakesPage /></Gate>} />
+            <Route path="/inventory/stocktakes/:id" element={<Gate me={me} module="warehouses"><StocktakeView /></Gate>} />
+            <Route path="/inventory/warehouses" element={<Gate me={me} module="warehouses"><WarehousesPage /></Gate>} />
+            <Route path="/maintenance/work-orders" element={<Gate me={me} module="maintenance"><WorkOrdersPage /></Gate>} />
+            <Route path="/maintenance/work-orders/:id" element={<Gate me={me} module="maintenance"><WorkOrderView /></Gate>} />
+            <Route path="/maintenance/plans" element={<Gate me={me} module="maintenance"><PlansPage /></Gate>} />
+            <Route path="/maintenance/costs" element={<Gate me={me} module="maintenance"><MaintenanceCosts /></Gate>} />
+            <Route path="/workshop/jobs" element={<Gate me={me} module="workshop"><WsJobsPage /></Gate>} />
+            <Route path="/workshop/jobs/:id" element={<Gate me={me} module="workshop"><WsJobView /></Gate>} />
+            <Route path="/workshop/customers" element={<Gate me={me} module="workshop"><WsCustomersPage /></Gate>} />
+            <Route path="/workshop/customers/:id" element={<Gate me={me} module="workshop"><WsCustomerView /></Gate>} />
+            <Route path="/workshop/reports" element={<Gate me={me} module="workshop"><WsReportsPage /></Gate>} />
+            <Route path="/workshop/setup" element={<Gate me={me} module="workshop"><WsSetupPage /></Gate>} />
+            <Route path="/maintenance/vehicles/:id" element={<Gate me={me} module="maintenance"><VehicleHistory /></Gate>} />
             <Route path="/invoices" element={<Invoices />} />
             <Route path="/invoices/:id" element={<InvoiceView />} />
             <Route path="/aging" element={<AgingPage />} />
+            <Route path="/einvoicing" element={can(me, 'EInvoicing') ? <EInvoicingMonitor /> : <Navigate to="/" replace />} />
+            <Route path="/einvoicing/settings" element={can(me, 'EInvoicing') ? <EInvoicingSettings /> : <Navigate to="/" replace />} />
             <Route path="/carriers" element={<Gate me={me} module="logistics"><Carriers /></Gate>} />
             <Route path="/allowances" element={<Gate me={me} module="logistics"><Allowances /></Gate>} />
             <Route path="/carrier-bills" element={<Gate me={me} module="logistics"><CarrierBills /></Gate>} />
             <Route path="/costs" element={<Gate me={me} module="logistics"><Costs /></Gate>} />
             <Route path="/profit" element={<Gate me={me} module="logistics"><Profit /></Gate>} />
+            <Route path="/hr/employees" element={<Gate me={me} module="hr"><Employees me={me} /></Gate>} />
+            <Route path="/hr/employees/:id" element={<Gate me={me} module="hr"><EmployeeFile me={me} /></Gate>} />
+            <Route path="/hr/org" element={<Gate me={me} module="hr"><Org me={me} /></Gate>} />
+            <Route path="/hr/documents" element={<Gate me={me} module="hr"><HrDocuments /></Gate>} />
+            <Route path="/hr/leaves" element={<Gate me={me} module="hr"><Leaves me={me} /></Gate>} />
+            <Route path="/hr/attendance" element={<Gate me={me} module="hr"><HrAttendance me={me} /></Gate>} />
+            <Route path="/hr/payroll" element={<Gate me={me} module="hr"><PayrollRuns me={me} /></Gate>} />
+            <Route path="/hr/payroll/adjustments" element={<Gate me={me} module="hr"><PayrollAdjustments me={me} /></Gate>} />
+            <Route path="/hr/payroll/settings" element={<Gate me={me} module="hr"><PayrollSettings me={me} /></Gate>} />
+            <Route path="/hr/payroll/:id" element={<Gate me={me} module="hr"><PayrollRun me={me} /></Gate>} />
+            <Route path="/hr/eos" element={<Gate me={me} module="hr"><Eos me={me} /></Gate>} />
+            <Route path="/hr/training" element={<Gate me={me} module="hr"><Training me={me} /></Gate>} />
+            <Route path="/my-hr" element={<Gate me={me} module="hr"><MyHr /></Gate>} />
+            <Route path="/crm/*" element={<Gate me={me} module="crm"><Crm me={me} /></Gate>} />
+            <Route path="/customs/*" element={<Gate me={me} module="customs"><Customs me={me} /></Gate>} />
+            <Route path="/shipping/*" element={<Gate me={me} module="shipping"><Shipping me={me} /></Gate>} />
+            <Route path="/yards/*" element={<Gate me={me} module="yards"><Yards me={me} /></Gate>} />
+            <Route path="/trade/invoices/:id" element={<Gate me={me} module={['customs', 'shipping', 'yards', 'crm']}><TradeInvoiceView /></Gate>} />
           </Routes>
         </main>
       </div>
-      <Palette pages={shown} />
+      <Palette screens={visible} me={me} />
     </div>
   )
 }

@@ -102,6 +102,7 @@ export default function OrderImport({ me }: { me?: Me }) {
   )
 }
 
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 export function OrderImportBatch({ me: _me }: { me?: Me }) {
   const { id = '' } = useParams()
   const qc = useQueryClient()

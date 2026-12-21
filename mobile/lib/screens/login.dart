@@ -29,6 +29,8 @@ class _LoginScreenState extends State<LoginScreen> {
         if (err != null) throw ApiException(400, err);
       }
       if (_challenge == null) {
+        final missing = [if (_user.text.trim().isEmpty) 'اسم المستخدم', if (_pass.text.isEmpty) 'كلمة المرور'];
+        if (missing.isNotEmpty) throw ApiException(400, 'أدخل ${missing.join(' و')}.');
         final c = await Api.instance.login(_user.text.trim(), _pass.text);
         if (c != null) {
           setState(() => _challenge = c);

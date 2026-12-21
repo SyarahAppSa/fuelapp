@@ -296,6 +296,20 @@ ok(sd.carrierBills.some(b => b.stageId === s2.id), 'trip page links the carrier 
 const prof = (await G(admin, `/api/reports/trip-profit?carrierId=${crB.id}`)).j;
 ok(JSON.stringify(prof).includes(S.no), 'trip-profit filtered by carrier B lists the staged trip');
 
+// the driver app: the trip's own driver records the hand-over at the stage point (another driver cannot)
+const S2 = await newTrip('S2');
+const sg2 = (await P(sup, `/api/trips/${S2.id}/stages`, stageBody({ cost: 300 }))).j;
+await load(S2.id); await P(d2, `/api/trips/${S2.id}/depart`);
+ok((await P(d1, `/api/trips/${S2.id}/stages/${sg2.id}/handover`, { qty: 10000, note: 'ليس سائق الرحلة' })).s === 403, "another driver cannot record this trip's stage hand-over");
+const ho2 = await P(d2, `/api/trips/${S2.id}/stages/${sg2.id}/handover`, { qty: 10000, note: 'الأختام: 5521، 5522 — سليمة', at: new Date().toISOString() });
+ok(ho2.s === 200 && ho2.j.fromStage === 1 && ho2.j.toStage === 2 && ho2.j.ack === 'Pending', 'the trip\'s driver records the hand-over stage 1 → 2 from the app (pending the receiver)');
+const sd2 = (await G(admin, `/api/trips/${S2.id}/detail`)).j;
+ok(sd2.handovers.some(h => h.kind === 'Stage' && h.qty === 10000 && /5521/.test(h.note) && h.by === 'خالد الدوسري'), 'trip page: hand-over by the driver with quantity and seals');
+ok((await P(ctB, `/api/portal/carrier/handovers/${ho2.j.id}/ack`, { confirmed: true, receivedQty: 10000 })).s === 200, 'carrier B confirms the hand-over recorded by the driver');
+await P(d2, `/api/trips/${S2.id}/arrive`, { location: C1.site }); await P(d2, `/api/trips/${S2.id}/unload`, { sealsOk: true }); await deliver(S2.id, 10000, false);
+const apS2 = await P(sup, `/api/trips/${S2.id}/approve`, { note: 'مطابق' });
+ok(apS2.j?.trip?.status === 'Approved', `trip ${S2.no} delivered and approved` + (apS2.s === 200 ? '' : ` (${apS2.s} ${JSON.stringify(apS2.j)})`));
+
 // what the browser checks (tests/ops-gaps-web.mjs) open next, on the same database and MFA store
 writeFileSync(process.env.OPS_GAPS_STATE || new URL('./.ops-gaps.json', import.meta.url).pathname, JSON.stringify({
   tag, T: { id: T.id, no: T.no }, S: { id: S.id, no: S.no }, site: { id: C1.id, name: C1.name }, contract: ct.j.no, carrierA: `cra.${tag}`, carrierB: `crb.${tag}`, contractor: `site.${tag}`, password: PW, equipment: eqName,

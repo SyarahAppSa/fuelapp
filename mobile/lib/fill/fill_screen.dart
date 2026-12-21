@@ -10,6 +10,8 @@ import '../api.dart';
 import '../theme.dart';
 import 'outbox.dart';
 import 'stamp.dart';
+import '../format.dart';
+import '../widgets.dart';
 
 const reportStatusLabel = {'Draft': 'قيد التوثيق', 'Submitted': 'تم إرسال التقرير', 'NeedsReview': 'بحاجة إلى مراجعة', 'Returned': 'أُعيد إليك', 'Approved': 'معتمد'};
 Color reportStatusColor(String s) => switch (s) { 'Approved' => Brand.ok, 'NeedsReview' || 'Returned' => Brand.crit, 'Submitted' => Brand.cyan, _ => Brand.brand };
@@ -416,7 +418,7 @@ class _FillReportScreenState extends State<FillReportScreen> {
     return ListenableBuilder(
       listenable: ob,
       builder: (context, _) => Scaffold(
-        appBar: AppBar(title: Text(r.server?['no'] as String? ?? 'تقرير التعبئة')),
+        appBar: AppBar(title: const Text('توثيق التعبئة')),
         body: SafeArea(
           child: ListView(padding: const EdgeInsets.all(16), children: [
             const SyncBar(),
@@ -445,20 +447,28 @@ class _FillReportScreenState extends State<FillReportScreen> {
   Widget _headerCard() {
     final i = _info;
     final d = i['driver'] as Map<String, dynamic>?;
+    const white = TextStyle(color: Colors.white, fontFamily: 'Tajawal', fontSize: 14, fontWeight: FontWeight.w600);
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(gradient: Brand.heroGradient, borderRadius: BorderRadius.circular(16)),
       child: DefaultTextStyle(
-        style: const TextStyle(color: Colors.white, fontFamily: 'Tajawal', fontSize: 14),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('الرحلة ${i['tripNo'] ?? ''}${i['no'] != null ? ' · التقرير ${i['no']}' : ''}', style: const TextStyle(fontWeight: FontWeight.w700)),
-          const SizedBox(height: 4),
-          Text('${i['plate'] ?? ''}${i['trailerPlate'] != null ? '  ·  مقطورة ${i['trailerPlate']}' : ''}', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
-          Text('${i['customer'] ?? ''}'),
-          if (i['orderNo'] != null) Text('طلب العميل ${i['orderNo']}${i['customerRef'] != null ? ' · أمر الشراء ${i['customerRef']}' : ''}', style: const TextStyle(fontWeight: FontWeight.w700)),
-          Text('من ${i['loadingSite'] ?? '—'} إلى ${i['site'] ?? '—'}'),
-          Text('${i['product'] ?? ''} · المطلوب ${fmt(i['requested'] as num?)} لتر'),
-          if (d != null) Text('السائق ${d['name']} · الهوية ${d['nationalId'] ?? '—'} · الجوال ${d['phone'] ?? '—'}', style: const TextStyle(fontSize: 12)),
+        style: white,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            Expanded(child: Text('${i['tripNo'] ?? ''}', textDirection: TextDirection.ltr, textAlign: TextAlign.right, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15))),
+            if (i['no'] != null) Text('التقرير \u2066${i['no']}\u2069', style: const TextStyle(fontSize: 13)),
+          ]),
+          const SizedBox(height: 6),
+          Text('${i['customer'] ?? ''}', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800, height: 1.25)),
+          const SizedBox(height: 8),
+          RouteLine(from: '${i['loadingSite'] ?? ''}', to: '${i['site'] ?? ''}', oneLine: false, color: Colors.white),
+          const SizedBox(height: 10),
+          Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+            QtyText(i['requested'] as num?, size: 22, color: Colors.white, label: '${i['product'] ?? ''}'),
+            if ((i['plate'] as String? ?? '').isNotEmpty) PlateBadge(i['plate'] as String, light: true),
+            if (i['trailerPlate'] != null) Row(mainAxisSize: MainAxisSize.min, children: [const Text('مقطورة ', style: TextStyle(fontSize: 12)), PlateBadge(i['trailerPlate'] as String, light: true)]),
+          ]),
+          if (d != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text('السائق ${d['name']} · الهوية \u2066${d['nationalId'] ?? '—'}\u2069 · الجوال \u2066${d['phone'] ?? '—'}\u2069', style: const TextStyle(fontSize: 12))),
         ]),
       ),
     );
@@ -473,12 +483,12 @@ class _FillReportScreenState extends State<FillReportScreen> {
             onTap: () => setState(() { _step = k; _localError = null; }),
             child: Column(children: [
               CircleAvatar(
-                radius: 16,
+                radius: 18,
                 backgroundColor: k == _step ? Brand.brand : (k < 4 && r.stagesDone.contains(stages[k])) ? Brand.ok : Colors.grey.shade400,
                 child: (k < 4 && r.stagesDone.contains(stages[k]) && k != _step) ? const Icon(Icons.check, size: 18, color: Colors.white) : Text('${k + 1}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
               ),
               const SizedBox(height: 4),
-              Text(titles[k], style: TextStyle(fontSize: 11, fontWeight: k == _step ? FontWeight.w800 : FontWeight.w400), textAlign: TextAlign.center),
+              Text(titles[k], style: TextStyle(fontSize: 12.5, fontWeight: k == _step ? FontWeight.w800 : FontWeight.w600), textAlign: TextAlign.center),
             ]),
           ),
         ),
@@ -533,7 +543,7 @@ class _FillReportScreenState extends State<FillReportScreen> {
 
   String _photoMeta(LocalPhoto? p, Map<String, dynamic>? sp) {
     final at = p?.capturedAt ?? DateTime.tryParse(sp?['capturedAt'] as String? ?? '')?.toLocal();
-    final time = at == null ? '' : '${at.toLocal().toString().substring(0, 16)} · ';
+    final time = at == null ? '' : '${arDateTime(at)} · ';
     final lat = p?.lat ?? (sp?['lat'] as num?)?.toDouble();
     final lng = p?.lng ?? (sp?['lng'] as num?)?.toDouble();
     final where = lat != null && lng != null ? '📍 ${lat.toStringAsFixed(4)}, ${lng.toStringAsFixed(4)}' : '📍 ${p?.locationNote ?? sp?['locationNote'] ?? 'بدون موقع'}';

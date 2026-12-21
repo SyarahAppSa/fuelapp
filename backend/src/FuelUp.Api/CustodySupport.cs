@@ -23,6 +23,7 @@ public static class CustodyText
         ["claim-result"] = "نتيجة مطالبة الضمان", ["inspect"] = "فحص دوري", ["edit"] = "تعديل بيانات", ["correction"] = "تصحيح",
         ["stock-receive"] = "استلام كمية", ["stock-issue"] = "صرف كمية", ["stock-return"] = "إرجاع كمية", ["stock-adjust"] = "تسوية مخزون",
         ["stock-move"] = "نقل بين المستودعات", ["count-adjust"] = "تسوية جرد", ["consume"] = "استهلاك على شاحنة",
+        ["grn-receive"] = "استلام مشتريات", ["purchase-return"] = "مرتجع مشتريات", ["transfer-out"] = "تحويل صادر", ["transfer-in"] = "تحويل وارد",
     };
 
     public static readonly Dictionary<string, string> Fates = new() { ["stock"] = "إرجاع للمستودع", ["repair"] = "إرسال للإصلاح", ["claim"] = "مطالبة ضمان", ["scrap"] = "إتلاف معتمد" };
@@ -113,9 +114,21 @@ public class CustodyService(FuelUpDb db)
         return null;
     }
 
+    /// <summary>Set by an approved stocktake while it posts its own variances into the warehouse it froze.</summary>
+    public bool AllowFrozen { get; set; }
+
+    /// <summary>«الجرد» (docs/PURCHASING.md): a warehouse frozen by a stocktake takes no movement until the count is approved or cancelled.</summary>
+    public async Task EnsureNotFrozenAsync(Guid warehouseId, CancellationToken ct = default)
+    {
+        if (AllowFrozen) return;
+        var f = await db.Warehouses.Where(w => w.Id == warehouseId && w.FrozenBy != null).Select(w => new { w.Name, w.FrozenNo }).FirstOrDefaultAsync(ct);
+        if (f is not null) throw new DomainException($"المستودع «{f.Name}» مجمّد للجرد ({f.FrozenNo}): لا حركة حتى يُعتمد الجرد أو يُلغى.");
+    }
+
     // ── quantity stock: atomic, never negative (also guarded by CHECK constraints in the database) ──────────────────
     public async Task AddStockAsync(Guid catalogId, Guid warehouseId, decimal qty, string? bin, CancellationToken ct = default)
     {
+        await EnsureNotFrozenAsync(warehouseId, ct);
         var cid = db.CurrentCompanyId ?? throw new TenantViolationException("no company in context");
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO stock_balances (company_id, catalog_id, warehouse_id, qty, bin) VALUES ({cid}, {catalogId}, {warehouseId}, {qty}, {bin})
@@ -125,6 +138,7 @@ public class CustodyService(FuelUpDb db)
 
     public async Task TakeStockAsync(PartCatalog c, Guid warehouseId, decimal qty, CancellationToken ct = default)
     {
+        await EnsureNotFrozenAsync(warehouseId, ct);
         var n = await db.StockBalances.Where(x => x.CatalogId == c.Id && x.WarehouseId == warehouseId && x.Qty >= qty)
             .ExecuteUpdateAsync(s => s.SetProperty(x => x.Qty, x => x.Qty - qty), ct);
         if (n == 0)

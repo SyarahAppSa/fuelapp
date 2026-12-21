@@ -110,7 +110,7 @@ export function PortalCertificate({ consultant = false }: { consultant?: boolean
         subtitle={<>العقد <span className="num">{d.contract.no}</span> · {d.contract.title} · {d.contract.customerName} · الفترة <span className="num">{c.periodFrom} ← {c.periodTo}</span></>}
         actions={<>
           {review.length > 1 && <Button variant="primary" icon={ListChecks} loading={busy} data-act="approve-all" onClick={() => decide(review.map(l => ({ lineId: l.id, approve: true })), `اعتُمد ${review.length} بندًا`)}>اعتماد الكل ({review.length})</Button>}
-          <DocExport portal title="المستخلص" no={c.no} path={`${base}/${id}`} href={`${base}/${id}/export`} data={d} fields={CERT_FIELDS} sheets={CERT_SHEETS} date={c.periodTo} />
+          <DocExport portal title="المستخلص" no={c.no} path={`${base}/${id}`} href={`${base}/${id}/export`} pdf={`${base}/${id}/pdf`} data={d} fields={CERT_FIELDS} sheets={CERT_SHEETS} date={c.periodTo} />
         </>} />
       {consultant && review.length > 0 && <div className="pj-preview" data-review={review.length}>بانتظار قرارك: <b className="num">{review.length}</b> بندًا بقيمة <b className="num">{money(t.underReview)}</b> ر.س. يُسجَّل كل قرار باسم حسابك.</div>}
       <StatStrip label="مبالغ المستخلص" min={160}>

@@ -237,7 +237,7 @@ public class SitesController(FuelUpDb db, ActorAccessor actor, AuditWriter audit
 
 /// <summary>«رسوم الرحلة»: added by operations (Ops: Edit), approved or rejected by an approver (Approve: Edit). Amounts shown with Costs: View.</summary>
 [ApiController, Route("api/charges")]
-public class ChargesController(FuelUpDb db, ActorAccessor actor, AuditWriter audit) : ControllerBase
+public class ChargesController(FuelUpDb db, ActorAccessor actor, AuditWriter audit, PostingEngine? posting = null) : ControllerBase
 {
     [HttpGet]
     public async Task<IActionResult> List([FromQuery] Guid? orderId, [FromQuery] Guid? tripId, [FromQuery] ApprovalState? status)
@@ -288,6 +288,7 @@ public class ChargesController(FuelUpDb db, ActorAccessor actor, AuditWriter aud
         var text = $"{CompanySettings.ChargeLabel(c.Kind)} {c.Amount:0.00}" + (string.IsNullOrWhiteSpace(note) ? "" : $" — {note.Trim()}");
         audit.Write(a, "trip", c.TripId, approve ? "اعتماد رسوم الرحلة" : "رفض رسوم الرحلة", text);
         if (c.OrderId is { } oid) audit.Write(a, "order", oid, approve ? "اعتماد رسوم الرحلة" : "رفض رسوم الرحلة", $"{tripNo} · {text}");
+        if (approve && posting != null) await posting.OnChargeApprovedAsync(a, c);   // «المحاسبة»: accrued revenue until invoiced
         await db.SaveChangesAsync();
         return Ok(View(c, tripNo, a.Can(Section.Costs)));
     }
@@ -328,9 +329,11 @@ public class InvoicesController(FuelUpDb db, ActorAccessor actor, InvoiceService
     }
 
     [HttpPost("{id:guid}/issue")]
-    public async Task<IActionResult> Issue(Guid id)
+    public async Task<IActionResult> Issue(Guid id, [FromServices] InvoiceEInvoicing einvoice)
     {
-        var inv = await svc.IssueAsync(await actor.GetAsync(), id);
+        var a = await actor.GetAsync();
+        var inv = await svc.IssueAsync(a, id);
+        await einvoice.OnIssuedAsync(inv, a.UserId);   // «الفوترة الإلكترونية»: stamped and sent at once when the company e-invoices automatically (never fails the issue)
         return Ok((await Views([inv]))[0]);
     }
 

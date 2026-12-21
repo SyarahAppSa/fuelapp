@@ -10,8 +10,8 @@
 // Accounts: admin, supervisor (OpsSupervisor), driver1, gulf.admin (demo seed); the test creates a storekeeper, a viewer
 // («اطلاع فقط»), a fill-report reviewer (Custom: FillReports=Edit only) and the two portal accounts: a Carrier (bound to a new
 // carrier), a Contractor (bound to one site) and a Consultant «استشاري» (bound to one project contract). Portal accounts hold no office
-// section: every office endpoint refuses them, and /api/portal/carrier/* is the carrier's only, /api/portal/sites|deliveries|site-costs|
-// certificates the contractor's only, /api/portal/consultant/* the consultant's only.
+// section: every office endpoint refuses them, and /api/portal/carrier/* (with its bills' «PDF رسمي») is the carrier's only, /api/portal/sites|deliveries|site-costs|
+// quotes|invoices/{id}/pdf|certificates the contractor's only, /api/portal/consultant/* the consultant's only.
 import { readdirSync, readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { call as rawCall, login, B } from './fuauth.mjs';
@@ -144,6 +144,47 @@ ROLES.push('consultant');
 { const m = await G(tok.consultant, '/api/me'); me.consultant = m.j; ok(m.s === 200 && m.j.role === 'Consultant' && Object.values(m.j.permissions).every(l => l === 'None'), 'consultant signed in (two-step verification) and holds no office section'); }
 const downtime = (await P('/api/downtime', { contractId: contract.id, start: new Date(Date.now() - 3 * 3600e3).toISOString(), end: new Date(Date.now() - 3600e3).toISOString(), subject: 'Team', subjectName: 'فريق المصفوفة', reason: 'Weather', estimatedCost: 10 })).j;
 ok(downtime?.id, `downtime ${downtime?.no} recorded for ${contract.no}`);
+// «المحاسبة والمالية»: set up by admin (so every read answers), and a finance account from the «محاسب» template joins the roles
+{ const r = await P('/api/accounting/setup', { postingFrom: today }); ok(r.s === 200 || r.s === 400, `accounting set up (${r.s})`); }
+const acctTpl = (await G(admin, '/api/accounting/status')).j.roleTemplates.find(t => t.key === 'accountant').levels;
+tok.accountant = await mk(`acct.${tag}`, 'Custom', acctTpl, 'Accountant-Matrix-Pass-26');
+ROLES.push('accountant');
+{ const m = await G(tok.accountant, '/api/me'); me.accountant = m.j; ok(m.s === 200 && m.j.permissions.Accounting === 'Edit' && m.j.permissions.AcctPost !== 'Edit', 'accountant (finance template) signed in: Accounting Edit, no posting right'); }
+const acctAccounts = (await G(admin, '/api/accounting/accounts')).j;
+
+// «التجارة واللوجستيات» records of company A (CRM, customs, shipping, yards), created through the API as trade-e2e.mjs does
+const one = (j) => j?.id ? j : Object.values(j ?? {}).find(v => v && typeof v === 'object' && v.id) ?? j;   // a created record, or the answer's first record
+const TL = async (kind, name, group) => (await P('/api/trade/lookups', { kind, name: `${name} ${tag}`, group, vatable: false, seq: 0, isActive: true })).j.id;
+const tPort = await TL('trade.port', 'ميناء المصفوفة', 'Sea'), tAgent = await TL('trade.agent', 'وكيل المصفوفة');
+const tSvc = (await P('/api/trade/lookups', { kind: 'customs.charge', name: `أتعاب المصفوفة ${tag}`, group: 'Service', rate: 100, vatable: true, seq: 0, isActive: true })).j.id;
+const tAg = one((await P('/api/customs/agreements', { kind: 'Quote', customerId: site.id, title: `عرض تخليص المصفوفة ${tag}`, from: today, paymentDays: 30, lines: [{ chargeTypeId: tSvc, basis: 'PerTxn', rate: 100, vatable: true }] })).j);
+const tTx = one((await P('/api/customs/txns', { customerId: site.id, direction: 'Import', mode: 'Sea', docType: 'BL', docNo: `BL-MX-${tag}`, portId: tPort, agentId: tAgent, containers: [{ no: `MXCU${tag}1`, size: '40' }], packages: 1 })).j);
+await P(`/api/customs/txns/${tTx.id}/charges`, { side: 'Revenue', chargeTypeId: tSvc, qty: 1, rate: 100 });
+const tPr = one((await P('/api/customs/payment-requests', { txnId: tTx.id, payee: 'جهة المصفوفة', lines: [{ name: 'رسوم المصفوفة', amount: 10 }] })).j);
+const tInvR = (await P('/api/customs/invoices', { txnIds: [tTx.id] })).j, tInv = tInvR.invoice ?? tInvR;
+const tSh = one((await P('/api/shipping/shipments', { mode: 'SeaFcl', direction: 'Import', customerId: site.id, bookingNo: `BK-MX-${tag}`, destPortId: tPort, containers: [{ no: `MXCU${tag}2`, size: '20' }] })).j);
+const tYard = one((await P('/api/yards/yards', { code: `MX${tag}`.toUpperCase().slice(0, 20), name: `ساحة المصفوفة ${tag}`, isActive: true })).j);
+const tZone = one((await P('/api/yards/zones', { yardId: tYard.id, code: 'A', name: 'منطقة المصفوفة', kind: 'Container', capacity: 5, isActive: true })).j);
+const tSc = one((await P('/api/yards/contracts', { customerId: site.id, yardId: tYard.id, from: today, paymentDays: 30, rates: [{ unit: 'Container40', perDay: 10, freeDays: 3, handlingIn: 0, handlingOut: 0 }] })).j);
+const tYi = one((await P('/api/yards/gate-in', { ref: `MXCU${tag}9`, unit: 'Container40', qty: 1, customerId: site.id, yardId: tYard.id, zoneId: tZone.id, condition: 'Sound', full: true })).j);
+const tLead = one((await P('/api/crm/leads', { company: `عميل المصفوفة المحتمل ${tag}` })).j);
+const tOpp = one((await P('/api/crm/opportunities', { title: `فرصة المصفوفة ${tag}`, customerId: site.id, value: 1000 })).j);
+const tAct = one((await P('/api/crm/activities', { type: 'Call', subject: 'مكالمة المصفوفة', customerId: site.id })).j);
+const tTk = one((await P('/api/crm/tickets', { customerId: site.id, subject: `شكوى المصفوفة ${tag}`, priority: 'Normal' })).j);
+const tCamp = one((await P('/api/crm/campaigns', { name: `حملة المصفوفة ${tag}`, start: today, status: 'Planned' })).j);
+const tContact = one((await P('/api/crm/contacts', { customerId: site.id, name: 'جهة اتصال المصفوفة', isPrimary: false, isActive: true })).j);
+const tFile = await (async () => { const f = new FormData(); f.append('file', new Blob([Buffer.from('%PDF-1.4\n%%EOF\n')], { type: 'application/pdf' }), 'bl.pdf'); f.append('ownerType', 'clearance'); f.append('ownerId', tTx.id); f.append('kind', 'bl');
+  return (await fetch(B + '/api/trade/files', { method: 'POST', headers: { authorization: 'Bearer ' + admin }, body: f })).json(); })();
+ok([tPort, tAgent, tSvc, tAg?.id, tTx?.id, tPr?.id, tInv?.id, tSh?.id, tYard?.id, tZone?.id, tSc?.id, tYi?.id, tLead?.id, tOpp?.id, tAct?.id, tTk?.id, tCamp?.id, tContact?.id, tFile?.id].every(Boolean),
+  `company A trade records: agreement ${tAg?.no}, clearance ${tTx?.no}, payment request ${tPr?.no}, invoice ${tInv?.no}, shipment ${tSh?.no}, yard item ${tYi?.no}, lead, opportunity, complaint ${tTk?.no}`);
+// «المشتريات والمستودعات» of company A: a supplier, an item category, an item, a warehouse, a requisition and a pending adjustment
+const purSup = (await P('/api/purchasing/suppliers', { code: `MX${tag}`.toUpperCase(), name: `مورد المصفوفة ${tag}`, paymentDays: 30 })).j;
+const purCat = (await P('/api/inventory/categories', { code: `MX-${tag}`, name: `فئة المصفوفة ${tag}` })).j;
+const purItem = (await P('/api/inventory/items', { code: `MX-${tag}`, name: `صنف المصفوفة ${tag}`, type: 'SparePart', tracking: 'Quantity', unit: 'حبة', categoryId: purCat.id })).j;
+const purWh = (await P('/api/inventory/warehouses', { name: `مستودع مشتريات المصفوفة ${tag}`, kind: 'General' })).j;
+const purPr = (await P('/api/purchasing/requests', { department: 'الصيانة', warehouseId: purWh.id, lines: [{ catalogId: purItem.id, qty: 1 }] })).j;
+const purAdj = (await P('/api/inventory/adjustments', { warehouseId: purWh.id, reason: 'رصيد افتتاحي', lines: [{ catalogId: purItem.id, qty: 1, unitCost: 1 }] })).j;
+ok(purSup?.id && purItem?.id && purWh?.id && purPr?.id && purAdj?.id, `company A: supplier, item, warehouse, requisition ${purPr?.no} and adjustment ${purAdj?.no} ready`);
 
 // ── 3. the matrix ─────────────────────────────────────────────────────────────────────────────────────────────────
 // rule(p, m): may this account do it? p = its section levels from /api/me, m = /api/me. V/E = at least View / Edit.
@@ -164,6 +205,162 @@ const okBody = {
   attendanceFix: { checkInAt: new Date(Date.now() - 9 * 3600e3).toISOString(), checkOutAt: new Date(Date.now() - 8 * 3600e3).toISOString(), reason: 'اختبار مصفوفة الصلاحيات' },
 };
 
+// HR & payroll rows: HrAccess (Hr/HrSupport.cs). Writes use an unknown id or a body refused after the permission check, so nothing changes.
+function hrRows() {
+  const hv = (p) => V(p, 'Hr'), he = (p) => E(p, 'Hr'), pv = (p) => V(p, 'Payroll'), pe = (p) => E(p, 'Payroll');
+  const rv = (p) => pv(p) && V(p, 'PayrollApprove'), ap = (p) => pv(p) && E(p, 'PayrollApprove'), pay = (p) => pv(p) && E(p, 'PayrollPay');
+  const emp = { name: 'مسبار المصفوفة', isSaudi: true, hireDate: today, contractType: 'Indefinite', departmentId: X };
+  const sal = { effectiveFrom: today, basic: 1, housing: 0, transport: 0 };
+  const adj = { employeeId: X, year: 2026, month: 1, kind: 'bonus', amount: 1, reason: 'مسبار المصفوفة' };
+  const loan = { employeeId: X, kind: 'advance', amount: 1, instalments: 1, startYear: 2099, startMonth: 1, reason: 'مسبار المصفوفة' };
+  const eos = { employeeId: X, reason: 'resignation', lastDay: today, otherAdditions: 0, otherDeductions: 0 };
+  const range = { from: today, to: day(-5) };   // reversed: refused after the permission check
+  return [
+    ['view', 'GET', '/api/hr/meta', hv], ['view', 'GET', '/api/hr/employees', hv],
+    ['view', 'GET', `/api/hr/employees/${X}`, hv],
+    ['edit', 'POST', '/api/hr/employees', he, emp, 'unknown department → nothing created'], ['edit', 'PUT', `/api/hr/employees/${X}`, he, emp],
+    ['edit', 'POST', '/api/hr/employees/from-drivers', he, { hireDate: '2100-01-01' }, 'hire date refused → nothing created'],
+    ['view', 'GET', `/api/hr/employees/${X}/salary`, pv], ['edit', 'POST', `/api/hr/employees/${X}/salary`, pe, sal],
+    ['view', 'GET', '/api/hr/departments', hv],
+    ['edit', 'POST', '/api/hr/departments', he, { name: 'مسبار', parentId: X }, 'unknown parent → nothing created'], ['edit', 'PUT', `/api/hr/departments/${X}`, he, { name: 'مسبار' }],
+    ['edit', 'POST', '/api/hr/positions', he, { title: 'مسبار', departmentId: X }, 'unknown department → nothing created'], ['edit', 'PUT', `/api/hr/positions/${X}`, he, { title: 'مسبار' }],
+    ['view', 'GET', '/api/hr/documents', hv], ['edit', 'POST', '/api/hr/documents', he, { employeeId: X, kind: 'other' }], ['edit', 'PUT', `/api/hr/documents/${X}`, he, { employeeId: X, kind: 'other' }],
+    ['edit', 'POST', `/api/hr/documents/${X}/files`, he, 'HR-FILE'], ['view', 'GET', `/api/hr/documents/${X}/files/${X}`, hv],
+    ['edit', 'POST', '/api/hr/alerts/run', (p, m) => m.role === 'Admin', {}, 'administrators only'],
+    ['view', 'GET', '/api/hr/leaves/types', hv], ['edit', 'PUT', `/api/hr/leaves/types/${X}`, he, { name: 'مسبار', paid: true, isActive: true }],
+    ['view', 'GET', '/api/hr/leaves', hv], ['edit', 'POST', '/api/hr/leaves', he, { employeeId: X, typeId: X, from: today, to: today }],
+    ['edit', 'POST', `/api/hr/leaves/${X}/approve`, any, {}, 'HR or the direct manager decides: unknown request → 404 for everyone'],
+    ['edit', 'POST', `/api/hr/leaves/${X}/reject`, any, {}, 'HR or the direct manager decides: unknown request → 404 for everyone'],
+    ['edit', 'POST', `/api/hr/leaves/${X}/cancel`, he, { note: 'مسبار' }, 'HR only (the employee cancels from «خدماتي»)'],
+    ['view', 'GET', '/api/hr/leaves/balances', hv], ['view', 'GET', '/api/hr/leaves/calendar', hv],
+    ['edit', 'POST', '/api/hr/leaves/import-driver-leaves', he, {}, 'only fleet leaves of drivers with an HR file (none in the sample)'],
+    ['edit', 'POST', '/api/hr/leaves/adjustments', he, { employeeId: X, typeCode: 'annual', days: 1, reason: 'مسبار المصفوفة' }],
+    ['self', 'GET', '/api/hr/self', any], ['edit', 'POST', '/api/hr/self/leaves', any, { typeId: X, from: today, to: today }, 'own leave: unlinked account or unknown type → refused by a rule'],
+    ['self', 'POST', `/api/hr/self/leaves/${X}/cancel`, any, {}], ['self', 'GET', `/api/hr/self/payslips/${X}/pdf`, any],
+    ['view', 'GET', '/api/hr/shifts', hv], ['edit', 'POST', '/api/hr/shifts', he, { name: 'مسبار', start: '17:00', end: '08:00', breakMinutes: 0, graceMinutes: 0, workDays: [0] }, 'end before start → refused'],
+    ['edit', 'PUT', `/api/hr/shifts/${X}`, he, { name: 'مسبار', start: '08:00', end: '17:00', breakMinutes: 0, graceMinutes: 0, workDays: [0] }],
+    ['view', 'GET', '/api/hr/attendance', hv], ['edit', 'POST', '/api/hr/attendance', he, { employeeId: X, day: today, in: '08:00' }],
+    ['edit', 'PUT', `/api/hr/attendance/${X}/overtime`, he, { approved: true }], ['edit', 'POST', '/api/hr/attendance/import', he, { csv: 'رقم,تاريخ' }, 'header only → nothing imported'],
+    ['edit', 'POST', '/api/hr/attendance/sync', he, range], ['edit', 'POST', '/api/hr/attendance/mark-absences', he, range],
+    ['view', 'GET', '/api/hr/eos', pv], ['view', 'GET', `/api/hr/eos/preview?employeeId=${X}&reason=resignation&lastDay=${today}`, pv],
+    ['edit', 'POST', '/api/hr/eos', pe, eos], ['view', 'GET', `/api/hr/eos/${X}`, pv], ['edit', 'POST', `/api/hr/eos/${X}/approve`, ap, {}],
+    ['edit', 'POST', `/api/hr/eos/${X}/pay`, pay, { date: today }], ['view', 'GET', `/api/hr/eos/${X}/pdf`, pv],
+    ['view', 'GET', `/api/hr/employees/${X}/letters/experience`, hv], ['view', 'GET', `/api/hr/employees/${X}/letters/salary`, (p) => hv(p) && pv(p)],
+    ['view', 'GET', '/api/hr/training', hv], ['edit', 'POST', '/api/hr/training', he, { employeeId: X, title: 'مسبار', from: today }], ['edit', 'PUT', `/api/hr/training/${X}`, he, { employeeId: X, title: 'مسبار', from: today }],
+    ['view', 'GET', '/api/hr/evaluations', hv], ['edit', 'POST', '/api/hr/evaluations', he, { employeeId: X, period: 'مسبار', date: today, scores: [{ criterion: 'مسبار', score: 3 }] }],
+    ['view', 'GET', '/api/payroll/settings', pv], ['edit', 'PUT', '/api/payroll/settings', ap, { gosiEmployeeSaudi: 5 }, 'invalid rate → refused, nothing saved'],
+    ['view', 'GET', '/api/payroll/runs', pv], ['edit', 'POST', '/api/payroll/runs', pe, { year: 2100, month: 1 }, 'a far future month → refused'],
+    ['view', 'GET', `/api/payroll/runs/${X}`, pv], ['edit', 'POST', `/api/payroll/runs/${X}/calculate`, pe, {}], ['edit', 'POST', `/api/payroll/runs/${X}/review`, rv, {}],
+    ['edit', 'POST', `/api/payroll/runs/${X}/approve`, ap, {}], ['edit', 'POST', `/api/payroll/runs/${X}/lock`, ap, {}], ['edit', 'POST', `/api/payroll/runs/${X}/pay`, pay, { date: today }],
+    ['edit', 'POST', `/api/payroll/runs/${X}/reopen`, ap, { reason: 'مسبار المصفوفة' }],
+    ['view', 'GET', `/api/payroll/runs/${X}/costs`, pv], ['view', 'GET', `/api/payroll/runs/${X}/bank-file`, pay], ['export', 'GET', `/api/payroll/runs/${X}/register`, (p) => pv(p) && E(p, 'Export')],
+    ['view', 'GET', `/api/payroll/runs/${X}/payslips/${X}/pdf`, pv],
+    ['view', 'GET', '/api/payroll/adjustments', pv], ['edit', 'POST', '/api/payroll/adjustments', pe, adj],
+    ['edit', 'POST', `/api/payroll/adjustments/${X}/approve`, ap, {}], ['edit', 'POST', `/api/payroll/adjustments/${X}/reject`, ap, { note: 'مسبار' }],
+    ['view', 'GET', '/api/payroll/loans', pv], ['view', 'GET', `/api/payroll/loans/${X}`, pv], ['edit', 'POST', '/api/payroll/loans', pe, loan],
+    ['edit', 'POST', `/api/payroll/loans/${X}/approve`, ap, {}], ['edit', 'POST', `/api/payroll/loans/${X}/reject`, ap, { note: 'مسبار' }],
+    ['view', 'GET', '/api/payroll/events', pv],
+  ];
+}
+// rules of the purchasing / warehouse / workshop endpoints (Purchasing/Access.cs)
+function purRows() {
+  const anyV = (...ss) => (p) => ss.some(x => V(p, x));
+  const itemR = anyV('Warehouses', 'Purchasing', 'PurchaseRequest', 'Receiving', 'StockApprove', 'Maintenance', 'Custody', 'PurchaseApprove');
+  const stockR = anyV('Warehouses', 'StockApprove', 'Receiving', 'Purchasing', 'Custody');
+  const cost = (p) => V(p, 'Costs') || V(p, 'Purchasing') || V(p, 'StockApprove') || V(p, 'PurchaseApprove') || E(p, 'Warehouses');
+  const editItems = (p) => E(p, 'Warehouses') || E(p, 'Purchasing');
+  const whE = (p) => E(p, 'Warehouses'), stkA = (p) => E(p, 'StockApprove'), purE = (p) => E(p, 'Purchasing'), apprE = (p) => E(p, 'PurchaseApprove'), recE = (p) => E(p, 'Receiving');
+  const reqR = anyV('PurchaseRequest', 'Purchasing', 'PurchaseApprove'), poR = anyV('Purchasing', 'PurchaseApprove', 'Receiving', 'Costs');
+  const grnR = anyV('Purchasing', 'PurchaseApprove', 'Receiving', 'Warehouses', 'Costs'), lcR = anyV('Purchasing', 'PurchaseApprove', 'Costs');
+  const mR = anyV('Maintenance', 'Costs'), mE = (p) => E(p, 'Maintenance');
+  const docR = anyV('Warehouses', 'StockApprove'), issR = anyV('Warehouses', 'StockApprove', 'Maintenance', 'Costs');
+  const L = { lines: [] };
+  return [
+    // inventory: items, categories, warehouses, stock
+    ['view', 'GET', '/api/inventory/meta', itemR], ['view', 'GET', '/api/inventory/categories', itemR], ['view', 'GET', '/api/inventory/items', itemR],
+    ['view', 'GET', '/api/inventory/items/lookup?code=NOPE', itemR], ['view', 'GET', `/api/inventory/items/${X}`, itemR], ['view', 'GET', `/api/inventory/items/${X}/card`, stockR],
+    ['view', 'GET', '/api/inventory/warehouses', itemR], ['view', 'GET', '/api/inventory/stock', stockR],
+    ['edit', 'POST', '/api/inventory/categories', editItems, { code: `MP-${tag}`, name: 'مسبار', parentId: X }], ['edit', 'PUT', `/api/inventory/categories/${X}`, editItems, { code: 'MP', name: 'مسبار' }],
+    ['edit', 'POST', '/api/inventory/items', editItems, { code: `MP-${tag}`, name: 'مسبار', type: 'SparePart', tracking: 'Quantity', unit: 'حبة', categoryId: X }, 'unknown category → nothing created'],
+    ['edit', 'PUT', `/api/inventory/items/${X}`, editItems, { code: 'MP', name: 'مسبار', type: 'SparePart', tracking: 'Quantity', unit: 'حبة' }],
+    ['edit', 'POST', '/api/inventory/warehouses', whE, { name: 'مسبار', kind: 'General', siteId: X }, 'unknown site → nothing created'], ['edit', 'PUT', `/api/inventory/warehouses/${X}`, whE, { name: 'مسبار', kind: 'General' }],
+    // warehouse documents
+    ['view', 'GET', '/api/inventory/issues', issR], ['view', 'GET', `/api/inventory/issues/${X}`, issR],
+    ['edit', 'POST', '/api/inventory/issues', whE, { warehouseId: X, target: 'CostCenter', targetName: 'مسبار', reason: 'مسبار', lines: [] }, 'no lines → 400'],
+    ['view', 'GET', '/api/inventory/transfers', docR], ['view', 'GET', `/api/inventory/transfers/${X}`, docR],
+    ['edit', 'POST', '/api/inventory/transfers', whE, { fromWarehouseId: X, toWarehouseId: X, lines: [] }],
+    ['edit', 'POST', `/api/inventory/transfers/${X}/ship`, whE, {}], ['edit', 'POST', `/api/inventory/transfers/${X}/receive`, whE, {}], ['edit', 'POST', `/api/inventory/transfers/${X}/cancel`, whE, {}],
+    ['view', 'GET', '/api/inventory/adjustments', docR], ['view', 'GET', `/api/inventory/adjustments/${X}`, docR],
+    ['edit', 'POST', '/api/inventory/adjustments', whE, { warehouseId: X, reason: 'فقد', lines: [] }],
+    ['edit', 'POST', `/api/inventory/adjustments/${X}/approve`, stkA, {}], ['edit', 'POST', `/api/inventory/adjustments/${X}/reject`, stkA, { note: 'مسبار' }],
+    ['view', 'GET', '/api/inventory/stocktakes', docR], ['view', 'GET', `/api/inventory/stocktakes/${X}`, docR],
+    ['edit', 'POST', '/api/inventory/stocktakes', whE, { warehouseId: X, blind: false }], ['edit', 'POST', `/api/inventory/stocktakes/${X}/freeze`, whE, {}],
+    ['edit', 'PUT', `/api/inventory/stocktakes/${X}/counts`, whE, L], ['edit', 'POST', `/api/inventory/stocktakes/${X}/submit`, whE, {}],
+    ['edit', 'POST', `/api/inventory/stocktakes/${X}/approve`, stkA, {}], ['edit', 'POST', `/api/inventory/stocktakes/${X}/cancel`, (p) => whE(p) || stkA(p), {}],
+    ['view', 'GET', '/api/inventory/reports/valuation', (p) => stockR(p) && cost(p)], ['view', 'GET', '/api/inventory/reports/slow-moving', stockR], ['view', 'GET', '/api/inventory/reports/reorder', itemR],
+    ['view', 'GET', '/api/inventory/events', anyV('Costs', 'Purchasing', 'StockApprove')],
+    // purchasing
+    ['view', 'GET', '/api/purchasing/meta', anyV('PurchaseRequest', 'Purchasing', 'PurchaseApprove', 'Receiving', 'Warehouses', 'Costs')],
+    ['edit', 'PUT', '/api/purchasing/settings', apprE, { approvalLevels: '10000,100000', pricePct: 0.02, priceAbs: 0.5, qtyPct: 0 }, 'the defaults again: nothing changes'],
+    ['view', 'GET', '/api/purchasing/suppliers', anyV('Purchasing', 'PurchaseApprove', 'Receiving', 'Costs', 'Warehouses', 'PurchaseRequest', 'StockApprove', 'Maintenance', 'Custody')],
+    ['edit', 'POST', '/api/purchasing/suppliers', purE, { code: `MP${tag}`, name: 'مسبار', vatNo: '1', paymentDays: 0 }, 'malformed VAT number → 400'],
+    ['edit', 'PUT', `/api/purchasing/suppliers/${X}`, purE, { code: 'MP', name: 'مسبار', paymentDays: 0 }],
+    ['view', 'GET', '/api/purchasing/requests', reqR], ['view', 'GET', `/api/purchasing/requests/${X}`, reqR],
+    ['edit', 'POST', '/api/purchasing/requests', (p) => E(p, 'PurchaseRequest'), { department: 'الصيانة', warehouseId: X, lines: [] }],
+    ['edit', 'PUT', `/api/purchasing/requests/${X}`, (p) => E(p, 'PurchaseRequest'), { department: 'الصيانة', lines: [] }],
+    ['edit', 'POST', `/api/purchasing/requests/${X}/submit`, (p) => E(p, 'PurchaseRequest'), {}],
+    ['edit', 'POST', `/api/purchasing/requests/${X}/approve`, apprE, {}], ['edit', 'POST', `/api/purchasing/requests/${X}/reject`, apprE, { note: 'مسبار' }],
+    ['edit', 'POST', `/api/purchasing/requests/${X}/cancel`, (p) => E(p, 'PurchaseRequest') || purE(p), {}],
+    ['view', 'GET', '/api/purchasing/rfqs', anyV('Purchasing', 'PurchaseApprove', 'Receiving')], ['view', 'GET', `/api/purchasing/rfqs/${X}`, anyV('Purchasing', 'PurchaseApprove', 'Receiving')],
+    ['view', 'GET', `/api/purchasing/rfqs/${X}/pdf`, anyV('Purchasing', 'PurchaseApprove', 'Receiving')],
+    ['edit', 'POST', '/api/purchasing/rfqs', purE, { title: 'مسبار', supplierIds: [X] }],
+    ['edit', 'POST', `/api/purchasing/rfqs/${X}/send`, purE, {}], ['edit', 'POST', `/api/purchasing/rfqs/${X}/quotes`, purE, { supplierId: X, deliveryDays: 1, lines: [] }],
+    ['edit', 'POST', `/api/purchasing/rfqs/${X}/award`, purE, { quoteId: X }], ['edit', 'POST', `/api/purchasing/rfqs/${X}/cancel`, purE, {}],
+    ['view', 'GET', '/api/purchasing/orders', poR], ['view', 'GET', `/api/purchasing/orders/${X}`, poR], ['view', 'GET', `/api/purchasing/orders/${X}/pdf`, (p) => poR(p) && cost(p)],
+    ['view', 'GET', `/api/purchasing/orders/${X}/match-basis`, anyV('Purchasing', 'PurchaseApprove', 'Costs')],
+    ['edit', 'POST', '/api/purchasing/orders', purE, { supplierId: X, lines: [] }], ['edit', 'PUT', `/api/purchasing/orders/${X}`, purE, { supplierId: X, lines: [] }],
+    ['edit', 'POST', `/api/purchasing/orders/${X}/submit`, purE, {}], ['edit', 'POST', `/api/purchasing/orders/${X}/approve`, apprE, {}], ['edit', 'POST', `/api/purchasing/orders/${X}/reject`, apprE, { note: 'مسبار' }],
+    ['edit', 'POST', `/api/purchasing/orders/${X}/close`, purE, { reason: 'مسبار' }], ['edit', 'POST', `/api/purchasing/orders/${X}/cancel`, purE, { reason: 'مسبار' }],
+    ['view', 'GET', '/api/purchasing/receipts', grnR], ['view', 'GET', `/api/purchasing/receipts/${X}`, grnR],
+    ['edit', 'POST', '/api/purchasing/receipts', recE, { purchaseOrderId: X, lines: [] }], ['edit', 'POST', `/api/purchasing/receipts/${X}/post`, recE, {}], ['edit', 'POST', `/api/purchasing/receipts/${X}/cancel`, recE, {}],
+    ['view', 'GET', '/api/purchasing/returns', grnR], ['edit', 'POST', '/api/purchasing/returns', recE, { goodsReceiptId: X, reason: 'مسبار', lines: [] }],
+    ['view', 'GET', '/api/purchasing/landed-costs', lcR], ['edit', 'POST', '/api/purchasing/landed-costs', purE, { goodsReceiptIds: [], method: 'Value', charges: [] }, 'nothing selected → 400'],
+    ['edit', 'POST', `/api/purchasing/landed-costs/${X}/post`, purE, {}],
+    ['edit', 'POST', '/api/purchasing/match/check', (p) => purE(p) || E(p, 'Costs'), { purchaseOrderId: X, supplierInvoiceNo: 'MP', invoiceDate: today, lines: [] }],
+    ['edit', 'POST', '/api/purchasing/matches', (p) => purE(p) || E(p, 'Costs'), { purchaseOrderId: X, supplierInvoiceNo: 'MP', invoiceDate: today, lines: [] }],
+    ['view', 'GET', '/api/purchasing/matches', lcR], ['view', 'GET', '/api/purchasing/reports/supplier-performance', lcR],
+    // workshop
+    ['view', 'GET', '/api/maintenance/meta', mR], ['view', 'GET', '/api/maintenance/plans', mR], ['view', 'GET', '/api/maintenance/work-orders', mR],
+    ['view', 'GET', `/api/maintenance/work-orders/${X}`, mR], ['view', 'GET', `/api/maintenance/vehicles/${X}/history`, mR],
+    ['view', 'GET', '/api/maintenance/reports/costs', (p) => mR(p) && (V(p, 'Costs') || mE(p))],
+    ['edit', 'POST', '/api/maintenance/readings', mE, { vehicleId: X, km: 1 }],
+    ['edit', 'POST', '/api/maintenance/plans', mE, { name: 'مسبار', vehicleId: X, everyKm: 1000 }], ['edit', 'PUT', `/api/maintenance/plans/${X}`, mE, { name: 'مسبار', vehicleId: X, everyKm: 1000 }],
+    ['edit', 'POST', `/api/maintenance/plans/${X}/done`, mE, {}],
+    ['edit', 'POST', '/api/maintenance/work-orders', mE, { vehicleId: X, type: 'صيانة', complaint: 'مسبار' }], ['edit', 'PUT', `/api/maintenance/work-orders/${X}`, mE, {}],
+    ['edit', 'POST', `/api/maintenance/work-orders/${X}/labour`, mE, { technician: 'مسبار', hours: 1, rate: 1 }],
+    ['edit', 'POST', `/api/maintenance/work-orders/${X}/external`, mE, { vendor: 'مسبار', description: 'مسبار', cost: 1 }], ['edit', 'POST', `/api/maintenance/work-orders/${X}/close`, mE, {}],
+    // service center (external customers' vehicles) — module «workshop»
+    ['view', 'GET', '/api/workshop/meta', mR], ['view', 'GET', '/api/workshop/masters', mR], ['view', 'GET', '/api/workshop/technicians', mR], ['view', 'GET', '/api/workshop/service-types', mR],
+    ['view', 'GET', '/api/workshop/customers', mR], ['view', 'GET', `/api/workshop/customers/${X}`, mR], ['view', 'GET', '/api/workshop/vehicles', mR], ['view', 'GET', '/api/workshop/jobs', mR],
+    ['view', 'GET', `/api/workshop/jobs/${X}`, mR], ['view', 'GET', `/api/workshop/jobs/${X}/photos/${X}`, mR], ['view', 'GET', '/api/workshop/reports', mR],
+    ['edit', 'POST', '/api/workshop/masters', mE, { kind: 'Color', code: 'MP', name: 'مسبار', parentId: X }, 'a colour has no parent → 400'],
+    ['edit', 'PUT', `/api/workshop/masters/${X}`, mE, { kind: 'Color', code: 'MP', name: 'مسبار' }],
+    ['edit', 'POST', '/api/workshop/technicians', mE, { name: 'مسبار', hourlyCost: 1, locationId: X }, 'unknown location → 400'], ['edit', 'PUT', `/api/workshop/technicians/${X}`, mE, { name: 'مسبار', hourlyCost: 1 }],
+    ['edit', 'POST', '/api/workshop/service-types', mE, { code: 'MP', name: 'مسبار', labourRate: 0, stdHours: 1 }, 'no labour rate → 400'],
+    ['edit', 'PUT', `/api/workshop/service-types/${X}`, mE, { code: 'MP', name: 'مسبار', labourRate: 1, stdHours: 1 }],
+    ['edit', 'POST', '/api/workshop/customers', mE, { name: 'مسبار', vatNo: '123' }, 'bad VAT number → 400'], ['edit', 'PUT', `/api/workshop/customers/${X}`, mE, { name: 'مسبار' }],
+    ['edit', 'POST', '/api/workshop/vehicles', mE, { customerId: X, plate: 'MP 1' }], ['edit', 'PUT', `/api/workshop/vehicles/${X}`, mE, { customerId: X, plate: 'MP 1' }],
+    ['edit', 'POST', '/api/workshop/jobs', mE, { customerId: X, vehicleId: X, complaint: 'مسبار' }, 'unknown customer → 404'],
+    ['edit', 'POST', `/api/workshop/jobs/${X}/photos`, mE, 'FORM'], ['edit', 'PUT', `/api/workshop/jobs/${X}/diagnosis`, mE, {}],
+    ['edit', 'PUT', `/api/workshop/jobs/${X}/estimate`, mE, { lines: [] }], ['edit', 'POST', `/api/workshop/jobs/${X}/send`, mE, {}],
+    ['edit', 'POST', `/api/workshop/jobs/${X}/approval`, mE, { approved: true, by: 'مسبار' }], ['edit', 'POST', `/api/workshop/jobs/${X}/start`, mE, {}],
+    ['edit', 'POST', `/api/workshop/jobs/${X}/time`, mE, { technicianId: X, hours: 1 }],
+    ['edit', 'POST', `/api/workshop/jobs/${X}/parts`, (p) => mE(p) && whE(p), { warehouseId: X, lines: [] }],
+    ['edit', 'POST', `/api/workshop/jobs/${X}/external`, mE, { vendor: 'مسبار', description: 'مسبار', cost: 1 }], ['edit', 'POST', `/api/workshop/jobs/${X}/qc`, mE, { passed: true }],
+    ['view', 'GET', `/api/workshop/jobs/${X}/einvoice`, mR], ['edit', 'POST', `/api/workshop/jobs/${X}/einvoice`, (p) => E(p, 'EInvoicing'), {}],
+    ['edit', 'POST', `/api/workshop/jobs/${X}/deliver`, mE, {}], ['edit', 'POST', `/api/workshop/jobs/${X}/cancel`, mE, { reason: 'مسبار' }],
+  ];
+}
 // [kind, method, path, rule, body?, note?]  kind: view | edit | export | self (own account) | auth (sign-in, anonymous)
 // write probes use a random id (allowed → 404) or an object in a final state (allowed → 400), so the matrix changes nothing.
 const M = [
@@ -223,7 +420,7 @@ const M = [
   ['edit', 'POST', `/api/trips/${tripOther.id}/stages`, (p) => E(p, 'Ops'), { from: 'من', to: 'إلى' }, 'approved trip → 400'],
   ['edit', 'PUT', `/api/trips/${tripOther.id}/stages/${X}`, (p) => E(p, 'Ops'), { from: 'من', to: 'إلى' }, 'approved trip → 400'],
   ['edit', 'DELETE', `/api/trips/${tripOther.id}/stages/${X}`, (p) => E(p, 'Ops'), undefined, 'approved trip → 400'],
-  ['edit', 'POST', `/api/trips/${tripOther.id}/stages/${X}/handover`, (p) => E(p, 'Ops'), { note: 'اختبار المصفوفة' }, 'approved trip → 400'],
+  ['edit', 'POST', `/api/trips/${tripOther.id}/stages/${X}/handover`, (p, m) => E(p, 'Ops') || driverStep(p, m), { note: 'اختبار المصفوفة' }, 'approved trip → 400 (operations, or the trip\'s own driver from the app)'],
   ['edit', 'POST', `/api/trips/${tripOther.id}/handovers/${X}/ack`, (p) => E(p, 'Ops') || E(p, 'Driver'), { confirmed: true }, 'random hand-over → 404'],
   ['view', 'GET', '/api/reports/waiting', (p) => V(p, 'Ops')], ['export', 'GET', '/api/reports/waiting?format=xlsx', (p) => V(p, 'Ops') && E(p, 'Export')],
   // fleet readiness: read by dispatch, assignment and the office truck file; changes by assignment (statuses, leaves) and master data (limits)
@@ -275,6 +472,12 @@ const M = [
   ['edit', 'POST', '/api/attachments', (p) => E(p, 'Custody'), 'ATTACH-PART', 'upload to a part'],
   // notifications
   ['self', 'POST', '/api/notifications/read-all', any],
+  // the shell (docs/UX.md): own favourite screens, the notification centre (items follow the account's sections and modules) and the BI data
+  // (widgets follow the sections); every account may call them, and what comes back is its own (portal accounts get empty lists)
+  ['self', 'GET', '/api/me/favorites', any], ['self', 'PUT', `/api/me/favorites/${X}`, any, {}, 'own favourites (a random screen id is stored for that account only)'],
+  ['self', 'DELETE', `/api/me/favorites/${X}`, any],
+  ['self', 'GET', '/api/notices', any], ['self', 'POST', '/api/notices/read', any, { keys: ['matrix-check'] }], ['self', 'POST', '/api/notices/read-all', any, {}],
+  ['self', 'GET', '/api/bi?months=6', any, undefined, 'the widgets returned follow the account\'s sections'],
   // custody: lists and details
   ['view', 'GET', '/api/custody/meta', (p, m) => V(p, 'Custody') || V(p, 'VehicleFile') || !!m.driverId],
   ...['warehouses', 'employees', 'holders', 'catalog', 'parts', 'transfers', 'stock', 'counts', 'meters', 'reports', 'reports/custody', 'reports/issues'].map(x => ['view', 'GET', `/api/custody/${x}`, (p) => V(p, 'Custody')]),
@@ -378,6 +581,24 @@ const M = [
   ['view', 'GET', `/api/quotes/${quote.id}/pdf`, (p) => V(p, 'Sales')], ['view', 'GET', `/api/invoices/${invoice.id}/pdf`, (p) => V(p, 'Costs')],
   ['view', 'GET', `/api/carrier-bills/${bill.id}/pdf`, (p) => V(p, 'Costs')], ['view', 'GET', `/api/certificates/${cert.id}/pdf`, projRead],
   ['view', 'GET', `/api/quotes/carrier-options?customerId=${site.id}&qty=1000`, (p) => V(p, 'Sales')],
+  // «الفوترة الإلكترونية» (docs/ZATCA.md): EInvoicing View reads, Edit changes / onboards / sends; probes never reach the platform (no profile, random ids)
+  ['view', 'GET', '/api/einvoicing/settings', (p) => V(p, 'EInvoicing')], ['view', 'GET', '/api/einvoicing/buyers', (p) => V(p, 'EInvoicing')],
+  ['view', 'GET', '/api/einvoicing/documents', (p) => V(p, 'EInvoicing')], ['view', 'GET', `/api/einvoicing/documents/${X}`, (p) => V(p, 'EInvoicing')],
+  ['view', 'GET', `/api/einvoicing/units/${X}/csr`, (p) => V(p, 'EInvoicing')],
+  ['view', 'GET', `/api/einvoicing/documents/${X}/xml`, (p) => V(p, 'EInvoicing') || V(p, 'Costs'), undefined, 'Costs: View for the e-invoices of customer invoices'],
+  ['view', 'GET', `/api/einvoicing/documents/${X}/pdf`, (p) => V(p, 'EInvoicing') || V(p, 'Costs'), undefined, 'Costs: View for the e-invoices of customer invoices'],
+  ['view', 'GET', `/api/invoices/${invoice.id}/einvoice`, (p) => V(p, 'Costs')],
+  ['edit', 'POST', `/api/invoices/${X}/einvoice`, (p) => E(p, 'EInvoicing')],
+  ['edit', 'PUT', '/api/einvoicing/profile', (p) => E(p, 'EInvoicing'), { legalNameAr: 'مصفوفة', vatNumber: '123456789012345', idScheme: 'CRN', idValue: '1', street: 'ش', buildingNo: '1234', district: 'ح', city: 'م', postalCode: '12345', autoSubmit: false }, 'invalid VAT number → 400'],
+  ['edit', 'POST', '/api/einvoicing/branches', (p) => E(p, 'EInvoicing'), { name: `فرع المصفوفة ${tag}`, street: 'ناقص' }, 'incomplete address → 400'],
+  ['edit', 'PUT', `/api/einvoicing/branches/${X}`, (p) => E(p, 'EInvoicing'), { name: 'x' }],
+  ['edit', 'POST', '/api/einvoicing/units', (p) => E(p, 'EInvoicing'), { name: 'وحدة المصفوفة', environment: 'DeveloperPortal' }, 'no billing entity → 400'],
+  ['edit', 'POST', `/api/einvoicing/units/${X}/compliance-csid`, (p) => E(p, 'EInvoicing'), { otp: '123345' }],
+  ['edit', 'POST', `/api/einvoicing/units/${X}/compliance-checks`, (p) => E(p, 'EInvoicing')], ['edit', 'POST', `/api/einvoicing/units/${X}/production-csid`, (p) => E(p, 'EInvoicing')],
+  ['edit', 'POST', `/api/einvoicing/units/${X}/default`, (p) => E(p, 'EInvoicing')], ['edit', 'POST', `/api/einvoicing/units/${X}/retire`, (p) => E(p, 'EInvoicing'), { note: 'مصفوفة' }],
+  ['edit', 'PUT', `/api/einvoicing/buyers/${X}`, (p) => E(p, 'EInvoicing'), { legalName: 'مصفوفة', simplified: true }],
+  ['edit', 'POST', `/api/einvoicing/documents/${X}/retry`, (p) => E(p, 'EInvoicing')],
+  ['edit', 'POST', '/api/einvoicing/test-documents', (p) => E(p, 'EInvoicing'), { kind: 'Invoice', simplified: true }, 'no active unit → 400'],
   ['edit', 'POST', '/api/quotes', (p) => E(p, 'Sales'), { customerId: X, type: 'Transport', product: 'ديزل', qty: 1, estTrips: 1 }],
   ['edit', 'PUT', `/api/quotes/${X}`, (p) => E(p, 'Sales'), { customerId: X, type: 'Transport', product: 'ديزل', qty: 1, estTrips: 1 }],
   ['edit', 'POST', `/api/quotes/${X}/approve`, (p) => E(p, 'Approve') && E(p, 'Sales'), {}],
@@ -442,6 +663,7 @@ const M = [
   ['edit', 'POST', `/api/portal/carrier/orders/${X}/respond`, (p, m) => isCarrier(m), { accept: true }, 'only orders given to its carrier (random id → 404)'],
   ['view', 'GET', '/api/portal/carrier/trips', (p, m) => isCarrier(m)], ['export', 'GET', '/api/portal/carrier/trips?format=xlsx', (p, m) => isCarrier(m)],
   ['view', 'GET', '/api/portal/carrier/bills', (p, m) => isCarrier(m)],
+  ['view', 'GET', `/api/portal/carrier/bills/${bill.id}/pdf`, (p, m) => isCarrier(m), undefined, '«PDF رسمي» of its own carrier bill (another carrier\'s → 404)'],
   ['view', 'GET', '/api/portal/carrier/handovers', (p, m) => isCarrier(m)],
   ['edit', 'POST', `/api/portal/carrier/handovers/${X}/ack`, (p, m) => isCarrier(m), { confirmed: true }, 'only hand-overs to its own stage (random id → 404)'],
   ['view', 'GET', '/api/portal/deliveries/codes', (p, m) => isContractor(m)],
@@ -450,7 +672,11 @@ const M = [
   ['view', 'GET', `/api/portal/sites/${portalSite.id}/consumption`, (p, m) => isContractor(m)],
   ['view', 'GET', '/api/portal/deliveries', (p, m) => isContractor(m)],
   ['view', 'GET', '/api/portal/site-costs', (p, m) => isContractor(m)], ['export', 'GET', '/api/portal/site-costs?format=xlsx', (p, m) => isContractor(m)],
+  ['view', 'GET', `/api/portal/invoices/${invoice.id}/pdf`, (p, m) => isContractor(m), undefined, '«PDF رسمي» of an issued invoice of its sites only (a draft or another customer\'s → 404)'],
+  ['view', 'GET', '/api/portal/quotes', (p, m) => isContractor(m)],
+  ['view', 'GET', `/api/portal/quotes/${quote.id}/pdf`, (p, m) => isContractor(m), undefined, '«PDF رسمي» of a quote offered to its sites only (a draft → 404)'],
   ['view', 'GET', '/api/portal/certificates', (p, m) => isContractor(m)],
+  ['view', 'GET', `/api/portal/certificates/${cert.id}/pdf`, (p, m) => isContractor(m), undefined, '«PDF رسمي»: only its own certificates sent for review (404)'],
   ['view', 'GET', `/api/portal/certificates/${cert.id}`, (p, m) => isContractor(m), undefined, 'a certificate not sent for review is not the contractor\'s (404)'],
   ['export', 'GET', `/api/portal/certificates/${cert.id}/export`, (p, m) => isContractor(m), undefined, 'only its own certificates sent for review (404)'],
   // «بوابة الاستشاري»: certificates and change orders of the consultant's contracts only
@@ -458,6 +684,7 @@ const M = [
   ['view', 'GET', `/api/portal/consultant/certificates/${cert.id}`, (p, m) => isConsultant(m), undefined, 'a certificate not sent for review is not shown (404)'],
   ['edit', 'POST', `/api/portal/consultant/certificates/${X}/decide`, (p, m) => isConsultant(m), { lines: [{ lineId: X, approve: true }] }],
   ['export', 'GET', `/api/portal/consultant/certificates/${cert.id}/export`, (p, m) => isConsultant(m), undefined, '404 until sent for review'],
+  ['view', 'GET', `/api/portal/consultant/certificates/${cert.id}/pdf`, (p, m) => isConsultant(m), undefined, '«PDF رسمي»: certificates of its contracts sent for review (404 until then)'],
   ['view', 'GET', '/api/portal/consultant/change-orders', (p, m) => isConsultant(m)],
   ['view', 'GET', `/api/portal/consultant/change-orders/${co.id}`, (p, m) => isConsultant(m)],
   ['edit', 'POST', `/api/portal/consultant/change-orders/${X}/approve`, (p, m) => isConsultant(m), {}], ['edit', 'POST', `/api/portal/consultant/change-orders/${X}/reject`, (p, m) => isConsultant(m), { note: 'اختبار' }],
@@ -482,12 +709,201 @@ const M = [
   ['edit', 'POST', `/api/equipment/${X}/transfer`, (p) => E(p, 'Sites'), { toCustomerId: X }],
   ['edit', 'POST', `/api/equipment/transfers/${X}/return`, (p) => E(p, 'Sites'), {}],
   ['view', 'GET', '/api/portal/returnables', (p, m) => isContractor(m)],
+  // «المحاسبة والمالية» (docs/ACCOUNTING.md): read = Accounting:View; create / edit = Accounting:Edit; review / approve / post / pay / close = their own sections.
+  // write probes use random ids (allowed → 404) or bodies a rule refuses after the permission check (allowed → 400)
+  ['view', 'GET', '/api/accounting/status', (p) => V(p, 'Accounting')],
+  ['edit', 'POST', '/api/accounting/setup', (p) => E(p, 'AcctClose'), { postingFrom: today }, 'already set up → 400'],
+  ['edit', 'PUT', '/api/accounting/settings', (p) => E(p, 'AcctClose'), { autoPost: true, separateDuties: true, postingFrom: null }, 'the current settings sent back unchanged'],
+  ['view', 'GET', '/api/accounting/accounts', (p) => V(p, 'Accounting')],
+  ['edit', 'POST', '/api/accounting/accounts', (p) => E(p, 'Accounting'), { code: '1101', name: 'رمز مكرر', type: 'Asset', parentId: null }, 'duplicate code → 400/409'],
+  ['edit', 'PUT', `/api/accounting/accounts/${X}`, (p) => E(p, 'Accounting'), { code: '9X', name: 'مسبار', type: 'Asset', parentId: null }],
+  ['view', 'GET', '/api/accounting/periods', (p) => V(p, 'Accounting')],
+  ['edit', 'POST', '/api/accounting/periods/years', (p) => E(p, 'AcctClose'), { start: today.slice(0, 4) + '-01-01' }, 'overlaps the open year → 400'],
+  ['edit', 'POST', `/api/accounting/periods/${X}/status`, (p) => E(p, 'AcctClose'), { status: 'Closed' }],
+  ['edit', 'POST', `/api/accounting/periods/years/${X}/close`, (p) => E(p, 'AcctClose'), {}],
+  ['view', 'GET', '/api/accounting/journal', (p) => V(p, 'Accounting')], ['view', 'GET', `/api/accounting/journal/${X}`, (p) => V(p, 'Accounting')],
+  ['edit', 'POST', '/api/accounting/journal', (p) => E(p, 'Accounting'), { date: today, memo: 'مسبار المصفوفة', lines: [{ accountId: X, debit: 1, credit: 0 }, { accountId: X, debit: 0, credit: 1 }] }, 'unknown account → 400'],
+  ['edit', 'PUT', `/api/accounting/journal/${X}`, (p) => E(p, 'Accounting'), { date: today, memo: 'مسبار المصفوفة', lines: [{ accountId: X, debit: 1, credit: 0 }, { accountId: X, debit: 0, credit: 1 }] }],
+  ['edit', 'POST', `/api/accounting/journal/${X}/submit`, (p) => E(p, 'Accounting'), { note: 'x' }],
+  ['edit', 'POST', `/api/accounting/journal/${X}/review`, (p) => E(p, 'AcctReview'), { note: 'x' }],
+  ['edit', 'POST', `/api/accounting/journal/${X}/approve`, (p) => E(p, 'AcctApprove'), { note: 'x' }],
+  ['edit', 'POST', `/api/accounting/journal/${X}/post`, (p) => E(p, 'AcctPost'), { note: 'x' }],
+  ['edit', 'POST', `/api/accounting/journal/${X}/return`, (p) => E(p, 'AcctReview') || E(p, 'AcctApprove'), { note: 'x' }],
+  ['edit', 'POST', `/api/accounting/journal/${X}/reverse`, (p) => E(p, 'AcctPost'), { reason: 'مسبار المصفوفة' }],
+  ['view', 'GET', '/api/accounting/mappings', (p) => V(p, 'Accounting')],
+  ['edit', 'PUT', '/api/accounting/mappings', (p) => E(p, 'AcctClose'), { map: {} }, 'nothing in the body: nothing changes'],
+  ['view', 'GET', '/api/accounting/posting/pending', (p) => V(p, 'Accounting')], ['view', 'GET', `/api/accounting/posting/preview?type=invoice&id=${X}`, (p) => V(p, 'Accounting')],
+  ['edit', 'POST', '/api/accounting/posting/post', (p) => E(p, 'AcctPost'), { items: [{ type: 'invoice', id: X }] }],
+  ['edit', 'POST', `/api/accounting/posting/costs/${X}/approve`, (p) => E(p, 'AcctApprove'), {}],
+  ['view', 'GET', '/api/accounting/posting/costs', (p) => V(p, 'Accounting')],
+  ['view', 'GET', '/api/accounting/opening/template', (p) => V(p, 'Accounting')],
+  ['edit', 'POST', '/api/accounting/opening/preview', (p) => E(p, 'Accounting'), 'OPENING-XLSX', 'a file with the header only: errors listed'],
+  ['edit', 'POST', '/api/accounting/opening/post', (p) => E(p, 'AcctPost'), 'OPENING-XLSX', 'a file with the header only → 400'],
+  ['view', 'GET', `/api/accounting/reports/ledger?accountId=${acctAccounts.find(a => a.code === '1101').id}`, (p) => V(p, 'Accounting')],
+  ['view', 'GET', `/api/accounting/reports/trial-balance?from=${today}&to=${today}`, (p) => V(p, 'Accounting')],
+  ['export', 'GET', `/api/accounting/reports/trial-balance?from=${today}&to=${today}&format=xlsx`, (p) => V(p, 'Accounting') && E(p, 'Export')],
+  ['view', 'GET', '/api/accounting/reports/income-statement', (p) => V(p, 'Accounting')], ['view', 'GET', '/api/accounting/reports/balance-sheet', (p) => V(p, 'Accounting')],
+  ['view', 'GET', '/api/accounting/reports/cash-flow', (p) => V(p, 'Accounting')], ['view', 'GET', '/api/accounting/reports/profitability?by=trip', (p) => V(p, 'Accounting')],
+  ['view', 'GET', `/api/accounting/trips/${tripOther.id}/finance`, (p) => V(p, 'Accounting') || V(p, 'Costs')],
+  ['view', 'GET', '/api/accounting/notes', (p) => V(p, 'Accounting')], ['view', 'GET', `/api/accounting/notes/${X}`, (p) => V(p, 'Accounting')], ['view', 'GET', `/api/accounting/notes/${X}/pdf`, (p) => V(p, 'Accounting')],
+  ['edit', 'POST', '/api/accounting/notes', (p) => E(p, 'Accounting'), { kind: 'Credit', invoiceId: X, reason: 'مسبار المصفوفة', subtotal: 1 }],
+  ['edit', 'PUT', `/api/accounting/notes/${X}`, (p) => E(p, 'Accounting'), { kind: 'Credit', invoiceId: X, reason: 'مسبار المصفوفة', subtotal: 1 }],
+  ['edit', 'POST', `/api/accounting/notes/${X}/issue`, (p) => E(p, 'AcctApprove'), {}],
+  ['edit', 'POST', `/api/accounting/notes/${X}/einvoice`, (p) => E(p, 'EInvoicing'), {}],
+  ['view', 'GET', '/api/accounting/vouchers', (p) => V(p, 'Accounting')], ['view', 'GET', `/api/accounting/vouchers/${X}`, (p) => V(p, 'Accounting')], ['view', 'GET', `/api/accounting/vouchers/${X}/pdf`, (p) => V(p, 'Accounting')],
+  ['view', 'GET', `/api/accounting/vouchers/open-docs?partyKind=Customer&partyId=${X}`, (p) => V(p, 'Accounting')],
+  ['edit', 'POST', '/api/accounting/vouchers/receipts', (p) => E(p, 'AcctPay'), { kind: 'Receipt', bankAccountId: X, partyKind: 'Customer', partyId: X, amount: 1 }],
+  ['edit', 'POST', '/api/accounting/vouchers/payments', (p) => E(p, 'Accounting') || E(p, 'AcctPay'), { kind: 'Payment', bankAccountId: X, partyKind: 'Carrier', partyId: X, amount: 1 }],
+  ['edit', 'POST', '/api/accounting/vouchers/transfers', (p) => E(p, 'AcctPay'), { kind: 'Transfer', bankAccountId: X, toBankAccountId: X, partyKind: 'Other', amount: 1 }],
+  ['edit', 'POST', `/api/accounting/vouchers/${X}/approve`, (p) => E(p, 'AcctApprove'), {}], ['edit', 'POST', `/api/accounting/vouchers/${X}/pay`, (p) => E(p, 'AcctPay'), {}],
+  ['edit', 'POST', `/api/accounting/vouchers/${X}/cancel`, (p) => E(p, 'AcctApprove') || E(p, 'AcctPay'), { note: 'مسبار' }],
+  ['edit', 'POST', `/api/accounting/vouchers/${X}/allocate`, (p) => E(p, 'AcctPay'), { allocations: [{ docType: 'invoice', docId: X, amount: 1 }] }],
+  ['view', 'GET', '/api/accounting/parties?kind=Customer', (p) => V(p, 'Accounting')],
+  ['view', 'GET', `/api/accounting/parties/statement?kind=Customer&id=${site.id}`, (p) => V(p, 'Accounting')],
+  ['export', 'GET', `/api/accounting/parties/statement?kind=Customer&id=${site.id}&format=xlsx`, (p) => V(p, 'Accounting') && E(p, 'Export')],
+  ['edit', 'POST', `/api/accounting/parties/statement/send?kind=Customer&id=${site.id}`, (p) => E(p, 'Accounting'), { to: 'finance@example.com' }, 'no mail provider → 400'],
+  ['view', 'GET', '/api/accounting/parties/reconcile', (p) => V(p, 'Accounting')],
+  ['view', 'GET', '/api/accounting/credit', (p) => V(p, 'Accounting')],
+  ['edit', 'PUT', `/api/accounting/credit/${X}`, (p) => E(p, 'AcctApprove'), { creditLimit: 1, block: false }],
+  ['view', 'GET', `/api/accounting/credit/${site.id}/check?amount=1`, (p) => V(p, 'Accounting') || V(p, 'Sales') || V(p, 'Costs')],
+  ['view', 'GET', '/api/accounting/payroll-events', (p) => V(p, 'Accounting')], ['edit', 'POST', '/api/accounting/payroll-events/post-pending', (p) => E(p, 'AcctPost'), {}],
+  ['view', 'GET', '/api/accounting/trade-events', (p) => V(p, 'Accounting')], ['edit', 'POST', '/api/accounting/trade-events/post-pending', (p) => E(p, 'AcctPost'), {}],
+  ['view', 'GET', '/api/accounting/inventory-events', (p) => V(p, 'Accounting')], ['edit', 'POST', '/api/accounting/inventory-events/post-pending', (p) => E(p, 'AcctPost'), {}],
+  ['view', 'GET', '/api/accounting/banks', (p) => V(p, 'Accounting')],
+  ['edit', 'POST', '/api/accounting/banks', (p) => E(p, 'AcctClose'), { name: 'مسبار المصفوفة', kind: 'Bank', accountId: X }, 'unknown account → 400'],
+  ['edit', 'PUT', `/api/accounting/banks/${X}`, (p) => E(p, 'AcctClose'), { name: 'مسبار المصفوفة', kind: 'Bank', accountId: X }],
+  ['edit', 'POST', `/api/accounting/reconciliation/${X}/preview`, (p) => E(p, 'Accounting'), 'STATEMENT-CSV'], ['edit', 'POST', `/api/accounting/reconciliation/${X}/import`, (p) => E(p, 'Accounting'), 'STATEMENT-CSV'],
+  ['edit', 'POST', `/api/accounting/reconciliation/${X}/auto-match`, (p) => E(p, 'Accounting'), {}],
+  ['view', 'GET', `/api/accounting/reconciliation/${X}`, (p) => V(p, 'Accounting')],
+  ['edit', 'POST', `/api/accounting/reconciliation/lines/${X}/match`, (p) => E(p, 'Accounting'), { journalLineIds: [X] }],
+  ['edit', 'POST', `/api/accounting/reconciliation/lines/${X}/unmatch`, (p) => E(p, 'Accounting'), {}],
+  ['edit', 'POST', `/api/accounting/reconciliation/lines/${X}/book`, (p) => E(p, 'AcctPost'), { accountId: X, memo: 'مسبار المصفوفة' }],
+  ['edit', 'POST', `/api/accounting/reconciliation/${X}/lock`, (p) => E(p, 'AcctPost'), { to: today }],
+  ['view', 'GET', `/api/accounting/vat/report?from=${today}&to=${today}`, (p) => V(p, 'Accounting')],
+  ['export', 'GET', `/api/accounting/vat/report?from=${today}&to=${today}&format=xlsx`, (p) => V(p, 'Accounting') && E(p, 'Export')],
+  ['view', 'GET', `/api/accounting/vat/lines?from=${today}&to=${today}&box=1`, (p) => V(p, 'Accounting')],
+  ['view', 'GET', '/api/accounting/vat/returns', (p) => V(p, 'Accounting')], ['view', 'GET', `/api/accounting/vat/returns/${X}`, (p) => V(p, 'Accounting')],
+  ['edit', 'POST', '/api/accounting/vat/returns', (p) => E(p, 'Accounting'), { from: today, to: day(-5) }, 'end before start → 400'],
+  ['edit', 'POST', `/api/accounting/vat/returns/${X}/approve`, (p) => E(p, 'AcctApprove'), {}],
+  ['edit', 'POST', `/api/accounting/vat/returns/${X}/file`, (p) => E(p, 'AcctApprove'), { filingRef: 'MX-0001' }],
+  ['view', 'GET', '/api/accounting/budgets', (p) => V(p, 'Accounting')],
+  ['edit', 'POST', '/api/accounting/budgets', (p) => E(p, 'Accounting'), { name: 'مسبار المصفوفة', yearId: X, alertPct: 0.9, lines: [] }, 'unknown year → 404'],
+  ['edit', 'PUT', `/api/accounting/budgets/${X}`, (p) => E(p, 'Accounting'), { name: 'مسبار المصفوفة', yearId: X, alertPct: 0.9, lines: [] }],
+  ['view', 'GET', `/api/accounting/budgets/${X}/report`, (p) => V(p, 'Accounting')],
+  ['edit', 'POST', '/api/accounting/overhead/preview', (p) => V(p, 'Accounting'), { from: today, to: today, basis: 'revenue' }],
+  ['edit', 'POST', '/api/accounting/overhead/post', (p) => E(p, 'AcctPost'), { from: today, to: today, basis: 'revenue' }, 'nothing to distribute → 400'],
+  ['view', 'GET', '/api/accounting/currencies', (p) => V(p, 'Accounting')],
+  ['edit', 'POST', '/api/accounting/currencies', (p) => E(p, 'AcctClose'), { code: 'SAR', name: 'ريال', rate: 1, from: today }, 'the base currency → 400'],
+  ['view', 'GET', `/api/accounting/currencies/revaluation?date=${today}`, (p) => V(p, 'Accounting')],
+  ['edit', 'POST', '/api/accounting/currencies/revaluation', (p) => E(p, 'AcctPost'), { date: today }, 'no foreign-currency balance → 400'],
+  ['view', 'GET', '/api/accounting/assets', (p) => V(p, 'Accounting')], ['view', 'GET', `/api/accounting/assets/${X}`, (p) => V(p, 'Accounting')],
+  ['edit', 'POST', '/api/accounting/assets', (p) => E(p, 'Accounting'), { code: `MX-${tag}`, name: 'مسبار المصفوفة', category: 'Truck', cost: 1, salvage: 1, lifeMonths: 12, inService: today }, 'salvage = cost → 400'],
+  ['view', 'GET', `/api/accounting/assets/depreciation?month=${today}`, (p) => V(p, 'Accounting')],
+  ['edit', 'POST', '/api/accounting/assets/depreciation', (p) => E(p, 'AcctPost'), { month: '2001-01-01' }, 'nothing due → 400'],
+  ['edit', 'POST', `/api/accounting/assets/${X}/maintenance`, (p) => E(p, 'Accounting'), { amount: 1, note: 'مسبار المصفوفة' }],
+  ['edit', 'POST', `/api/accounting/assets/${X}/dispose`, (p) => E(p, 'AcctPost'), { proceeds: 0 }],
+  ['view', 'GET', '/api/accounting/cheques', (p) => V(p, 'Accounting')], ['view', 'GET', `/api/accounting/cheques/${X}`, (p) => V(p, 'Accounting')], ['view', 'GET', `/api/accounting/cheques/${X}/pdf`, (p) => V(p, 'Accounting')],
+  ['edit', 'POST', '/api/accounting/cheques/received', (p) => E(p, 'AcctPay'), { chequeNo: 'MX1', partyKind: 'Customer', partyId: X, amount: 1, dueDate: today }],
+  ['edit', 'POST', '/api/accounting/cheques/issued', (p) => E(p, 'AcctPay'), { chequeNo: 'MX2', partyKind: 'Carrier', partyId: X, amount: 1, dueDate: today, bankAccountId: X }],
+  ...['deposit', 'collect', 'bounce', 'clear', 'cancel'].map(x => ['edit', 'POST', `/api/accounting/cheques/${X}/${x}`, (p) => E(p, 'AcctPay'), { reason: 'مسبار المصفوفة' }]),
+  ['view', 'GET', '/api/accounting/facilities', (p) => V(p, 'Accounting')],
+  ['edit', 'POST', '/api/accounting/facilities', (p) => E(p, 'AcctClose'), { name: 'مسبار المصفوفة', kind: 'Bogus', limit: 1 }, 'unknown kind → 400'],
+  ['edit', 'PUT', `/api/accounting/facilities/${X}`, (p) => E(p, 'AcctClose'), { name: 'مسبار المصفوفة', kind: 'Overdraft', limit: 1 }],
+  ['view', 'GET', '/api/accounting/cash-custody', (p) => V(p, 'Accounting')], ['view', 'GET', `/api/accounting/cash-custody/${X}`, (p) => V(p, 'Accounting')],
+  ['edit', 'POST', '/api/accounting/cash-custody', (p) => E(p, 'AcctPay'), { holderKind: 'Other', holderName: 'مسبار', bankAccountId: X, amount: 1, purpose: 'مسبار المصفوفة' }],
+  ['edit', 'POST', `/api/accounting/cash-custody/${X}/settlements`, (p) => E(p, 'Accounting'), { lines: [], returned: 0 }],
+  ['edit', 'POST', `/api/accounting/cash-custody/settlements/${X}/approve`, (p) => E(p, 'AcctApprove'), {}],
+  // «المشتريات والمستودعات» + «ورشة الصيانة» (docs/PURCHASING.md): sections PurchaseRequest / PurchaseApprove / Purchasing / Receiving / Warehouses / StockApprove / Maintenance
+  ...purRows(),
   // users and security log
   ['view', 'GET', '/api/users', (p) => V(p, 'Users')], ['view', 'GET', '/api/security/events', (p) => V(p, 'Users')],
   ['edit', 'POST', '/api/users', (p) => E(p, 'Users'), { username: 'matrix.probe', displayName: 'xx', password: 'short', role: 'Viewer' }],
   ...['disable', 'enable', 'revoke-sessions', 'reset-mfa'].map(x => ['edit', 'POST', `/api/users/${X}/${x}`, (p) => E(p, 'Users'), {}]),
   ['edit', 'POST', `/api/users/${X}/password`, (p) => E(p, 'Users'), { newPassword: 'short' }],
   ['edit', 'PUT', `/api/users/${X}/permissions`, (p) => E(p, 'Users'), { username: 'xxx', displayName: 'xx', role: 'Viewer' }],
+  // «الموارد البشرية والرواتب» (docs/HR.md): Hr View/Edit; salaries need Payroll; review / approve / pay are separate sections
+  ...hrRows(),
+  // «التجارة واللوجستيات» (docs/TRADE.md): each module's section View reads, Edit writes; activating / accepting / approving / issuing also need Approve:Edit
+  ...(() => {
+    const anyT = (p) => ['Crm', 'Customs', 'Shipping', 'Yards'].some(s => V(p, s)), anyB = (p) => ['Customs', 'Shipping', 'Yards'].some(s => V(p, s)), anyBE = (p) => ['Customs', 'Shipping', 'Yards'].some(s => E(p, s));
+    const v = (s) => (p) => V(p, s), e = (s) => (p) => E(p, s), ap = (s) => (p) => E(p, s) && E(p, 'Approve'), x = (s) => (p) => V(p, s) && E(p, 'Export');
+    const lk = { kind: 'trade.port', name: `مسبار ${tag}`, vatable: false, seq: 0, isActive: true };   // no «النوع» → 400 for an editor
+    return [
+      ['view', 'GET', '/api/trade/customers', anyT], ['view', 'GET', '/api/trade/users', anyT], ['view', 'GET', '/api/trade/lookups', anyT],
+      ['view', 'GET', '/api/trade/lookups?module=customs', v('Customs')], ['export', 'GET', '/api/trade/lookups?module=shipping&format=xlsx', x('Shipping')],
+      ['edit', 'POST', '/api/trade/lookups', (p) => E(p, 'Customs') || E(p, 'Shipping'), lk, 'a port without its type → 400'],
+      ['edit', 'PUT', `/api/trade/lookups/${X}`, (p) => E(p, 'Customs') || E(p, 'Shipping'), lk],
+      ['view', 'GET', '/api/trade/openings?module=customs', v('Customs')],
+      ['edit', 'POST', '/api/trade/openings', e('Yards'), { module: 'yards', partyType: 'customer', partyId: X, amount: 1, asOf: today }],
+      ['view', 'GET', '/api/trade/invoices', anyB], ['export', 'GET', '/api/trade/invoices?module=customs&format=xlsx', x('Customs')],
+      ['view', 'GET', `/api/trade/invoices/${X}`, anyB], ['view', 'GET', `/api/trade/invoices/${X}/pdf`, anyB],
+      ['view', 'GET', `/api/trade/invoices/${X}/einvoice`, anyB], ['edit', 'POST', `/api/trade/invoices/${X}/einvoice`, (p) => E(p, 'EInvoicing')],
+      ['edit', 'POST', `/api/trade/invoices/${X}/issue`, anyBE], ['edit', 'POST', `/api/trade/invoices/${X}/cancel`, anyBE, { reason: 'اختبار المصفوفة' }],
+      ['edit', 'POST', `/api/trade/invoices/${X}/receipts`, anyBE, { amount: 1, clientId: X }],
+      ['view', 'GET', `/api/trade/statement?customerId=${site.id}`, anyB], ['view', 'GET', `/api/trade/statement?customerId=${site.id}&module=yards`, v('Yards')],
+      ['view', 'GET', '/api/trade/balances?module=customs', v('Customs')], ['export', 'GET', '/api/trade/balances?module=yards&format=xlsx', x('Yards')],
+      ['view', 'GET', '/api/trade/events?module=shipping', v('Shipping')],
+      ['edit', 'POST', '/api/trade/files', e('Customs'), 'TRADE-FILE', 'random clearance → 404'], ['view', 'GET', `/api/trade/files/${X}`, anyT],
+      // CRM
+      ['view', 'GET', '/api/crm/settings', v('Crm')], ['edit', 'PUT', '/api/crm/settings', e('Crm'), { slaHours: null, probabilities: null }, 'nothing sent → nothing changes'],
+      ['view', 'GET', '/api/crm/customers', v('Crm')], ['export', 'GET', '/api/crm/customers?format=xlsx', x('Crm')], ['view', 'GET', `/api/crm/customers/${X}`, v('Crm')],
+      ['edit', 'PUT', `/api/crm/customers/${X}/profile`, e('Crm'), {}],
+      ['edit', 'POST', '/api/crm/contacts', e('Crm'), { customerId: X, name: 'مسبار', isPrimary: false }], ['edit', 'PUT', `/api/crm/contacts/${X}`, e('Crm'), { name: 'مسبار', isPrimary: false }],
+      ['view', 'GET', '/api/crm/leads', v('Crm')], ['export', 'GET', '/api/crm/leads?format=xlsx', x('Crm')], ['view', 'GET', `/api/crm/leads/${X}`, v('Crm')],
+      ['edit', 'POST', '/api/crm/leads', e('Crm'), { company: 'مسبار المصفوفة', campaignId: X }, 'unknown campaign → 404'], ['edit', 'PUT', `/api/crm/leads/${X}`, e('Crm'), { company: 'مسبار' }],
+      ['edit', 'POST', `/api/crm/leads/${X}/qualify`, e('Crm'), {}], ['edit', 'POST', `/api/crm/leads/${X}/disqualify`, e('Crm'), { note: 'اختبار' }],
+      ['edit', 'POST', `/api/crm/leads/${X}/convert`, e('Crm'), { opportunityTitle: 'مسبار', value: 1 }],
+      ['view', 'GET', '/api/crm/opportunities', v('Crm')], ['view', 'GET', `/api/crm/opportunities/${X}`, v('Crm')],
+      ['edit', 'POST', '/api/crm/opportunities', e('Crm'), { title: 'مسبار', customerId: X, value: 1 }, 'unknown customer → 404'],
+      ['edit', 'PUT', `/api/crm/opportunities/${X}`, e('Crm'), { title: 'مسبار', value: 1 }], ['edit', 'POST', `/api/crm/opportunities/${X}/stage`, e('Crm'), { stage: 'Proposal' }],
+      ['view', 'GET', '/api/crm/activities', v('Crm')], ['edit', 'POST', '/api/crm/activities', e('Crm'), { type: 'Call', subject: 'مسبار', customerId: X }],
+      ['edit', 'PUT', `/api/crm/activities/${X}`, e('Crm'), { type: 'Call', subject: 'مسبار' }], ['edit', 'POST', `/api/crm/activities/${X}/done`, e('Crm'), {}],
+      ['view', 'GET', '/api/crm/tickets', v('Crm')], ['view', 'GET', `/api/crm/tickets/${X}`, v('Crm')],
+      ['edit', 'POST', '/api/crm/tickets', e('Crm'), { customerId: X, subject: 'مسبار', priority: 'Low' }], ['edit', 'PUT', `/api/crm/tickets/${X}`, e('Crm'), { customerId: X, subject: 'مسبار', priority: 'Low' }],
+      ['edit', 'POST', `/api/crm/tickets/${X}/status`, e('Crm'), { status: 'InProgress' }],
+      ['view', 'GET', '/api/crm/campaigns', v('Crm')], ['edit', 'POST', '/api/crm/campaigns', e('Crm'), { name: 'مسبار المصفوفة', start: today, end: day(-1), status: 'Planned' }, 'ends before it starts → 400'],
+      ['edit', 'PUT', `/api/crm/campaigns/${X}`, e('Crm'), { name: 'مسبار', start: today, status: 'Planned' }],
+      ['view', 'GET', '/api/crm/reports?name=pipeline', v('Crm')], ['export', 'GET', '/api/crm/reports?name=sla&format=xlsx', x('Crm')],
+      // customs clearance
+      ['view', 'GET', '/api/customs/agreements', v('Customs')], ['view', 'GET', `/api/customs/agreements/${X}`, v('Customs')],
+      ['edit', 'POST', '/api/customs/agreements', e('Customs'), { kind: 'Quote', customerId: X, title: 'مسبار', from: today, paymentDays: 0, lines: [{ name: 'x', basis: 'PerTxn', rate: 1 }] }, 'unknown customer → 404'],
+      ['edit', 'PUT', `/api/customs/agreements/${X}`, e('Customs'), { kind: 'Quote', customerId: X, title: 'مسبار', from: today, paymentDays: 0, lines: [{ name: 'x', basis: 'PerTxn', rate: 1 }] }],
+      ['edit', 'POST', `/api/customs/agreements/${X}/status`, e('Customs'), { status: 'Sent' }],
+      ['view', 'GET', '/api/customs/txns', v('Customs')], ['export', 'GET', '/api/customs/txns?format=xlsx', x('Customs')], ['view', 'GET', `/api/customs/txns/${X}`, v('Customs')],
+      ['edit', 'POST', '/api/customs/txns', e('Customs'), { customerId: X, direction: 'Import', mode: 'Sea', docType: 'BL', docNo: 'MX', packages: 0 }, 'unknown customer → 404'],
+      ['edit', 'PUT', `/api/customs/txns/${X}`, e('Customs'), { customerId: X, direction: 'Import', mode: 'Sea', docType: 'BL', docNo: 'MX', packages: 0 }],
+      ['edit', 'POST', `/api/customs/txns/${X}/stage`, e('Customs'), { stage: 'Inspection' }], ['edit', 'POST', `/api/customs/txns/${X}/documents`, e('Customs'), { type: 'Other', original: false }],
+      ['edit', 'POST', `/api/customs/txns/${X}/charges`, e('Customs'), { side: 'Revenue', name: 'مسبار', qty: 1, rate: 1 }], ['edit', 'POST', `/api/customs/txns/${X}/charges/from-agreement`, e('Customs')],
+      ['edit', 'POST', `/api/customs/txns/${X}/charges/${X}/void`, e('Customs'), { reason: 'اختبار المصفوفة' }], ['edit', 'POST', `/api/customs/txns/${X}/links`, e('Customs'), { tripIds: [] }],
+      ['edit', 'POST', `/api/customs/txns/${X}/fasah`, e('Customs')], ['edit', 'POST', '/api/customs/invoices', e('Customs'), { txnIds: [X] }],
+      ['view', 'GET', '/api/customs/payment-requests', v('Customs')],
+      ['edit', 'POST', '/api/customs/payment-requests', e('Customs'), { txnId: X, payee: 'مسبار', lines: [{ name: 'x', amount: 1 }] }],
+      ['edit', 'POST', `/api/customs/payment-requests/${X}/decide`, ap('Customs'), { approve: false }], ['edit', 'POST', `/api/customs/payment-requests/${X}/pay`, e('Customs'), { ref: 'MX-1' }],
+      ['view', 'GET', '/api/customs/reports?name=profit', v('Customs')], ['export', 'GET', '/api/customs/reports?name=outstanding&format=xlsx', x('Customs')],
+      // international shipping
+      ['view', 'GET', '/api/shipping/shipments', v('Shipping')], ['export', 'GET', '/api/shipping/shipments?format=xlsx', x('Shipping')], ['view', 'GET', `/api/shipping/shipments/${X}`, v('Shipping')],
+      ['edit', 'POST', '/api/shipping/shipments', e('Shipping'), { mode: 'Air', direction: 'Import', customerId: X }, 'unknown customer → 404'],
+      ['edit', 'PUT', `/api/shipping/shipments/${X}`, e('Shipping'), { mode: 'Air', direction: 'Import', customerId: X }],
+      ['edit', 'POST', `/api/shipping/shipments/${X}/milestones`, e('Shipping'), { code: 'Departed' }], ['edit', 'POST', `/api/shipping/shipments/${X}/charges`, e('Shipping'), { side: 'Revenue', name: 'مسبار', qty: 1, rate: 1 }],
+      ['edit', 'POST', `/api/shipping/shipments/${X}/charges/${X}/void`, e('Shipping'), { reason: 'اختبار المصفوفة' }], ['edit', 'POST', `/api/shipping/shipments/${X}/links`, e('Shipping'), { tripIds: [] }],
+      ['edit', 'POST', `/api/shipping/shipments/${X}/status`, e('Shipping'), { status: 'Closed' }], ['edit', 'POST', `/api/shipping/shipments/${X}/invoice`, e('Shipping'), {}],
+      ['view', 'GET', '/api/shipping/reports?name=lane', v('Shipping')],
+      // storage yards
+      ['view', 'GET', '/api/yards/yards', v('Yards')], ['edit', 'POST', '/api/yards/yards', e('Yards'), { code: tYard.code, name: 'مسبار', isActive: true }, 'duplicate code → 400'],
+      ['edit', 'PUT', `/api/yards/yards/${X}`, e('Yards'), { code: 'MX', name: 'مسبار', isActive: true }],
+      ['edit', 'POST', '/api/yards/zones', e('Yards'), { yardId: X, code: 'Z', name: 'مسبار', kind: 'Open', capacity: 1, isActive: true }],
+      ['edit', 'PUT', `/api/yards/zones/${X}`, e('Yards'), { yardId: X, code: 'Z', name: 'مسبار', kind: 'Open', capacity: 1, isActive: true }],
+      ['view', 'GET', '/api/yards/contracts', v('Yards')], ['view', 'GET', `/api/yards/contracts/${X}`, v('Yards')],
+      ['edit', 'POST', '/api/yards/contracts', e('Yards'), { customerId: X, from: today, paymentDays: 0, rates: [{ unit: 'Pallet', perDay: 1, freeDays: 0, handlingIn: 0, handlingOut: 0 }] }, 'unknown customer → 404'],
+      ['edit', 'PUT', `/api/yards/contracts/${X}`, e('Yards'), { customerId: X, from: today, paymentDays: 0, rates: [{ unit: 'Pallet', perDay: 1, freeDays: 0, handlingIn: 0, handlingOut: 0 }] }],
+      ['edit', 'POST', `/api/yards/contracts/${X}/status`, e('Yards'), { status: 'Ended' }],
+      ['view', 'GET', '/api/yards/items', v('Yards')], ['export', 'GET', '/api/yards/items?format=xlsx', x('Yards')], ['view', 'GET', `/api/yards/items/${X}`, v('Yards')],
+      ['edit', 'POST', '/api/yards/gate-in', e('Yards'), { ref: 'MX', unit: 'Pallet', qty: 1, customerId: X, yardId: X, condition: 'Sound', full: false }],
+      ['edit', 'POST', `/api/yards/items/${X}/gate-out`, e('Yards'), { condition: 'Sound' }], ['edit', 'POST', `/api/yards/items/${X}/move`, e('Yards'), { zoneId: X }],
+      ['view', 'GET', `/api/yards/billing/preview?to=${today}`, v('Yards')], ['edit', 'POST', '/api/yards/billing/run', e('Yards'), { to: today, customerId: X }, 'nothing to bill → 400'],
+      ['view', 'GET', '/api/yards/reports?name=occupancy', v('Yards')], ['export', 'GET', '/api/yards/reports?name=dwell&format=xlsx', x('Yards')],
+    ];
+  })(),
 ];
 // endpoints exercised elsewhere (sign-in, own account changes that would lock the test out, punches): listed so coverage is complete
 const ELSEWHERE = {
@@ -502,7 +918,7 @@ const ELSEWHERE = {
 const norm = (method, path) => `${method} ${path.split('?')[0].replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, '{id}')}`;
 const pattern = (e) => e.replace(/\{[a-zA-Z]+\}/g, '{id}');
 const covered = new Set([...M.map(([, m, p]) => norm(m, p)), ...Object.keys(ELSEWHERE)]);
-const keyMap = { '/api/custody/reports/custody': '/api/custody/reports/{id}', '/api/custody/reports/issues': '/api/custody/reports/{id}', '/api/custody/reports/costs': '/api/custody/reports/{id}', '/api/fill-reports/{id}/stages/pre-fill': '/api/fill-reports/{id}/stages/{id}', '/api/contracts/{id}/versions/1/files': '/api/contracts/{id}/versions/{no:int}/files', '/api/trips/{id}/stops/1/equipment': '/api/trips/{id}/stops/{id}/equipment' };
+const keyMap = { '/api/hr/employees/{id}/letters/experience': '/api/hr/employees/{id}/letters/{id}', '/api/hr/employees/{id}/letters/salary': '/api/hr/employees/{id}/letters/{id}', '/api/custody/reports/custody': '/api/custody/reports/{id}', '/api/custody/reports/issues': '/api/custody/reports/{id}', '/api/custody/reports/costs': '/api/custody/reports/{id}', '/api/fill-reports/{id}/stages/pre-fill': '/api/fill-reports/{id}/stages/{id}', '/api/contracts/{id}/versions/1/files': '/api/contracts/{id}/versions/{no:int}/files', '/api/trips/{id}/stops/1/equipment': '/api/trips/{id}/stops/{id}/equipment' };
 for (const k of [...covered]) { const [m, p] = k.split(' '); if (keyMap[p]) covered.add(`${m} ${keyMap[p]}`); }
 const missing = codeEndpoints.map(pattern).filter(e => !covered.has(e));
 ok(codeEndpoints.length >= 160 && missing.length === 0, `all ${codeEndpoints.length} endpoints of the controllers are in the matrix` + (missing.length ? ` — missing: ${missing.join(', ')}` : ''));
@@ -518,8 +934,21 @@ async function send1(t, method, path, body) {
     return { s: (await fetch(B + path, { method, headers: { authorization: 'Bearer ' + t }, body: f })).status };
   }
   if (body === 'IMPORT-XLSX') return { s: (await uploadXlsx(t, path, xlsxRows([]))).s };
+  if (body === 'HR-FILE') {
+    const f = new FormData(); f.append('file', new Blob([Buffer.from('%PDF-1.4\n%%EOF\n')], { type: 'application/pdf' }), 'hr.pdf');
+    return { s: (await fetch(B + path, { method, headers: { authorization: 'Bearer ' + t }, body: f })).status };
+  }
+  if (body === 'OPENING-XLSX') return { s: (await uploadXlsx(t, path, writeXlsx([['رمز الحساب', 'الاسم', 'مدين', 'دائن']], 'الأرصدة'))).s };
+  if (body === 'STATEMENT-CSV') {
+    const f = new FormData(); f.append('file', new Blob([Buffer.from('Date,Description,Reference,Amount\n')], { type: 'text/csv' }), 'statement.csv');
+    return { s: (await fetch(B + path, { method, headers: { authorization: 'Bearer ' + t }, body: f })).status };
+  }
   if (body === 'CO-FILE') {
     const f = new FormData(); f.append('file', new Blob([Buffer.from('%PDF-1.4\n%%EOF\n')], { type: 'application/pdf' }), 'approval.pdf'); f.append('kind', 'approval');
+    return { s: (await fetch(B + path, { method, headers: { authorization: 'Bearer ' + t }, body: f })).status };
+  }
+  if (body === 'TRADE-FILE') {
+    const f = new FormData(); f.append('file', new Blob([Buffer.from('%PDF-1.4\n%%EOF\n')], { type: 'application/pdf' }), 'bl.pdf'); f.append('ownerType', 'clearance'); f.append('ownerId', X);
     return { s: (await fetch(B + path, { method, headers: { authorization: 'Bearer ' + t }, body: f })).status };
   }
   if (body === 'FORM' || body === 'ATTACH-PART') {
@@ -618,7 +1047,7 @@ for (const r of ROLES) for (const path of officeLists) {
   ok(x.s === want && (want !== 200 || x.xlsx), `export ${r} GET ${path}: ${x.s} (view ${view}, export ${exporter ? 'Edit' : 'no'}) → expected ${want}`);
 }
 for (const [r, path, want] of [['carrier', '/api/portal/carrier/orders', 200], ['carrier', '/api/portal/carrier/bills', 200], ['contractor', '/api/portal/sites', 200],
-  ['contractor', '/api/portal/returnables', 200], ['carrier', '/api/portal/sites', 403], ['contractor', '/api/portal/carrier/orders', 403]]) {
+  ['contractor', '/api/portal/returnables', 200], ['contractor', '/api/portal/quotes', 200], ['carrier', '/api/portal/quotes', 403], ['carrier', '/api/portal/sites', 403], ['contractor', '/api/portal/carrier/orders', 403]]) {
   const x = await xGet(tok[r], path);
   ok(x.s === want && (want !== 200 || x.xlsx), `portal export ${r} GET ${path}: ${x.s} → expected ${want}`);
 }
@@ -687,6 +1116,7 @@ const iso = [
   ['POST', '/api/carrier-bills', { carrierId: A.carrier, supplierInvoiceNo: `G-${tag}`, date: today, lines: [{ description: 'غزو', amount: 1 }] }],
   ['POST', `/api/carrier-bills/${A.bill}/approve`, {}], ['POST', `/api/carrier-bills/${A.bill}/pay`, { amount: 1 }],
   ['POST', '/api/costs', { kind: 'Toll', vehicleId: A.vehicle, amount: 1, note: 'غزو' }],
+  ['GET', `/api/invoices/${invoice.id}/einvoice`], ['POST', `/api/invoices/${invoice.id}/einvoice`, {}],
   ['GET', `/api/invoices/${invoice.id}`], ['POST', `/api/invoices/${invoice.id}/issue`, {}], ['POST', `/api/invoices/${invoice.id}/collect`, { amount: 1 }],
   ['POST', `/api/contracts/${A.contract}/items`, { code: 'G1', description: 'غزو', unit: 'Trip', unitPrice: 1, qty: 1 }],
   ['PUT', `/api/contracts/${A.contract}/items/${A.item}`, { code: '1.1', description: 'غزو', unit: 'Lump', unitPrice: 1, qty: 1 }],
@@ -709,6 +1139,28 @@ const iso = [
   ['GET', `/api/equipment/${eqA.id}`], ['GET', `/api/equipment/scan?code=${eqA.code}`], ['PUT', `/api/equipment/${eqA.id}`, { code: eqA.code, name: 'غزو', type: 'مولد', meterType: 'Hours' }],
   ['POST', `/api/equipment/${eqA.id}/transfer`, { toCustomerId: site.id }], ['POST', '/api/equipment', { code: `GZ-${tag}`, name: `غزو ${tag}`, type: 'مولد', customerId: site.id, meterType: 'Hours' }],
   ['PUT', `/api/master/customers/${A.customer}/code`, { code: 'GZ' }],
+  // «التجارة واللوجستيات» of company A by id
+  ['GET', `/api/customs/agreements/${tAg.id}`], ['GET', `/api/customs/txns/${tTx.id}`], ['POST', `/api/customs/txns/${tTx.id}/stage`, { stage: 'Cancelled', note: 'غزو بين الشركات' }],
+  ['POST', `/api/customs/txns/${tTx.id}/documents`, { type: 'Other', original: false }], ['POST', `/api/customs/payment-requests/${tPr.id}/decide`, { approve: false }],
+  ['GET', `/api/trade/invoices/${tInv.id}`], ['GET', `/api/trade/invoices/${tInv.id}/pdf`], ['POST', `/api/trade/invoices/${tInv.id}/cancel`, { reason: 'غزو بين الشركات' }],
+  ['POST', `/api/trade/invoices/${tInv.id}/receipts`, { amount: 1, clientId: X }], ['GET', `/api/trade/files/${tFile.id}`],
+  ['GET', `/api/shipping/shipments/${tSh.id}`], ['POST', `/api/shipping/shipments/${tSh.id}/status`, { status: 'Cancelled', note: 'غزو' }],
+  ['GET', `/api/yards/contracts/${tSc.id}`], ['GET', `/api/yards/items/${tYi.id}`], ['POST', `/api/yards/items/${tYi.id}/gate-out`, { condition: 'Sound' }],
+  ['PUT', `/api/yards/yards/${tYard.id}`, { code: 'GZ', name: 'غزو', isActive: true }],
+  ['GET', `/api/crm/leads/${tLead.id}`], ['GET', `/api/crm/opportunities/${tOpp.id}`], ['GET', `/api/crm/tickets/${tTk.id}`], ['GET', `/api/crm/customers/${site.id}`],
+  ['POST', `/api/crm/tickets/${tTk.id}/status`, { status: 'Closed', resolution: 'غزو' }], ['PUT', `/api/crm/contacts/${tContact.id}`, { name: 'غزو', isPrimary: false }],
+  ['POST', `/api/crm/activities/${tAct.id}/done`, {}], ['GET', `/api/trade/statement?customerId=${site.id}`], ['PUT', `/api/crm/campaigns/${tCamp.id}`, { name: 'غزو بين الشركات', start: today, status: 'Done' }],
+  // «المشتريات والمستودعات» of company A by id
+  ['GET', `/api/inventory/items/${purItem.id}`], ['GET', `/api/inventory/items/${purItem.id}/card`], ['PUT', `/api/inventory/items/${purItem.id}`, { code: 'GZ', name: 'غزو', type: 'SparePart', tracking: 'Quantity', unit: 'حبة' }],
+  ['PUT', `/api/inventory/categories/${purCat.id}`, { code: 'GZ', name: 'غزو' }], ['PUT', `/api/inventory/warehouses/${purWh.id}`, { name: 'غزو', kind: 'General' }],
+  ['GET', `/api/inventory/items/${purItem.id}/card?warehouseId=${purWh.id}`], ['GET', `/api/inventory/adjustments/${purAdj.id}`], ['POST', `/api/inventory/adjustments/${purAdj.id}/approve`, {}],
+  ['POST', '/api/inventory/adjustments', { warehouseId: purWh.id, reason: 'غزو', lines: [{ catalogId: purItem.id, qty: 5, unitCost: 1 }] }],
+  ['POST', '/api/inventory/issues', { warehouseId: purWh.id, target: 'CostCenter', targetName: 'غزو', reason: 'غزو', lines: [{ catalogId: purItem.id, qty: 1 }] }],
+  ['POST', '/api/inventory/stocktakes', { warehouseId: purWh.id }],
+  ['GET', `/api/purchasing/requests/${purPr.id}`], ['PUT', `/api/purchasing/requests/${purPr.id}`, { department: 'غزو', lines: [{ description: 'غزو', qty: 1 }] }],
+  ['POST', `/api/purchasing/requests/${purPr.id}/approve`, {}], ['PUT', `/api/purchasing/suppliers/${purSup.id}`, { code: 'GZ', name: 'غزو', paymentDays: 0 }],
+  ['POST', '/api/purchasing/orders', { supplierId: purSup.id, lines: [{ catalogId: purItem.id, qty: 1, unitPrice: 1 }] }],
+  ['POST', '/api/purchasing/rfqs', { title: 'غزو', supplierIds: [purSup.id], lines: [{ catalogId: purItem.id, qty: 1 }] }],
 ];
 const isoRows = [];
 for (const [m, p, b] of iso) {
@@ -722,7 +1174,7 @@ for (const [m, p, b] of iso) {
 // lists and exports of company B must not contain a single id or name of company A
 const aIds = new Set([...trips.map(t => t.id), ...orders.map(o => o.id), ...frs.map(r => r.id), ...parts.map(x => x.id), ...wos.map(w => w.id), ...docs.map(d => d.id),
   ...vehicles.map(v => v.id), ...customers.map(c => c.id), ...users.map(u => u.id), ...transfers.map(t => t.id), ...att.map(a => a.id), ...warehouses.map(w => w.id), ...catalog.map(c => c.id), ...sites.flatMap(x => x.tanks.map(t => t.id)),
-  carrierA.id, contract.id, tariff.id, quote.id, bill.id, cost.id, item.id, co.id, cert.id, invoice.id, downtime.id, rtA.id, eqA.id, impA.id]);
+  carrierA.id, contract.id, tariff.id, quote.id, bill.id, cost.id, item.id, co.id, cert.id, invoice.id, downtime.id, rtA.id, eqA.id, impA.id, tAg.id, tTx.id, tPr.id, tInv.id, tSh.id, tYard.id, tZone.id, tSc.id, tYi.id, tLead.id, tOpp.id, tAct.id, tTk.id, tCamp.id, tContact.id, tFile.id, tPort, tAgent, tSvc, purSup.id, purCat.id, purItem.id, purWh.id, purPr.id, purAdj.id]);
 const lists = ['/api/trips?size=100', '/api/orders?size=100', '/api/dispatch', '/api/fill-reports', '/api/fill-reports/loading', '/api/custody/parts', '/api/custody/workorders', '/api/custody/transfers',
   '/api/custody/warehouses', '/api/custody/catalog', '/api/custody/vehicles', '/api/custody/holders', '/api/documents', '/api/documents/expiring', '/api/attendance', '/api/master/vehicles',
   '/api/master/customers', '/api/master/drivers', '/api/master/meters', '/api/users', '/api/assignments/vehicles', '/api/sites', '/api/charges', '/api/invoices', '/api/reports/fill-operations', '/api/notifications', '/api/security/events', '/api/dashboard/summary',
@@ -734,7 +1186,12 @@ const lists = ['/api/trips?size=100', '/api/orders?size=100', '/api/dispatch', '
   `/api/quotes/carrier-options?customerId=${A.customer}&qty=1000`, `/api/reports/trip-profit?customerId=${A.customer}`, `/api/reports/truck-profit?vehicleId=${A.vehicle}`,
   `/api/invoices/${invoice.id}/collections`, '/api/downtime', `/api/downtime?contractId=${A.contract}`, '/api/downtime/report', '/api/projects/cost-centers',
   '/api/order-imports', '/api/returnables', '/api/returnables?overdue=true', '/api/equipment', '/api/equipment/transfers',
-  '/api/reports/waiting', `/api/reports/waiting?customerId=${A.customer}`];
+  '/api/reports/waiting', `/api/reports/waiting?customerId=${A.customer}`,
+  '/api/crm/customers', '/api/crm/leads', '/api/crm/opportunities', '/api/crm/tickets', '/api/crm/activities', '/api/crm/campaigns', '/api/customs/agreements', '/api/customs/txns', '/api/customs/payment-requests',
+  '/api/shipping/shipments', '/api/yards/yards', '/api/yards/contracts', '/api/yards/items', `/api/yards/billing/preview?to=${today}`, '/api/trade/invoices', '/api/trade/customers', '/api/trade/lookups',
+  '/api/trade/balances?module=customs', '/api/trade/events?module=customs', '/api/customs/reports?name=profit', '/api/shipping/reports?name=status', '/api/yards/reports?name=inventory', '/api/crm/reports?name=pipeline',
+  '/api/inventory/items', '/api/inventory/warehouses', '/api/inventory/categories', '/api/inventory/stock', '/api/inventory/adjustments', '/api/inventory/reports/reorder',
+  '/api/purchasing/suppliers', '/api/purchasing/requests', '/api/purchasing/meta', `/api/inventory/stock?warehouseId=${purWh.id}`];
 for (const p of lists) {
   const r = await call(gulf, 'GET', p);
   const leak = [...JSON.stringify(r.j).matchAll(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g)].map(x => x[0]).filter(id => aIds.has(id));
@@ -770,6 +1227,9 @@ for (const [m, p, s, leak] of isoRows) {
 ok(isoBad.length === 0, `company isolation: ${isoRows.length} requests by company B, none read or changed company A` + (isoBad.length ? '\n  ' + isoBad.join('\n  ') : ''));
 // nothing of A changed by those attempts
 ok((await G(admin, `/api/orders/${A.order}`)).j.order.status === order.status, "company A's order status unchanged");
+{ const t = (await G(admin, `/api/customs/txns/${tTx.id}`)).j, i = (await G(admin, `/api/trade/invoices/${tInv.id}`)).j.invoice, y = (await G(admin, `/api/yards/items/${tYi.id}`)).j, k = (await G(admin, `/api/crm/tickets/${tTk.id}`)).j;
+  ok((t.txn ?? t).stage !== 'Cancelled' && i.status === 'Draft' && i.paid === 0 && (y.item ?? y).status === 'InYard' && (k.ticket ?? k).status !== 'Closed' && !JSON.stringify(t).includes('غزو'),
+    "company A's clearance, trade invoice, yard item and complaint unchanged"); }
 ok((await G(admin, '/api/users')).j.find(u => u.id === A.user).isActive, "company A's supervisor still active");
 ok(!(await G(admin, `/api/custody/workorders/${A.wo}`)).j.description.includes('غزو'), "company A's work order unchanged");
 ok((await G(admin, `/api/documents/${A.doc}`)).j.document.number !== 'غزو', "company A's document unchanged");

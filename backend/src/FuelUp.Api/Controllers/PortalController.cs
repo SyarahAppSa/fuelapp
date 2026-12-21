@@ -15,6 +15,7 @@ public record CarrierResponseInput(bool Accept, [StringLength(500)] string? Note
 /// endpoint refuses them; here every query is filtered by the carrier or the sites bound to the account (never by a parameter the
 /// caller chooses). A carrier sees its orders, trips, its own price and bills — never the selling price, other carriers or other trips.
 /// A contractor sees its sites: deliveries with receipt and meter, tank balances and consumption per equipment, invoices and cost per site.
+/// «PDF رسمي» (…/pdf) reuses the office builder <see cref="OfficialDocs"/> on the account's own records only: someone else's → 404.
 /// </summary>
 [ApiController, Route("api/portal"), Authorize, Module(Modules.Portal)]
 public class PortalController(FuelUpDb db, ActorAccessor actor, AuditWriter audit, FileStore? store = null) : ControllerBase
@@ -215,6 +216,16 @@ public class PortalController(FuelUpDb db, ActorAccessor actor, AuditWriter audi
                 payments = pays.Where(p => p.DocId == b.Id).Select(p => new { p.Date, p.Amount, p.Method, p.Ref }),
             }),
         });
+    }
+
+    /// <summary>«PDF رسمي» of one of the carrier's own bills (another carrier's bill → 404), audited like the office download.</summary>
+    [HttpGet("carrier/bills/{id:guid}/pdf"), Module(Modules.Logistics)]
+    public async Task<IActionResult> CarrierBillPdf(Guid id)
+    {
+        var (a, c) = await CarrierAsync();
+        var b = await db.CarrierBills.Include(x => x.Lines).FirstOrDefaultAsync(x => x.Id == id && x.CarrierId == c.Id) ?? throw new NotFoundException("الفاتورة");
+        var (d, co) = await OfficialDocs.BillAsync(db, b, OfficialDocs.Link(Request, "/portal/bills"));
+        return await OfficialDocs.SendAsync(this, db, audit, a, "carrierBill", b.Id, d, co, portal: true);
     }
 
     // ───────────── contractor ─────────────
@@ -419,6 +430,58 @@ public class PortalController(FuelUpDb db, ActorAccessor actor, AuditWriter audi
         return File(bytes, CertificateExport.Mime, name);
     }
 
+    /// <summary>«PDF رسمي» of an issued invoice of one of the contractor's sites (drafts and other customers' invoices → 404).</summary>
+    [HttpGet("invoices/{id:guid}/pdf")]
+    public async Task<IActionResult> InvoicePdf(Guid id, [FromServices] FuelUp.Zatca.IEInvoiceSubmitter einvoicing)
+    {
+        var (a, sites) = await ContractorAsync();
+        var ids = sites.Select(s => s.Id).ToList();
+        var inv = await db.Invoices.Include(i => i.Lines).FirstOrDefaultAsync(i => i.Id == id && ids.Contains(i.CustomerId) && i.Status == InvoiceStatus.Issued) ?? throw new NotFoundException("الفاتورة");
+        var (d, co) = await OfficialDocs.InvoiceAsync(db, inv, OfficialDocs.Link(Request, "/portal/costs"), einvoicing);
+        return await OfficialDocs.SendAsync(this, db, audit, a, "invoice", inv.Id, d, co, portal: true);
+    }
+
+    /// <summary>Quote statuses a contractor sees: offered to it (approved), turned into an order, or expired. Drafts and quotes rejected inside stay internal.</summary>
+    private static readonly QuoteStatus[] OfferedQuotes = [QuoteStatus.Approved, QuoteStatus.Converted, QuoteStatus.Expired];
+
+    /// <summary>«عروض الأسعار»: the quotes offered to the contractor's sites — the selling price only (never the carrier or its price).</summary>
+    [HttpGet("quotes"), Module(Modules.Logistics)]
+    public async Task<IActionResult> Quotes()
+    {
+        var (_, sites) = await ContractorAsync();
+        var ids = sites.Select(s => s.Id).ToList();
+        var rows = await db.Quotes.Where(q => ids.Contains(q.CustomerId) && OfferedQuotes.Contains(q.Status)).OrderByDescending(q => q.CreatedAt).Take(ExportMode.Cap(HttpContext, 300)).ToListAsync();
+        return Ok(rows.Select(q => new
+        {
+            q.Id, q.No, q.CustomerId, site = q.CustomerName, q.Product, type = q.Type, typeLabel = q.Type == OrderType.TransportAndSupply ? "نقل وتوريد" : "نقل",
+            q.Qty, basis = q.Basis, basisLabel = q.Basis == RateBasis.PerLiter ? "للتر" : "للرحلة", q.Rate, q.EstTrips, q.Amount, q.FuelPricePerLiter,
+            fuelAmount = q.FuelPricePerLiter is { } fp ? ProjectRules.Round(fp * q.Qty) : 0m, q.ValidUntil, status = q.Status, statusLabel = LogisticsLabels.Quote(q.Status), q.CreatedAt,
+        }));
+    }
+
+    /// <summary>«PDF رسمي» of a quote offered to one of the contractor's sites (drafts, internal rejections and other customers' quotes → 404).</summary>
+    [HttpGet("quotes/{id:guid}/pdf"), Module(Modules.Logistics)]
+    public async Task<IActionResult> QuotePdf(Guid id)
+    {
+        var (a, sites) = await ContractorAsync();
+        var ids = sites.Select(s => s.Id).ToList();
+        var q = await db.Quotes.FirstOrDefaultAsync(x => x.Id == id && ids.Contains(x.CustomerId) && OfferedQuotes.Contains(x.Status)) ?? throw new NotFoundException("عرض السعر");
+        var (d, co) = await OfficialDocs.QuoteAsync(db, q, OfficialDocs.Link(Request, "/portal/quotes"));
+        return await OfficialDocs.SendAsync(this, db, audit, a, "quote", q.Id, d, co, portal: true);
+    }
+
+    /// <summary>«PDF رسمي» of one of the contractor's certificates sent for review (same scope as its page and Excel).</summary>
+    [HttpGet("certificates/{id:guid}/pdf"), Module(Modules.Projects)]
+    public async Task<IActionResult> CertificatePdf(Guid id)
+    {
+        var (a, sites) = await ContractorAsync();
+        var ids = sites.Select(s => s.Id).ToList();
+        var r = await db.Certificates.Include(c => c.Lines).FirstOrDefaultAsync(c => c.Id == id && c.SubmittedAt != null && db.Contracts.Any(k => k.Id == c.ContractId && ids.Contains(k.CustomerId)))
+            ?? throw new NotFoundException("المستخلص");
+        var (d, co) = await OfficialDocs.CertificateAsync(db, r, OfficialDocs.Link(Request, $"/portal/certificates/{r.Id}"));
+        return await OfficialDocs.SendAsync(this, db, audit, a, "certificate", r.Id, d, co, portal: true);
+    }
+
     // ───────────── consultant («استشاري») ─────────────
 
     /// <summary>Certificates of the consultant's contracts once sent for review (drafts stay with the contractor), newest first.</summary>
@@ -464,6 +527,16 @@ public class PortalController(FuelUpDb db, ActorAccessor actor, AuditWriter audi
         await ConsultantCertAsync(id);
         var (bytes, name) = await CertificateExport.BuildAsync(db, id);
         return File(bytes, CertificateExport.Mime, name);
+    }
+
+    /// <summary>«PDF رسمي» of a certificate of a contract assigned to the consultant, once sent for review.</summary>
+    [HttpGet("consultant/certificates/{id:guid}/pdf"), Module(Modules.Projects)]
+    public async Task<IActionResult> ConsultantCertificatePdf(Guid id)
+    {
+        var a = await ConsultantCertAsync(id);
+        var r = await db.Certificates.Include(c => c.Lines).FirstAsync(c => c.Id == id);
+        var (d, co) = await OfficialDocs.CertificateAsync(db, r, OfficialDocs.Link(Request, $"/portal/review/{r.Id}"));
+        return await OfficialDocs.SendAsync(this, db, audit, a, "certificate", r.Id, d, co, portal: true);
     }
 
     /// <summary>Change orders of the consultant's contracts once submitted (drafts stay with the contractor).</summary>

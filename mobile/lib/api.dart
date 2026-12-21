@@ -63,6 +63,18 @@ class ApiException implements Exception {
   String toString() => message;
 }
 
+/// The server's field validation (ASP.NET model state) answers in English: name the fields in Arabic instead.
+const _fieldNames = {
+  'name': 'اسم المستلم', 'phone': 'رقم الجوال', 'code': 'رمز التسليم', 'signature': 'التوقيع', 'method': 'طريقة التأكيد',
+  'equipment': 'المعدة', 'equipmentmeter': 'عداد المعدة', 'operator': 'اسم المشغّل', 'qty': 'الكمية', 'receivedqty': 'الكمية المستلمة',
+  'note': 'الملاحظة', 'holder': 'من بيده الحمولة', 'at': 'الوقت',
+  'username': 'اسم المستخدم', 'password': 'كلمة المرور',
+};
+String validationMessage(Iterable<String> fields) {
+  final names = fields.map((f) => _fieldNames[f.split('.').last.replaceAll(RegExp(r'^\$'), '').toLowerCase()] ?? f).toSet();
+  return 'تحقق من البيانات المدخلة: ${names.join('، ')}.';
+}
+
 class MfaChallenge {
   MfaChallenge(this.token);
   final String token;
@@ -151,7 +163,11 @@ class Api {
   dynamic _decode(http.Response r) {
     final body = r.body.isEmpty ? null : jsonDecode(utf8.decode(r.bodyBytes));
     if (r.statusCode >= 400) {
-      final msg = body is Map && body['error'] != null ? body['error'] as String : 'تعذر تنفيذ الطلب (${r.statusCode})';
+      final msg = body is Map && body['error'] != null
+          ? body['error'] as String
+          : body is Map && body['errors'] is Map
+              ? validationMessage((body['errors'] as Map).keys.cast<String>())
+              : 'تعذر تنفيذ الطلب (${r.statusCode})';
       throw ApiException(r.statusCode, msg);
     }
     return body;
@@ -160,6 +176,24 @@ class Api {
   Future<dynamic> get(String path) => _send(() => http.get(Uri.parse('$apiBase$path'), headers: _headers));
   Future<dynamic> post(String path, [Object? body]) =>
       _send(() => http.post(Uri.parse('$apiBase$path'), headers: _headers, body: jsonEncode(body ?? {})));
+  Future<dynamic> put(String path, [Object? body]) =>
+      _send(() => http.put(Uri.parse('$apiBase$path'), headers: _headers, body: jsonEncode(body ?? {})));
+
+  /// Uploads a photo kept on the phone (bytes) and attached to an operation (trip or hand-over).
+  Future<Map<String, dynamic>> uploadBytes(Uint8List bytes, {required String ownerType, required String ownerId, required String kind, required DateTime capturedAt}) async {
+    Future<http.Response> call() async {
+      final req = http.MultipartRequest('POST', Uri.parse('$apiBase/api/attachments'))
+        ..headers['Authorization'] = 'Bearer $_access'
+        ..fields['ownerType'] = ownerType
+        ..fields['ownerId'] = ownerId
+        ..fields['kind'] = kind
+        ..fields['capturedAt'] = capturedAt.toUtc().toIso8601String()
+        ..files.add(http.MultipartFile.fromBytes('file', bytes, filename: 'photo.jpg', contentType: MediaType('image', 'jpeg')));
+      return http.Response.fromStream(await req.send().timeout(const Duration(seconds: 60)));
+    }
+
+    return await _send(call) as Map<String, dynamic>;
+  }
 
   /// Uploads a camera photo attached to an operation. The capture time is sent so the
   /// server can flag pictures picked from the gallery long after they were taken.
@@ -223,12 +257,16 @@ class Vehicle {
   String get plate => json['plate'] as String? ?? '';
   String get model => [json['make'], json['model'], json['year']].where((x) => x != null).join(' ');
   num get capacity => json['capacity'] as num? ?? 0;
+  String? get trailerPlate => json['trailerPlate'] as String?;
+  String? get internalNo => json['internalNo'] as String?;
+  String get status => json['status'] as String? ?? 'Active';
 }
 
 class Me {
   Me(this.json);
   final Map<String, dynamic> json;
   String get name => json['displayName'] as String? ?? '';
+  String get username => json['username'] as String? ?? '';
   String? get driverId => json['driverId'] as String?;
   List<Vehicle> get vehicles => ((json['vehicles'] as List?) ?? []).map((v) => Vehicle(v as Map<String, dynamic>)).toList();
 }
@@ -257,6 +295,15 @@ class TripView {
   num get qtyRequested => trip['qtyRequested'] as num? ?? 0;
   String? get meterSerial => snap['meterSerial'] as String?;
   List<Map<String, dynamic>> get handovers => ((trip['handovers'] as List?) ?? []).cast<Map<String, dynamic>>();
+  String get product => trip['product'] as String? ?? 'ديزل';
+  String? get plate => (snap['plate'] as String?)?.trim().isEmpty ?? true ? null : snap['plate'] as String;
+  String? get project => snap['project'] as String?;
+  DateTime? get createdAt => DateTime.tryParse(trip['createdAt'] as String? ?? '');
+  /// Loading time when loaded, otherwise when the trip was created: the date shown on the trip card.
+  DateTime? get date => DateTime.tryParse((trip['loading'] as Map?)?['at'] as String? ?? '') ?? createdAt;
+  double? get stationLat => (snap['stationLat'] as num?)?.toDouble();
+  double? get stationLng => (snap['stationLng'] as num?)?.toDouble();
+  bool get stationArrived => trip['stationArrivedAt'] != null;
 }
 
 final _n = NumberFormat('#,##0.##', 'en');

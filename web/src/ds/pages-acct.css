@@ -1,0 +1,38 @@
+/* «المحاسبة والمالية» pages (pages/Acct*.tsx). Every row wraps at phone width: no horizontal page scroll. */
+.acct-empty { padding: var(--sp-4); border: 1px dashed var(--line-strong); border-radius: var(--r-md); background: var(--surface-2); display: flex; gap: 8px; flex-wrap: wrap; align-items: center }
+.acct-party { display: flex; gap: 6px; flex-wrap: wrap; min-width: 0 }
+.acct-party > * { flex: 1 1 140px; min-width: 0 }
+.acct-period { display: inline-flex; gap: 8px; flex-wrap: wrap; align-items: center }
+.acct-period label { display: inline-flex; gap: 4px; align-items: center }
+.acct-period input { max-width: 160px }
+.acct-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: var(--sp-3); margin: var(--sp-4) 0 }
+.acct-tile { display: flex; flex-direction: column; gap: 4px; padding: var(--sp-3) var(--sp-4); border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); color: var(--ink); text-decoration: none; min-width: 0 }
+.acct-tile:hover { border-color: var(--brand); background: var(--brand-soft) }
+.acct-tile svg { color: var(--brand) }
+.acct-tile span { font-size: var(--fs-xs); color: var(--ink-3) }
+.acct-queue { display: flex; gap: 8px; flex-wrap: wrap }
+.acct-trail { display: flex; gap: 6px 16px; flex-wrap: wrap; font-size: var(--fs-sm); color: var(--ink-2) }
+.acct-form-col { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0 }
+.acct-form-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--sp-3) }
+.acct-form-row > * { min-width: 0 }
+.acct-form-col input:not([type=checkbox]):not([type=radio]), .acct-form-col select, .acct-form-col textarea { max-width: 100% }
+.acct-lines { display: flex; flex-direction: column; gap: 8px }
+.acct-line { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 6px; padding: 8px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface-2); align-items: center }
+.acct-line > * { min-width: 0; max-width: 100% }
+.acct-totals { display: flex; gap: 8px 16px; flex-wrap: wrap; justify-content: flex-end; font-size: var(--fs-sm) }
+.acct-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: var(--sp-3); margin: 0 }
+.acct-facts > div { min-width: 0 }
+.acct-facts dt { font-size: var(--fs-xs); color: var(--ink-3) }
+.acct-facts dd { margin: 2px 0 0; overflow-wrap: anywhere }
+.acct-head { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: space-between }
+.acct-checks { padding: var(--sp-3) var(--sp-4) }
+.acct-checks h3 { margin: 0 0 6px; font-size: var(--fs-sm) }
+.acct-checks ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px }
+.acct-checks li { overflow-wrap: anywhere }
+.acct-match-list { display: flex; flex-direction: column; gap: 6px; max-height: 320px; overflow: auto; margin-bottom: 8px }
+.acct-match-list label { flex-wrap: wrap }
+.err-text { color: var(--crit) }
+@media (max-width: 640px) {
+  .acct-period input { max-width: 140px }
+  .acct-line { grid-template-columns: 1fr 1fr }
+}

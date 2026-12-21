@@ -162,13 +162,42 @@ public static class Permissions
             [Section.VehicleFile] = PermissionLevel.Edit, [Section.Custody] = PermissionLevel.View, [Section.Master] = PermissionLevel.View,
             [Section.Costs] = PermissionLevel.View, [Section.Export] = PermissionLevel.Edit, [Section.Attendance] = PermissionLevel.View, [Section.FillReports] = PermissionLevel.Edit,
             [Section.Documents] = PermissionLevel.Edit, [Section.Sites] = PermissionLevel.Edit, [Section.Sales] = PermissionLevel.View,
+            [Section.PurchaseRequest] = PermissionLevel.Edit, [Section.Purchasing] = PermissionLevel.View, [Section.Warehouses] = PermissionLevel.View, [Section.Maintenance] = PermissionLevel.Edit,
         },
-        [Role.Storekeeper] = new Dictionary<Section, PermissionLevel> { [Section.Custody] = PermissionLevel.Edit, [Section.VehicleFile] = PermissionLevel.View, [Section.Export] = PermissionLevel.Edit },
+        [Role.Storekeeper] = new Dictionary<Section, PermissionLevel>
+        {
+            [Section.Custody] = PermissionLevel.Edit, [Section.VehicleFile] = PermissionLevel.View, [Section.Export] = PermissionLevel.Edit,
+            [Section.PurchaseRequest] = PermissionLevel.Edit, [Section.Receiving] = PermissionLevel.Edit, [Section.Warehouses] = PermissionLevel.Edit, [Section.Maintenance] = PermissionLevel.View,
+        },
         [Role.Driver] = new Dictionary<Section, PermissionLevel> { [Section.Driver] = PermissionLevel.Edit, [Section.VehicleFile] = PermissionLevel.Edit },
-        [Role.Viewer] = Enum.GetValues<Section>().Where(s => s is not (Section.Driver or Section.Approve)).ToDictionary(s => s, s => s == Section.Export ? PermissionLevel.Edit : PermissionLevel.View),
+        [Role.Viewer] = Enum.GetValues<Section>().Where(s => s is not (Section.Driver or Section.Approve or Section.Payroll or Section.PayrollApprove or Section.PayrollPay or Section.AcctReview or Section.AcctApprove or Section.AcctPost or Section.AcctPay or Section.AcctClose)).ToDictionary(s => s, s => s == Section.Export ? PermissionLevel.Edit : PermissionLevel.View),
         [Role.Custom] = new Dictionary<Section, PermissionLevel>(),
         [Role.Carrier] = new Dictionary<Section, PermissionLevel>(),
         [Role.Contractor] = new Dictionary<Section, PermissionLevel>(),
         [Role.Consultant] = new Dictionary<Section, PermissionLevel>(),
     };
+
+    /// <summary>
+    /// «قوالب الأدوار المالية» for Custom accounts: the accountant prepares (entries, vouchers, notes, imports) and records receipts; the reviewer reviews;
+    /// the approver approves and posts. Nobody but the administrator holds every step, so an entry always passes two people (four eyes).
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, (string Label, IReadOnlyDictionary<Section, PermissionLevel> Levels)> FinanceTemplates =
+        new Dictionary<string, (string, IReadOnlyDictionary<Section, PermissionLevel>)>
+        {
+            ["accountant"] = ("محاسب", new Dictionary<Section, PermissionLevel>
+            {
+                [Section.Accounting] = PermissionLevel.Edit, [Section.AcctPay] = PermissionLevel.Edit, [Section.Costs] = PermissionLevel.Edit, [Section.Export] = PermissionLevel.Edit,
+                [Section.Ops] = PermissionLevel.View, [Section.Sales] = PermissionLevel.View, [Section.Master] = PermissionLevel.View,
+            }),
+            ["reviewer"] = ("مراجع", new Dictionary<Section, PermissionLevel>
+            {
+                [Section.Accounting] = PermissionLevel.View, [Section.AcctReview] = PermissionLevel.Edit, [Section.Costs] = PermissionLevel.View, [Section.Export] = PermissionLevel.Edit,
+                [Section.Ops] = PermissionLevel.View, [Section.Sales] = PermissionLevel.View,
+            }),
+            ["approver"] = ("معتمد", new Dictionary<Section, PermissionLevel>
+            {
+                [Section.Accounting] = PermissionLevel.View, [Section.AcctApprove] = PermissionLevel.Edit, [Section.AcctPost] = PermissionLevel.Edit, [Section.AcctClose] = PermissionLevel.Edit,
+                [Section.Approve] = PermissionLevel.Edit, [Section.Costs] = PermissionLevel.View, [Section.Export] = PermissionLevel.Edit, [Section.Ops] = PermissionLevel.View, [Section.Sales] = PermissionLevel.View,
+            }),
+        };
 }
