@@ -151,6 +151,10 @@ try {
   check(await has(appr) && await has(admin), 'the approver and the admin get «اعتمد طلب الشراء»');
   check(!(await has(req)) && !(await has(view)), 'the requester and the viewer do not');
   check(!(await G(gulf, '/api/notices')).items.some(i => i.key === key || i.link.includes(pr.id)), "company B's admin does not");
+  // «لوحة عملي» lists the same step as the bell (one inbox), for the same people only
+  const inInbox = async (t) => (await G(t, '/api/work/inbox')).items.some(i => i.id === key && i.relation === 'act');
+  check(await inInbox(appr) && !(await inInbox(req)) && !(await inInbox(view)) && !(await G(gulf, '/api/work/inbox')).items.some(i => i.link.includes(pr.id)),
+    '«لوحة عملي» shows it to the approver too, and not to the requester, the viewer or company B');
   const P = await session(`appr.${tag}`, pass);
   await P.waitForSelector('button.bell .badge', { timeout: 15000 }).catch(() => {});
   const badge0 = Number(await P.locator('button.bell .badge').innerText().catch(() => '0'));
