@@ -510,6 +510,7 @@ public partial class FuelUpDb(DbContextOptions<FuelUpDb> options, TenantContext?
         TradeModel.Scales(b);
 
         ConfigureHr(b);   // «الموارد البشرية والرواتب» (FuelUpDb.Hr.cs)
+        ConfigureShell(b);   // «واجهة الاستخدام الموحدة»: favourites, notice read marks (ShellModel.cs)
 
         // PostgreSQL «timestamptz» accepts only UTC offsets from Npgsql: a time sent by the dashboard as Saudi local time (+03:00, e.g. an ETA or a delivery
         // window) used to fail with a 500. Every DateTimeOffset is stored as the same instant in UTC.

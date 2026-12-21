@@ -35,15 +35,20 @@ public static class HrScenario
         tenant.Set(company.Id);
         try
         {
-            if (await db.Settings.AnyAsync(s => s.Key == Marker)) return;
+            if (await db.Settings.AnyAsync(s => s.Key == Marker))
+            {
+                // already loaded: a password configured since the first run still creates the demo accounts that are missing (never a fallback password)
+                await EnsureAccountsAsync(db, cfg, log);
+                return;
+            }
             var admin = await db.Users.Where(u => u.Role == Role.Admin && u.IsActive).OrderBy(u => u.CreatedAt).FirstOrDefaultAsync();
             if (admin is null) { log.LogWarning("HR scenario: no administrator yet, skipped"); return; }
             var all = Enum.GetValues<Section>().ToDictionary(s => s, _ => PermissionLevel.Edit);
             var boss = new Actor(admin.Id, null, all, company.Id, Role.Admin);
-            var hrUser = await AccountAsync(db, cfg, "hr", "موظف الموارد البشرية", new() { [Section.Hr] = PermissionLevel.Edit }, log);
-            var prep = await AccountAsync(db, cfg, "payroll", "معدّ الرواتب", new() { [Section.Hr] = PermissionLevel.View, [Section.Payroll] = PermissionLevel.Edit, [Section.Export] = PermissionLevel.Edit }, log);
-            var rev = await AccountAsync(db, cfg, "payroll.review", "مراجع الرواتب", new() { [Section.Hr] = PermissionLevel.View, [Section.Payroll] = PermissionLevel.View, [Section.PayrollApprove] = PermissionLevel.View, [Section.Export] = PermissionLevel.Edit }, log);
-            var appr = await AccountAsync(db, cfg, "payroll.approve", "معتمد الرواتب", new() { [Section.Hr] = PermissionLevel.View, [Section.Payroll] = PermissionLevel.View, [Section.PayrollApprove] = PermissionLevel.Edit, [Section.PayrollPay] = PermissionLevel.Edit, [Section.Export] = PermissionLevel.Edit }, log);
+            var hrUser = await AccountAsync(db, cfg, Accounts[0], log);
+            var prep = await AccountAsync(db, cfg, Accounts[1], log);
+            var rev = await AccountAsync(db, cfg, Accounts[2], log);
+            var appr = await AccountAsync(db, cfg, Accounts[3], log);
             Actor As(User u) => new(u.Id, null, u.Permissions.ToDictionary(p => p.Section, p => p.Level), company.Id, u.Role);
 
             var today = HrService.Today();
@@ -206,6 +211,38 @@ public static class HrScenario
     /// <summary>The configured password of a demo account: Seed:HrPasswords:{user with '.' as '_'}, else Seed:HrPassword; null when neither is set.</summary>
     public static string? PasswordFor(IConfiguration cfg, string username) =>
         cfg[$"Seed:HrPasswords:{username.Replace('.', '_')}"] is { Length: > 0 } own ? own : cfg["Seed:HrPassword"] is { Length: > 0 } all ? all : null;
+
+    /// <summary>The four demo accounts, their sections and the employee file each one is linked to.</summary>
+    public record DemoAccount(string Username, string Name, string EmpNo, Dictionary<Section, PermissionLevel> Perms);
+    public static readonly DemoAccount[] Accounts =
+    [
+        new("hr", "موظف الموارد البشرية", "E-1002", new() { [Section.Hr] = PermissionLevel.Edit }),
+        new("payroll", "معدّ الرواتب", "E-1003", new() { [Section.Hr] = PermissionLevel.View, [Section.Payroll] = PermissionLevel.Edit, [Section.Export] = PermissionLevel.Edit }),
+        new("payroll.review", "مراجع الرواتب", "E-1007", new() { [Section.Hr] = PermissionLevel.View, [Section.Payroll] = PermissionLevel.View, [Section.PayrollApprove] = PermissionLevel.View, [Section.Export] = PermissionLevel.Edit }),
+        new("payroll.approve", "معتمد الرواتب", "E-1001", new() { [Section.Hr] = PermissionLevel.View, [Section.Payroll] = PermissionLevel.View, [Section.PayrollApprove] = PermissionLevel.Edit, [Section.PayrollPay] = PermissionLevel.Edit, [Section.Export] = PermissionLevel.Edit }),
+    ];
+
+    /// <summary>
+    /// Scenario already loaded (a later start): creates the demo accounts that are still missing — only those with a configured, strong password
+    /// (same rules as the first run, no fallback) — and links each to its employee file when that file has no account yet. Existing accounts are untouched.
+    /// </summary>
+    public static async Task EnsureAccountsAsync(FuelUpDb db, IConfiguration cfg, ILogger log)
+    {
+        var made = new List<string>();
+        foreach (var d in Accounts)
+        {
+            var exists = await db.Users.IgnoreQueryFilters().AnyAsync(x => x.Username == d.Username);
+            if (exists || PasswordFor(cfg, d.Username) is null) continue;
+            var u = await AccountAsync(db, cfg, d, log);
+            if (u is null) continue;
+            made.Add(d.Username);
+            var emp = await db.HrEmployees.FirstOrDefaultAsync(e => e.EmpNo == d.EmpNo && e.UserId == null);
+            if (emp is not null && !await db.HrEmployees.AnyAsync(e => e.UserId == u.Id)) { emp.UserId = u.Id; await db.SaveChangesAsync(); }
+        }
+        if (made.Count > 0) log.LogWarning("HR scenario: demo accounts created on a later start: {Accounts}", string.Join(", ", made));
+    }
+
+    private static Task<User?> AccountAsync(FuelUpDb db, IConfiguration cfg, DemoAccount d, ILogger log) => AccountAsync(db, cfg, d.Username, d.Name, d.Perms, log);
 
     private static async Task<User?> AccountAsync(FuelUpDb db, IConfiguration cfg, string username, string name, Dictionary<Section, PermissionLevel> perms, ILogger log)
     {

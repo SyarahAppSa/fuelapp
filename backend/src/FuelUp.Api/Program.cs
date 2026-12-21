@@ -71,6 +71,8 @@ builder.Services.AddScoped<ReconciliationBuilder>();
 builder.Services.AddScoped<DisruptionService>();
 builder.Services.AddScoped<SiteOverviewBuilder>();
 builder.Services.AddScoped<WorkService>();
+builder.Services.AddScoped<FuelUp.Api.Shell.NoticeService>();
+builder.Services.AddScoped<FuelUp.Api.Shell.BiService>();
 FuelUp.Api.Hr.HrModule.AddHr(builder.Services);   // الموارد البشرية والرواتب (Hr/HrModule.cs)
 builder.Services.AddScoped<FuelUp.Api.Hr.HrEventOutbox>();
 builder.Services.AddScoped<HrGlPosting>();

@@ -60,8 +60,8 @@ public static class DbHardening
     private static readonly string[] AppendOnly = ["audit", "meter_readings", "part_movements", "fleet_document_versions", "document_alerts", "tank_movements", "invoice_lines", "certificate_events", "contract_events"];
     // contract_items: an unused item can be deleted; certificate_lines: a line not sent yet can be removed (frees the trip for another certificate).
     // journal_lines: the lines of a DRAFT entry are replaced when it is edited (a trigger refuses it once posted); bank_matches: a match is undone
-    // before its bank line is reconciled (a trigger refuses it after).
-    private static readonly string[] AppDeletes = ["user_permissions", "contract_items", "certificate_lines", "journal_lines", "bank_matches", "budget_lines"];
+    // before its bank line is reconciled (a trigger refuses it after). user_favorites: un-starring a screen removes its row.
+    private static readonly string[] AppDeletes = ["user_permissions", "contract_items", "certificate_lines", "journal_lines", "bank_matches", "budget_lines", "user_favorites"];
 
     public static async Task ApplyAsync(FuelUpDb db, string? appRole, CancellationToken ct = default)
     {
