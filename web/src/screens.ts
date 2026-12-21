@@ -363,6 +363,8 @@ export function fold(s: string) {
   return s.toLowerCase()
     .replace(/[\u0622\u0623\u0625\u0671]/g, '\u0627').replace(/ة/g, 'ه').replace(/[ىئ]/g, 'ي').replace(/ؤ/g, 'و')
     .replace(/[٠-٩]/g, d => String(d.charCodeAt(0) - 0x660)).replace(/[۰-۹]/g, d => String(d.charCodeAt(0) - 0x6F0))
+    // removes tatweel and the diacritics themselves (each mark on its own), as the server does
+    // eslint-disable-next-line no-misleading-character-class
     .replace(/[\u0640\u064B-\u065F\u0670]/g, '').replace(/\s+/g, ' ').trim()
 }
 /** Drops the Arabic article «ال» so «فاتورة» finds «الفواتير»'s neighbours by stem. */
