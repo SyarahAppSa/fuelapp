@@ -7,10 +7,11 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import {
   CalendarDays, ChartColumn, CircleCheck, ClipboardList, Clock, Eye, FileCheck, IdCard, Inbox as InboxIcon, Package, PackageCheck, Plus, Siren,
-  Building, Truck, UserRound, UserRoundCheck, Workflow, type LucideIcon,
+  Building, History, Star, Truck, UserRound, UserRoundCheck, Workflow, type LucideIcon,
 } from 'lucide-react'
 import { api, ApiError, can, type Me } from '../api'
 import { useMe } from '../App'
+import { ScreenChips, useFavorites, useRecent } from '../modhome'
 import { WorkItemCard, type FleetRow, type Inbox, type Readiness } from '../work'
 import { Card, Donut, EmptyState, InsightCard, KpiRow, RankBars, Skeleton, Tabs, type KpiTile } from '../ds'
 
@@ -104,6 +105,8 @@ export default function WorkBoard() {
   const followOnTime = all.filter(i => i.relation === 'follow' && !i.overdue).length
   // the first shortcut (a new order, when I may create one) is the page's main button; the rest are the shortcut row
   const q = quick(me)
+  const favs = useFavorites(me)
+  const recent = useRecent(me).filter(x => x.to !== '/').slice(0, 6)
   const main = q[0]?.to === '/orders?new=1' ? q[0] : undefined
   const shortcuts = (main ? q.slice(1) : q).slice(0, 7)   // one row; every page stays in the menu
   const kpis: KpiTile[] = b ? [
@@ -135,6 +138,12 @@ export default function WorkBoard() {
       {shortcuts.length > 0 && (
         <div className="wb-quick" role="group" aria-label="اختصارات">
           {shortcuts.map(q => <Link key={q.to} to={q.to}><span className="wb-q-i"><q.icon size={17} aria-hidden /></span><span>{q.label}</span></Link>)}
+        </div>)}
+
+      {(favs.screens.length > 0 || recent.length > 0) && (
+        <div className="wb-favs">
+          {favs.screens.length > 0 && <section aria-label="المفضلة" data-strip="favorites"><h2 className="wb-favs-h"><Star size={15} aria-hidden /> المفضلة</h2><ScreenChips screens={favs.screens} me={me} label="الشاشات المفضلة" /></section>}
+          {recent.length > 0 && <section aria-label="آخر الشاشات" data-strip="recent"><h2 className="wb-favs-h"><History size={15} aria-hidden /> آخر الشاشات <Link to="/bi#recent" className="sub">لوحة المؤشرات</Link></h2><ScreenChips screens={recent} me={me} label="آخر الشاشات" /></section>}
         </div>)}
 
       <KpiRow loading={!b} items={kpis} />

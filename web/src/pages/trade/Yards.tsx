@@ -3,13 +3,15 @@
 import { useState, type FormEvent } from 'react'
 import { Link, Route, Routes, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowLeftRight, BadgeDollarSign, BookOpen, Boxes, ChartPie, Container, FileSignature, LogIn, LogOut, Plus, ReceiptText, Scale, Settings2, Warehouse } from 'lucide-react'
+import { ArrowLeftRight, Container, FileSignature, LogIn, LogOut, Plus, ReceiptText, Warehouse } from 'lucide-react'
 import { api, can, post, type Me } from '../../api'
 import { Alert, Badge, Button, Card, CellText, DataTable, DateCell, DocExport, EmptyState, ExportButton, Field, ListCard, Modal, PageHeader, Skeleton, StatStrip, StatTile, StatusTabs, filterText, type XField } from '../../ds'
 import {
-  BalancesPage, EditBtn, EventsPage, Facts, FilesCard, InvoicesPage, LookupSelect, LookupsPage, ModuleHome, OpeningsPage, ReportPage, StatementPage,
-  day, formOf, ksaToday, money, useAct, useTradeCustomers, type FileRow, type ReportDef, type ScreenGroups,
+  BalancesPage, EditBtn, EventsPage, Facts, FilesCard, InvoicesPage, LookupSelect, LookupsPage, OpeningsPage, ReportPage, StatementPage,
+  day, formOf, ksaToday, money, useAct, useTradeCustomers, type FileRow,
 } from './kit'
+import { YARDS_REPORTS } from './reports'
+import { ModuleHome } from '../../modhome'
 
 const API = '/api/yards'
 const UNIT: Record<string, string> = { Container20: 'حاوية 20 قدم', Container40: 'حاوية 40 قدم', Pallet: 'طبلية', Ton: 'طن', Unit: 'طرد' }
@@ -47,35 +49,14 @@ export default function Yards({ me }: { me?: Me }) {
   )
 }
 
-const REPORTS: ReportDef[] = [
-  { name: 'occupancy', title: 'إشغال الساحات', text: 'السعة والمشغول والمتاح لكل منطقة الآن.' },
-  { name: 'dwell', title: 'مدة البقاء', text: 'أيام بقاء كل حاوية أو دفعة، والمتوسط لكل عميل وفترات المدة.', period: true },
-  { name: 'revenue', title: 'إيراد التخزين', text: 'فواتير التخزين الصادرة حسب الشهر والعميل والخدمة.', period: true },
-  { name: 'inventory', title: 'مخزون العملاء', text: 'ما في الساحة الآن لكل عميل حسب الوحدة، والتخزين غير المفوتر.' },
-]
+const REPORTS = YARDS_REPORTS
 
 function Home({ me }: { me?: Me }) {
   const y = useQuery({ queryKey: ['yards', 'yards'], queryFn: () => api<YardRow[]>(`${API}/yards`) })
   const it = useQuery({ queryKey: ['yards', 'items', 'home'], queryFn: () => api<{ counts: { inYard: number; outYard: number }; rows: Item[] }>(`${API}/items?status=InYard`) })
   const cap = y.data?.reduce((s, x) => s + x.capacity, 0) ?? 0, used = y.data?.reduce((s, x) => s + x.used, 0) ?? 0
-  const groups: ScreenGroups = [
-    ['البيانات الأساسية', [
-      { to: '/yards/setup', label: 'الساحات والمناطق والسعة', icon: Warehouse },
-      { to: '/yards/contracts', label: 'عقود التخزين والتعرفة', icon: FileSignature, text: 'سعر يومي لكل وحدة بعد أيام السماح' },
-      { to: '/yards/lookups', label: 'خدمات الساحات', icon: Settings2 },
-      { to: '/yards/openings', label: 'الأرصدة الافتتاحية', icon: Scale },
-    ]],
-    ['الإدخالات اليومية', [
-      { to: '/yards/gate-in', label: 'دخول البوابة', icon: LogIn, text: 'الحالة والشاحنة والسائق والصور' },
-      { to: '/yards/items', label: 'المخزون والخروج والنقل', icon: Boxes },
-      { to: '/yards/billing', label: 'فوترة التخزين الدورية', icon: ReceiptText },
-      { to: '/yards/invoices', label: 'فواتير التخزين', icon: ReceiptText },
-    ]],
-    ['التقارير', [...REPORTS.map(r => ({ to: `/yards/reports/${r.name}`, label: r.title, icon: ChartPie, text: r.text })),
-      { to: '/yards/statement', label: 'كشف حساب عميل', icon: BookOpen }, { to: '/yards/balances', label: 'أرصدة العملاء', icon: Scale }]],
-    ['الإعدادات', [{ to: '/yards/events', label: 'الأحداث المحاسبية', icon: BadgeDollarSign }, { to: '/modules', label: 'تفعيل الوحدة', icon: Settings2, show: can(me, 'Users') }]],
-  ]
-  return <ModuleHome module="yards" title="ساحات التخزين" icon={Warehouse} subtitle="الحاويات والبضائع في الساحات: الدخول والخروج والإشغال والفوترة." groups={groups} tiles={
+
+  return <ModuleHome module="yards" title="ساحات التخزين" icon={Warehouse} subtitle="الحاويات والبضائع في الساحات: الدخول والخروج والإشغال والفوترة." me={me} tiles={
     <StatStrip label="ملخص" min={150}>
       <StatTile label="في الساحات" value={it.data?.counts.inYard ?? '—'} to="/yards/items" data-k="inyard" />
       <StatTile label="الإشغال" value={cap ? `${Math.round(used * 100 / cap)}%` : '—'} sub={`${used} من ${cap}`} to="/yards/reports/occupancy" data-k="occ" />

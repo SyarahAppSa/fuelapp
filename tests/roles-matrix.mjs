@@ -472,6 +472,12 @@ const M = [
   ['edit', 'POST', '/api/attachments', (p) => E(p, 'Custody'), 'ATTACH-PART', 'upload to a part'],
   // notifications
   ['self', 'POST', '/api/notifications/read-all', any],
+  // the shell (docs/UX.md): own favourite screens, the notification centre (items follow the account's sections and modules) and the BI data
+  // (widgets follow the sections); every account may call them, and what comes back is its own (portal accounts get empty lists)
+  ['self', 'GET', '/api/me/favorites', any], ['self', 'PUT', `/api/me/favorites/${X}`, any, {}, 'own favourites (a random screen id is stored for that account only)'],
+  ['self', 'DELETE', `/api/me/favorites/${X}`, any],
+  ['self', 'GET', '/api/notices', any], ['self', 'POST', '/api/notices/read', any, { keys: ['matrix-check'] }], ['self', 'POST', '/api/notices/read-all', any, {}],
+  ['self', 'GET', '/api/bi?months=6', any, undefined, 'the widgets returned follow the account\'s sections'],
   // custody: lists and details
   ['view', 'GET', '/api/custody/meta', (p, m) => V(p, 'Custody') || V(p, 'VehicleFile') || !!m.driverId],
   ...['warehouses', 'employees', 'holders', 'catalog', 'parts', 'transfers', 'stock', 'counts', 'meters', 'reports', 'reports/custody', 'reports/issues'].map(x => ['view', 'GET', `/api/custody/${x}`, (p) => V(p, 'Custody')]),

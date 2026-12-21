@@ -3,10 +3,12 @@
 import { useState, type FormEvent } from 'react'
 import { Link, Route, Routes, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Activity, BellRing, Building2, ChartPie, Check, ContactRound, Handshake, LifeBuoy, ListChecks, Megaphone, Plus, Settings2, Tags, Target, UserPlus, UserSearch, X } from 'lucide-react'
+import { Activity, BellRing, Check, ContactRound, Handshake, LifeBuoy, ListChecks, Megaphone, Plus, Target, UserPlus, UserSearch, X } from 'lucide-react'
 import { api, can, post, type Me } from '../../api'
 import { Alert, Badge, Button, Card, CellText, DataTable, DateCell, DocExport, EmptyState, ExportButton, Field, ListCard, Modal, PageHeader, Skeleton, StatStrip, StatTile, StatusTabs, type Column, type XField } from '../../ds'
-import { EditBtn, Facts, FilesCard, LookupSelect, LookupsPage, ModuleHome, ReportPage, day, formOf, ksaToday, money, plusDays, useAct, useLookups, useTradeCustomers, type FileRow, type ReportDef, type ScreenGroups } from './kit'
+import { EditBtn, Facts, FilesCard, LookupSelect, LookupsPage, ReportPage, day, formOf, ksaToday, money, plusDays, useAct, useLookups, useTradeCustomers, type FileRow } from './kit'
+import { CRM_REPORTS } from './reports'
+import { ModuleHome } from '../../modhome'
 
 const API = '/api/crm'
 const STAGES = ['Prospecting', 'Qualification', 'Proposal', 'Negotiation', 'Won', 'Lost'] as const
@@ -46,37 +48,15 @@ export default function Crm({ me }: { me?: Me }) {
   )
 }
 
-const REPORTS: ReportDef[] = [
-  { name: 'pipeline', title: 'خط المبيعات', text: 'الفرص المفتوحة حسب المرحلة والمسؤول بالقيمة والقيمة المرجحة بالاحتمال.' },
-  { name: 'conversion', title: 'التحويل', text: 'من عميل محتمل إلى مؤهل إلى فرصة إلى فوز، ونسب التحويل حسب المصدر.', period: true },
-  { name: 'activities', title: 'الأنشطة حسب المستخدم', text: 'الاتصالات والزيارات والاجتماعات المنجزة والمتأخرة لكل مستخدم.', period: true },
-  { name: 'lost', title: 'أسباب الخسارة', text: 'الفرص الخاسرة والعملاء غير المؤهلين حسب السبب.', period: true },
-  { name: 'segments', title: 'تقسيم العملاء', text: 'العملاء حسب التصنيف والدرجة والقطاع والمنطقة والمصدر.' },
-  { name: 'sla', title: 'الشكاوى والالتزام بـ SLA', text: 'الشكاوى حسب الأولوية والنوع، والمتجاوز لمدة الحل.', period: true },
-]
+const REPORTS = CRM_REPORTS
 
 function CrmHome({ me }: { me?: Me }) {
   const acts = useQuery({ queryKey: ['crm', 'acts', 'home'], queryFn: () => api<{ reminders: number; rows: Act[] }>(`${API}/activities?mine=true&open=true`) })
   const opps = useQuery({ queryKey: ['crm', 'opps', 'home'], queryFn: () => api<{ board: { stage: string; count: number; value: number; weighted: number }[] }>(`${API}/opportunities?open=true`) })
   const tk = useQuery({ queryKey: ['crm', 'tickets', 'home'], queryFn: () => api<{ counts: { open: number; breached: number } }>(`${API}/tickets?open=true`) })
   const open = opps.data?.board.filter(b => b.stage !== 'Won' && b.stage !== 'Lost') ?? []
-  const edit = can(me, 'Crm', 'Edit')
-  const groups: ScreenGroups = [
-    ['البيانات الأساسية', [
-      { to: '/crm/customers', label: 'العملاء (ملف 360)', icon: Building2, text: 'التصنيف والدرجة وجهات الاتصال وكل ما يخص العميل' },
-      { to: '/crm/lookups', label: 'التصنيفات والدرجات والقطاعات', icon: Tags, text: 'المجموعات، المناطق، المصادر، أسباب الخسارة، أنواع الشكاوى' },
-      { to: '/crm/campaigns', label: 'الحملات', icon: Megaphone },
-    ]],
-    ['الإدخالات اليومية', [
-      { to: '/crm/leads', label: 'العملاء المحتملون', icon: UserPlus, text: 'تسجيل وتأهيل وتحويل لفرصة' },
-      { to: '/crm/opportunities', label: 'الفرص البيعية', icon: Target, text: 'المراحل والقيمة والاحتمال' },
-      { to: '/crm/activities', label: 'الأنشطة والمتابعات', icon: Activity, text: 'اتصالات وزيارات واجتماعات بتذكير' },
-      { to: '/crm/tickets', label: 'الشكاوى', icon: LifeBuoy, text: 'بمدة حل (SLA)' },
-    ]],
-    ['التقارير', REPORTS.map(r => ({ to: `/crm/reports/${r.name}`, label: r.title, icon: ChartPie, text: r.text }))],
-    ['الإعدادات', [{ to: '/crm/settings', label: 'مدد الحل واحتمالات المراحل', icon: Settings2, show: edit || can(me, 'Crm') }]],
-  ]
-  return <ModuleHome module="crm" title="علاقات العملاء" icon={Handshake} subtitle="من أول تواصل إلى الفوز بالعقد وخدمة العميل بعده." groups={groups} tiles={
+
+  return <ModuleHome module="crm" title="علاقات العملاء" icon={Handshake} subtitle="من أول تواصل إلى الفوز بالعقد وخدمة العميل بعده." me={me} tiles={
     <StatStrip label="ملخص" min={150}>
       <StatTile label="تذكيرات مستحقة لي" value={acts.data?.reminders ?? '—'} icon={BellRing} tone={acts.data?.reminders ? 'warn' : ''} to="/crm/activities?tab=reminders" data-k="reminders" />
       <StatTile label="أنشطتي المفتوحة" value={acts.data?.rows.length ?? '—'} icon={ListChecks} to="/crm/activities" data-k="myopen" />

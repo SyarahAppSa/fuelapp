@@ -3,7 +3,7 @@
 import { useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Ban, CircleDollarSign, FileUp, Paperclip, Pencil, Plus, Search, Send, type LucideIcon } from 'lucide-react'
+import { Ban, CircleDollarSign, FileUp, Paperclip, Pencil, Plus, Send } from 'lucide-react'
 import { api, post, upload, type Me } from '../../api'
 import '../../ds/pages-trade.css'
 import { EInvoiceCard } from '../EInvoicing'
@@ -58,30 +58,7 @@ export const TONE: Record<string, 'ok' | 'warn' | 'crit' | 'info' | 'muted' | 'n
   Draft: 'muted', Issued: 'info', Cancelled: 'crit', Open: 'info', Invoiced: 'ok', Void: 'muted',
 }
 
-// ───────────── module home ─────────────
-
-export interface Screen { to: string; label: string; icon: LucideIcon; text?: string; show?: boolean }
-export type ScreenGroups = [string, Screen[]][]
-/** «الشاشة الرئيسية للوحدة»: the module's screens in four groups (البيانات الأساسية / الإدخالات اليومية / التقارير / الإعدادات) with a search box. */
-export function ModuleHome({ title, icon, subtitle, groups, tiles, module }: { title: string; icon: LucideIcon; subtitle: string; groups: ScreenGroups; tiles?: ReactNode; module: string }) {
-  const [q, setQ] = useState('')
-  const t = q.trim()
-  const shown = groups.map(([g, items]) => [g, items.filter(s => s.show !== false && (!t || s.label.includes(t) || (s.text ?? '').includes(t)))] as [string, Screen[]]).filter(([, s]) => s.length)
-  return (
-    <div className="ds-stack trade-home" data-page={`${module}-home`}>
-      <PageHeader title={title} icon={icon} subtitle={subtitle} />
-      {tiles}
-      <div className="trade-search"><Search size={16} aria-hidden /><input type="search" placeholder="ابحث عن شاشة…" aria-label="بحث في الشاشات" value={q} onChange={e => setQ(e.target.value)} /></div>
-      {shown.length === 0 && <EmptyState icon={Search} title="لا توجد شاشة بهذا الاسم." />}
-      <div className="trade-groups">
-        {shown.map(([g, items]) => (
-          <Card key={g} title={g} className="trade-group" data-group={g}>
-            <ul className="trade-screens">{items.map(s => <li key={s.to}><Link to={s.to} data-screen={s.to}><s.icon size={18} aria-hidden /><span><b>{s.label}</b>{s.text && <small>{s.text}</small>}</span></Link></li>)}</ul>
-          </Card>))}
-      </div>
-    </div>
-  )
-}
+// The module home pages («الشاشة الرئيسية للوحدة») are built from the screen registry: see ../../modhome.tsx and ../../screens.ts.
 
 // ───────────── lookups ─────────────
 

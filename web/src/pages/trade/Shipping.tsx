@@ -3,13 +3,15 @@
 import { useState, type FormEvent } from 'react'
 import { Link, Route, Routes, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Anchor, BadgeDollarSign, BookOpen, ChartPie, Flag, Link2, Plane, Plus, ReceiptText, Scale, Ship, Tags } from 'lucide-react'
+import { Flag, Link2, Plane, Plus, ReceiptText, Ship } from 'lucide-react'
 import { api, can, post, type Me } from '../../api'
 import { Alert, Badge, Button, Card, CellText, DataTable, DateCell, DocExport, EmptyState, ExportButton, Field, ListCard, Modal, PageHeader, Skeleton, StatStrip, StatTile, StatusTabs, filterText, type XField } from '../../ds'
 import {
-  BalancesPage, ChargesCard, EditBtn, EventsPage, Facts, FilesCard, InvoicesPage, LookupSelect, LookupsPage, ModuleHome, OpeningsPage, ProfitTiles, ReportPage, StatementPage,
-  day, formOf, money, useAct, useLookups, useTradeCustomers, type Charge, type FileRow, type Profit, type ReportDef, type ScreenGroups,
+  BalancesPage, ChargesCard, EditBtn, EventsPage, Facts, FilesCard, InvoicesPage, LookupSelect, LookupsPage, OpeningsPage, ProfitTiles, ReportPage, StatementPage,
+  day, formOf, money, useAct, useLookups, useTradeCustomers, type Charge, type FileRow, type Profit,
 } from './kit'
+import { SHIPPING_REPORTS } from './reports'
+import { ModuleHome } from '../../modhome'
 import { ContainersEditor, type Box } from './Customs'
 
 const API = '/api/shipping'
@@ -44,33 +46,13 @@ export default function Shipping({ me }: { me?: Me }) {
   )
 }
 
-const REPORTS: ReportDef[] = [
-  { name: 'status', title: 'الشحنات حسب الحالة', text: 'العدد وTEU حسب الحالة ونوع الشحن.', period: true },
-  { name: 'customer', title: 'الشحنات حسب العميل', text: 'الشحنات وTEU والإيراد والتكلفة والربح لكل عميل.', period: true },
-  { name: 'lane', title: 'الشحنات حسب المسار', text: 'من ميناء إلى ميناء: العدد والربحية.', period: true },
-  { name: 'profit', title: 'ربحية الشحنات', text: 'إيراد البيع وتكلفة الشراء والربح لكل شحنة، وغير المفوتر.', period: true },
-]
+const REPORTS = SHIPPING_REPORTS
 
 function Home({ me }: { me?: Me }) {
   const q = useQuery({ queryKey: ['shipping', 'list', 'home'], queryFn: () => api<{ counts: Record<string, number>; rows: Shp[] }>(`${API}/shipments?open=true`) })
   const c = q.data?.counts ?? {}
-  const groups: ScreenGroups = [
-    ['البيانات الأساسية', [
-      { to: '/shipping/lookups?kind=trade.port', label: 'الموانئ والمطارات والمنافذ', icon: Anchor },
-      { to: '/shipping/lookups?kind=shipping.line', label: 'الخطوط الملاحية وشركات الطيران', icon: Ship },
-      { to: '/shipping/lookups?kind=trade.agent', label: 'الوكلاء', icon: Flag },
-      { to: '/shipping/lookups?kind=shipping.charge', label: 'بنود الشحن', icon: Tags, text: 'أجور الشحن، رسوم المنشأ والوصول' },
-      { to: '/shipping/openings', label: 'الأرصدة الافتتاحية', icon: Scale },
-    ]],
-    ['الإدخالات اليومية', [
-      { to: '/shipping/shipments', label: 'الشحنات والحجوزات', icon: Ship, text: 'بحري، جوي، بري' },
-      { to: '/shipping/invoices', label: 'فواتير الشحن', icon: ReceiptText },
-    ]],
-    ['التقارير', [...REPORTS.map(r => ({ to: `/shipping/reports/${r.name}`, label: r.title, icon: ChartPie, text: r.text })),
-      { to: '/shipping/statement', label: 'كشف حساب عميل', icon: BookOpen }, { to: '/shipping/balances', label: 'أرصدة العملاء', icon: Scale }]],
-    ['الإعدادات', [{ to: '/shipping/events', label: 'الأحداث المحاسبية', icon: BadgeDollarSign }, { to: '/modules', label: 'تفعيل الوحدة', icon: Flag, show: can(me, 'Users') }]],
-  ]
-  return <ModuleHome module="shipping" title="الشحن الدولي" icon={Plane} subtitle="الحجز والمسار والحاويات والمراحل، والبيع والشراء والربحية لكل شحنة." groups={groups} tiles={
+
+  return <ModuleHome module="shipping" title="الشحن الدولي" icon={Plane} subtitle="الحجز والمسار والحاويات والمراحل، والبيع والشراء والربحية لكل شحنة." me={me} tiles={
     <StatStrip label="ملخص" min={150}>
       <StatTile label="محجوزة" value={c.Booked ?? '—'} to="/shipping/shipments?tab=Booked" data-k="booked" />
       <StatTile label="في الطريق" value={c.InTransit ?? '—'} to="/shipping/shipments?tab=InTransit" data-k="transit" />

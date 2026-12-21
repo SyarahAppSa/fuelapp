@@ -1,0 +1,69 @@
+/* The shell built on the screen registry (docs/UX.md): stars and favourites, module home rows, the notification centre and the BI page.
+   Colours come from tokens.css only, so light and dark both follow the theme. */
+
+/* ── star / favourites ─────────────────────────────────────────────────────────────────────────────────────────────── */
+.fav-star { display: inline-grid; place-items: center; flex: none; width: 32px; height: 32px; border: 0; border-radius: var(--r-sm); background: none; color: var(--ink-3); cursor: pointer }
+.fav-star:hover, .fav-star:focus-visible { background: var(--surface-2); color: var(--warn) }
+.fav-star.on { color: var(--warn) }
+.mh-row { display: flex; align-items: flex-start; gap: 2px; min-width: 0 }
+.mh-row > a { flex: 1 1 auto }
+.mh-row > .fav-star { margin-top: 4px; opacity: .55 }
+.mh-row:hover > .fav-star, .mh-row > .fav-star:focus-visible, .mh-row > .fav-star.on { opacity: 1 }
+.fav-chips { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 6px; min-width: 0 }
+.fav-chips li { display: flex; align-items: center; gap: 2px; min-width: 0; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface) }
+.fav-chips a { flex: 1 1 auto; display: flex; align-items: center; gap: 8px; min-width: 0; padding: 8px 10px; color: var(--ink); text-decoration: none; border-radius: var(--r-md) }
+.fav-chips a span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.fav-chips a svg { color: var(--brand); flex: none }
+.fav-chips a:hover, .fav-chips a:focus-visible { background: var(--brand-soft) }
+.fav-empty { padding: 6px 2px }
+.top-star { margin-inline-start: 4px }
+.topbar .top-ctx { display: flex; flex-direction: row; align-items: center; gap: 2px; min-width: 0 }
+.topbar .top-ctx > div { min-width: 0; display: flex; flex-direction: column }
+.topbar .top-ctx > div b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+
+/* ── notification centre ───────────────────────────────────────────────────────────────────────────────────────────── */
+.nc { width: min(440px, 94vw); max-height: min(76vh, 680px); display: flex; flex-direction: column }
+.nc .pop-h { flex: none }
+.nc-tabs { display: flex; gap: 4px; padding: 8px 12px; border-bottom: 1px solid var(--line); overflow-x: auto; flex: none }
+.nc-tabs button { flex: none; border: 1px solid var(--line); background: var(--surface); color: var(--ink-2); border-radius: var(--r-pill); padding: 3px 10px; font: inherit; font-size: var(--fs-xs); cursor: pointer; white-space: nowrap }
+.nc-tabs button[aria-pressed="true"] { background: var(--brand); border-color: var(--brand); color: #fff }
+.nc-body { overflow-y: auto; min-height: 0 }
+.nc-groups { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--line) }
+.nc-groups a { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: var(--r-pill); background: var(--warn-soft); color: var(--ink); text-decoration: none; font-size: var(--fs-xs) }
+.nc-groups a b { font-family: var(--f-num) }
+.bell-item .nc-k { display: flex; align-items: center; gap: 6px; font-size: var(--fs-xs); color: var(--ink-3) }
+.bell-item .nc-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--info); flex: none }
+.bell-item .nc-dot.warn { background: var(--warn) } .bell-item .nc-dot.crit { background: var(--crit) }
+.bell-item .nc-t { font-weight: 600; color: var(--ink) }
+.bell-item .nc-x { color: var(--ink-2); font-size: var(--fs-sm) }
+.bell-item:not(.unread) .nc-t { font-weight: 500 }
+.nc-foot { flex: none; display: flex; justify-content: space-between; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--line) }
+@media (max-width: 640px) {
+  /* the panel spans the phone screen under the top bar instead of hanging off the bell */
+  .nc { position: fixed; top: calc(var(--top-h, 60px) + 4px); inset-inline: 8px; width: auto; max-height: calc(100dvh - var(--top-h, 60px) - 16px) }
+}
+
+/* ── BI page ───────────────────────────────────────────────────────────────────────────────────────────────────────── */
+.bi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: var(--sp-4); align-items: start; min-width: 0 }
+.bi-grid > * { min-width: 0 }
+.bi-chart { position: relative; width: 100%; height: 230px; min-width: 0 }
+.bi-legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: var(--fs-xs); color: var(--ink-2); margin-top: 6px }
+.bi-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-inline-end: 5px; vertical-align: middle }
+.bi-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center }
+.bi-sum { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: var(--fs-sm); color: var(--ink-2); margin-bottom: 8px }
+.bi-sum b { color: var(--ink); font-family: var(--f-num) }
+.bi-table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm) }
+.bi-table td { padding: 6px 4px; border-bottom: 1px solid var(--line) }
+.bi-table td:last-child { text-align: end; font-family: var(--f-num); white-space: nowrap }
+.bi-anchor { scroll-margin-top: calc(var(--top-h, 60px) + 12px) }
+.ins-card.bi-card { height: auto; min-height: 310px }
+.bi-card .ins-card-b { overflow: visible }
+.bi-card .ins-donut, .bi-card .ins-trend { min-height: 240px }
+.bi-page .ins-kpis { margin-bottom: 0 }
+
+/* ── «لوحة عملي»: favourites and recent screens under the shortcuts ───────────────────────────────────────────────── */
+.wb-favs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: var(--sp-3); min-width: 0 }
+.wb-favs > section { min-width: 0 }
+.wb-favs-h { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; font-size: var(--fs-sm); font-weight: 700; color: var(--ink-2) }
+.wb-favs-h svg { color: var(--warn) }
+.wb-favs-h a { margin-inline-start: auto; font-weight: 500 }

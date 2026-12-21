@@ -1,16 +1,12 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Navigate, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import qrcode from 'qrcode-generator'
 import {
-  Building, Camera, ChartColumn, CircleX, ClipboardList, Clock, Database, Eye, EyeOff, FileChartColumn, FileCheck, Gauge, IdCard, KeyRound, ListTodo, LoaderCircle,
-  Lock, LogIn, Package, FileText, ReceiptText, FileSignature, Handshake, Wallet, Receipt, CircleDollarSign, ChartNoAxesCombined, PackageCheck, Scale, ShieldCheck, Siren, Truck, User, UserRoundCheck, Users as UsersIcon, Workflow, type LucideIcon,
-  BookOpen, Calculator, ClipboardCheck, GitCompareArrows, HardHat, PauseCircle, Landmark, Boxes, Cog, FileSpreadsheet, LayoutGrid, Timer,
-  ShieldCheck as EInvoiceIcon, Award, CalendarDays, FolderTree, GraduationCap, HandCoins, IdCard as IdBadge, UserRound, UsersRound, CalendarClock,
-  Contact, Container, Ship, Warehouse, ShoppingCart, FileSearch, PackageOpen, Undo2, BadgeCheck, ArrowLeftRight, PackageMinus, ClipboardPen, Wrench,
-  Coins, CarFront, Settings2,
+  CircleX, Eye, EyeOff, KeyRound, ListTodo, LoaderCircle,
+  Lock, LogIn, Scale, ShieldCheck, Truck, User, type LucideIcon,
 } from 'lucide-react'
-import { api, can, enrollMfa, login, moduleOn, verifyMfa, type LoginStep, type Me } from './api'
+import { api, can, enrollMfa, login, verifyMfa, type LoginStep, type Me } from './api'
 import { Sidebar, Topbar, type NavItem } from './shell'
 import { Spinner } from './ds'
 import Dashboard from './pages/Dashboard'
@@ -51,6 +47,9 @@ import CarrierBills from './pages/CarrierBills'
 import Costs from './pages/Costs'
 import Profit from './pages/Profit'
 import Palette from './Palette'
+import Bi from './pages/Bi'
+import { ModuleHomeRoute, pushRecent, useFavorites } from './modhome'
+import { modDef, screenOfPath, visibleScreens } from './screens'
 import Portal from './portal/Portal'
 import { isPortalRole } from './portal/common'
 import OrderImport, { OrderImportBatch } from './pages/OrderImport'
@@ -183,9 +182,13 @@ function Login() {
 function Layout() {
   const { data: me, isError, isLoading } = useMe()
   // narrow screens: the side menu is a drawer, open only on the page where it was opened (any navigation closes it)
-  const { pathname } = useLocation()
+  const { pathname, search } = useLocation()
   const [menuAt, setMenuAt] = useState<string | null>(null)
   const menu = menuAt === pathname
+  const visible = useMemo(() => visibleScreens(me), [me])
+  const favs = useFavorites(me)
+  const here = screenOfPath(pathname, search, visible)
+  useEffect(() => { if (here) pushRecent(me, here.id) }, [here?.id, me]) // eslint-disable-line react-hooks/exhaustive-deps
   const [rail, setRailState] = useState(() => { try { return localStorage.getItem('fuelup:rail') === '1' } catch { return false } })
   const setRail = (v: boolean) => { setRailState(v); try { localStorage.setItem('fuelup:rail', v ? '1' : '0') } catch { /* private mode */ } }
   useEffect(() => {
@@ -199,115 +202,23 @@ function Layout() {
   if (isLoading) return <div className="boot"><img src="/logo_mark.png" alt="" /><Spinner /></div>
   // carrier / contractor accounts get the portal only: no office shell, menu or office calls (the server refuses them anyway)
   if (me && isPortalRole(me.role)) return <Portal me={me} />
-  // «وحدات النظام»: a module the company turned off leaves the menu (its pages show «غير مفعّلة», its API answers 403)
-  const logi = moduleOn(me, 'logistics'), proj = moduleOn(me, 'projects'), hr = moduleOn(me, 'hr'), acct = can(me, 'Accounting') && moduleOn(me, 'accounting')
-  // «المشتريات» / «المستودعات» / «الصيانة»: each a module of its own, with separate duties (request, approve, buy, receive, keep, approve adjustments)
-  const purOn = moduleOn(me, 'purchasing'), whOn = moduleOn(me, 'warehouses'), mntOn = moduleOn(me, 'maintenance'), wsOn = moduleOn(me, 'workshop'), wsR = can(me, 'Maintenance') || can(me, 'Costs')
-  const buyer = can(me, 'Purchasing'), anyPur = buyer || can(me, 'PurchaseRequest') || can(me, 'PurchaseApprove') || can(me, 'Receiving')
-  const anyWh = can(me, 'Warehouses') || can(me, 'StockApprove') || can(me, 'Receiving') || buyer
-  const links: NavItem[] = [
-    // «لوحة عملي»: every office account starts here (its items are filtered by permission on the server); drivers keep their own pages
-    { to: '/', label: 'لوحة عملي', icon: ListTodo, group: 'يومي', show: me?.role !== 'Driver', badge: 'inbox' },
-    { to: '/disruptions', label: 'مركز معالجة التعثر', icon: Siren, group: 'التشغيل', show: can(me, 'Ops') || can(me, 'Assign'), badge: 'disruptions' },
-    { to: '/orders', label: 'طلبات العملاء', icon: ClipboardList, group: 'التشغيل', show: can(me, 'Ops') },
-    { to: '/orders/import', label: 'استيراد الطلبات', icon: FileSpreadsheet, group: 'التشغيل', show: can(me, 'Ops') && moduleOn(me, 'orderImport') },
-    { to: '/dispatch', label: 'لوحة التوزيع', icon: Workflow, group: 'التشغيل', show: can(me, 'Ops') },
-    { to: '/trips', label: 'الرحلات', icon: Truck, group: 'التشغيل', show: can(me, 'Ops') },
-    { to: '/sites', label: 'تشغيل المواقع', icon: Building, group: 'التشغيل', show: can(me, 'Sites') },
-    { to: '/returnables', label: 'القابلة للإرجاع', icon: Boxes, group: 'التشغيل', show: can(me, 'Sites') && moduleOn(me, 'returnables') },
-    { to: '/equipment', label: 'سجل المعدات', icon: Cog, group: 'التشغيل', show: can(me, 'Sites') && moduleOn(me, 'equipment') },
-    { to: '/quotes', label: 'عروض الأسعار', icon: FileText, group: 'المبيعات والعقود', show: can(me, 'Sales') && logi },
-    { to: '/contracts', label: 'العقود والتعرفة', icon: FileSignature, group: 'المبيعات والعقود', show: can(me, 'Sales') && (logi || proj) },
-    { to: '/carriers', label: 'الناقلون', icon: Handshake, group: 'المبيعات والعقود', show: can(me, 'Sales') && logi },
-    { to: '/fill-reports', label: 'تقارير التعبئة', icon: FileCheck, group: 'التوثيق والمطابقة', show: can(me, 'FillReports') },
-    { to: '/loading-docs', label: 'توثيق التعبئة', icon: Camera, group: 'التوثيق والمطابقة', show: can(me, 'FillReports') },
-    { to: '/fill-report', label: 'تقرير الكميات والعمليات', icon: FileChartColumn, group: 'التوثيق والمطابقة', show: can(me, 'Moves') },
-    // «المشاريع»: progress certificates, change orders, contract items (contractor = Sales, reviewer = Approve)
-    { to: '/projects/certificates', label: 'المستخلصات', icon: ClipboardCheck, group: 'المشاريع', show: (can(me, 'Sales') || can(me, 'Approve')) && proj },
-    { to: '/projects/change-orders', label: 'أوامر التغيير', icon: GitCompareArrows, group: 'المشاريع', show: (can(me, 'Sales') || can(me, 'Approve') || can(me, 'Ops', 'Edit')) && proj },
-    { to: '/contracts?type=project', label: 'عقود المشاريع وبنودها', icon: HardHat, group: 'المشاريع', show: can(me, 'Sales') && proj },
-    { to: '/projects/downtime', label: 'سجل التوقف', icon: PauseCircle, group: 'المشاريع', show: (can(me, 'Sales') || can(me, 'Approve') || can(me, 'Ops')) && proj },
-    { to: '/projects/cost-centers', label: 'مراكز تكلفة المشاريع', icon: Landmark, group: 'المشاريع', show: can(me, 'Costs') && proj },
-    { to: '/assign', label: 'الإسناد', icon: UserRoundCheck, group: 'الأسطول والعهد', show: can(me, 'Assign') },
-    // same rule as the server (DocumentService.CanSeeDates): office roles with «ملف المركبة» too, never the driver
-    { to: '/documents', label: 'وثائق المركبات والسائقين', icon: IdCard, group: 'الأسطول والعهد', show: can(me, 'Documents') || can(me, 'Ops') || can(me, 'Master') || (can(me, 'VehicleFile') && me?.role !== 'Driver') },
-    { to: '/meters', label: 'العدادات', icon: Gauge, group: 'الأسطول والعهد', show: can(me, 'Meters') },
-    { to: '/custody', label: 'العُهد وقطع الغيار', icon: Package, group: 'الأسطول والعهد', show: can(me, 'Custody') },
-    { to: '/my-custody', label: 'عهدتي', icon: PackageCheck, group: 'الأسطول والعهد', show: !!me?.driverId },
-    { to: '/purchasing/requests', label: 'طلبات الشراء', icon: ShoppingCart, group: 'المشتريات', show: purOn && anyPur },
-    { to: '/purchasing/rfqs', label: 'طلبات عروض الأسعار', icon: FileSearch, group: 'المشتريات', show: purOn && (buyer || can(me, 'PurchaseApprove')) },
-    { to: '/purchasing/orders', label: 'أوامر الشراء', icon: FileSignature, group: 'المشتريات', show: purOn && anyPur },
-    { to: '/purchasing/receipts', label: 'استلام المشتريات', icon: PackageOpen, group: 'المشتريات', show: purOn && (can(me, 'Receiving') || buyer || can(me, 'Warehouses')) },
-    { to: '/purchasing/returns', label: 'مرتجعات المشتريات', icon: Undo2, group: 'المشتريات', show: purOn && (can(me, 'Receiving') || buyer) },
-    { to: '/purchasing/landed-costs', label: 'تكاليف الشحن والاستيراد', icon: Ship, group: 'المشتريات', show: purOn && buyer },
-    { to: '/purchasing/matches', label: 'مطابقة فواتير الموردين', icon: BadgeCheck, group: 'المشتريات', show: purOn && (buyer || can(me, 'Costs')) },
-    { to: '/purchasing/suppliers', label: 'الموردون', icon: Handshake, group: 'المشتريات', show: purOn && (buyer || can(me, 'PurchaseApprove')) },
-    { to: '/inventory/items', label: 'دليل الأصناف', icon: Boxes, group: 'المستودعات', show: (whOn || purOn) && (anyWh || anyPur) },
-    { to: '/inventory/stock', label: 'الأرصدة والتقارير', icon: Coins, group: 'المستودعات', show: whOn && anyWh },
-    { to: '/inventory/issues', label: 'أذونات الصرف', icon: PackageMinus, group: 'المستودعات', show: whOn && anyWh },
-    { to: '/inventory/transfers', label: 'التحويلات', icon: ArrowLeftRight, group: 'المستودعات', show: whOn && anyWh },
-    { to: '/inventory/adjustments', label: 'تسويات المخزون', icon: Scale, group: 'المستودعات', show: whOn && anyWh },
-    { to: '/inventory/stocktakes', label: 'الجرد', icon: ClipboardPen, group: 'المستودعات', show: whOn && anyWh },
-    { to: '/inventory/warehouses', label: 'المستودعات', icon: Warehouse, group: 'المستودعات', show: whOn && anyWh },
-    { to: '/maintenance/work-orders', label: 'أوامر الصيانة', icon: Wrench, group: 'الصيانة', show: mntOn && can(me, 'Maintenance') },
-    { to: '/maintenance/plans', label: 'الصيانة الوقائية', icon: CalendarClock, group: 'الصيانة', show: mntOn && can(me, 'Maintenance') },
-    { to: '/maintenance/costs', label: 'تكاليف الصيانة', icon: ChartColumn, group: 'الصيانة', show: mntOn && can(me, 'Maintenance') },
-    { to: '/workshop/jobs', label: 'أوامر الخدمة', icon: CarFront, group: 'مركز الخدمة', show: wsOn && wsR },
-    { to: '/workshop/customers', label: 'العملاء والمركبات', icon: UserRound, group: 'مركز الخدمة', show: wsOn && wsR },
-    { to: '/workshop/reports', label: 'تقارير مركز الخدمة', icon: ChartColumn, group: 'مركز الخدمة', show: wsOn && wsR },
-    { to: '/workshop/setup', label: 'إعدادات مركز الخدمة', icon: Settings2, group: 'مركز الخدمة', show: wsOn && wsR },
-    { to: '/invoices', label: 'الفواتير', icon: ReceiptText, group: 'المالية', show: can(me, 'Costs') },
-    { to: '/aging', label: 'أعمار الديون', icon: Scale, group: 'المالية', show: can(me, 'Costs') },
-    { to: '/einvoicing', label: 'الفوترة الإلكترونية', icon: EInvoiceIcon, group: 'المالية', show: can(me, 'EInvoicing') },
-    { to: '/allowances', label: 'ردود السائقين', icon: Wallet, group: 'المالية', show: can(me, 'Costs') && logi },
-    { to: '/carrier-bills', label: 'فواتير الناقلين', icon: Receipt, group: 'المالية', show: can(me, 'Costs') && logi },
-    { to: '/costs', label: 'تكاليف التشغيل', icon: CircleDollarSign, group: 'المالية', show: can(me, 'Costs') && logi },
-    { to: '/profit', label: 'الربحية', icon: ChartNoAxesCombined, group: 'المالية', show: can(me, 'Costs') && logi },
-    // «الموارد البشرية والرواتب» (docs/HR.md)
-    { to: '/hr/employees', label: 'الموظفون', icon: UsersRound, group: 'الموارد البشرية', show: hr && can(me, 'Hr') },
-    { to: '/hr/org', label: 'الهيكل التنظيمي', icon: FolderTree, group: 'الموارد البشرية', show: hr && can(me, 'Hr') },
-    { to: '/hr/documents', label: 'وثائق الموظفين', icon: IdBadge, group: 'الموارد البشرية', show: hr && can(me, 'Hr') },
-    { to: '/hr/leaves', label: 'الإجازات', icon: CalendarDays, group: 'الموارد البشرية', show: hr && can(me, 'Hr') },
-    { to: '/hr/attendance', label: 'الحضور والدوام', icon: CalendarClock, group: 'الموارد البشرية', show: hr && can(me, 'Hr') },
-    { to: '/hr/payroll', label: 'الرواتب', icon: Wallet, group: 'الموارد البشرية', show: hr && can(me, 'Payroll') },
-    { to: '/hr/payroll/adjustments', label: 'المكافآت والخصومات والسلف', icon: HandCoins, group: 'الموارد البشرية', show: hr && can(me, 'Payroll') },
-    { to: '/hr/eos', label: 'نهاية الخدمة', icon: Award, group: 'الموارد البشرية', show: hr && can(me, 'Payroll') },
-    { to: '/hr/training', label: 'التدريب والتقييم', icon: GraduationCap, group: 'الموارد البشرية', show: hr && can(me, 'Hr') },
-    { to: '/my-hr', label: 'خدماتي', icon: UserRound, group: 'الموارد البشرية', show: hr && me?.role !== 'Driver' },
-    { to: '/accounting', label: 'لوحة المحاسبة', icon: Calculator, group: 'المحاسبة', show: acct },
-    { to: '/accounting/journal', label: 'اليومية العامة', icon: BookOpen, group: 'المحاسبة', show: acct },
-    { to: '/accounting/vouchers', label: 'سندات القبض والصرف', icon: ReceiptText, group: 'المحاسبة', show: acct },
-    { to: '/accounting/banks', label: 'البنوك والمطابقة', icon: Landmark, group: 'المحاسبة', show: acct },
-    { to: '/accounting/cheques', label: 'الشيكات', icon: FileText, group: 'المحاسبة', show: acct },
-    { to: '/accounting/parties', label: 'كشوف الحسابات', icon: UsersIcon, group: 'المحاسبة', show: acct },
-    { to: '/accounting/vat', label: 'ضريبة القيمة المضافة', icon: Receipt, group: 'المحاسبة', show: acct },
-    { to: '/accounting/reports', label: 'التقارير المالية', icon: FileChartColumn, group: 'المحاسبة', show: acct },
-    { to: '/accounting/assets', label: 'الأصول الثابتة', icon: Truck, group: 'المحاسبة', show: acct },
-    { to: '/crm', label: 'علاقات العملاء', icon: Contact, group: 'التجارة واللوجستيات', show: can(me, 'Crm') && moduleOn(me, 'crm') },
-    { to: '/customs', label: 'التخليص الجمركي', icon: Container, group: 'التجارة واللوجستيات', show: can(me, 'Customs') && moduleOn(me, 'customs') },
-    { to: '/shipping', label: 'الشحن الدولي', icon: Ship, group: 'التجارة واللوجستيات', show: can(me, 'Shipping') && moduleOn(me, 'shipping') },
-    { to: '/yards', label: 'ساحات التخزين', icon: Warehouse, group: 'التجارة واللوجستيات', show: can(me, 'Yards') && moduleOn(me, 'yards') },
-    { to: '/attendance', label: 'الحضور والانصراف', icon: Clock, group: 'الموارد', show: true },
-    { to: '/dashboard', label: 'لوحة التحكم', icon: ChartColumn, group: 'التقارير', show: can(me, 'Ops') },
-    { to: '/reports/waiting', label: 'الانتظار عند البوابات', icon: Timer, group: 'التقارير', show: can(me, 'Ops') && logi },
-    { to: '/master', label: 'البيانات الأساسية', icon: Database, group: 'الإدارة', show: can(me, 'Master') },
-    { to: '/users', label: 'المستخدمون والصلاحيات', icon: UsersIcon, group: 'الإدارة', show: can(me, 'Users') },
-    { to: '/admin/modules', label: 'وحدات النظام', icon: LayoutGrid, group: 'الإدارة', show: can(me, 'Users') },
-    { to: '/security', label: 'الأمان والجلسات', icon: ShieldCheck, group: 'الإدارة', show: true },
-  ]
-  const shown = links.filter(l => l.show)
-  const ctx = shown.filter(l => l.to === '/' ? pathname === '/' : pathname === l.to || pathname.startsWith(l.to + '/')).sort((a, b) => b.to.length - a.to.length)[0]
+  // the side menu, the search and the module home pages all come from the screen registry (screens.ts): a module the company turned off
+  // leaves the menu (its pages show «غير مفعّلة», its API answers 403), and a screen shows only to the sections that open it
+  const shown: NavItem[] = visible.filter(s => s.nav).map(s => ({ id: s.id, to: s.to, label: s.navLabel ?? s.title, icon: s.icon, group: s.nav!, show: true, badge: s.badge }))
+  const favLinks: NavItem[] = favs.screens.map(s => ({ id: s.id, to: s.to, label: s.title, icon: s.icon, group: 'المفضلة', show: true, fav: true }))
   return (
     <div className={`app${rail ? ' rail' : ''}`}>
-      <Sidebar links={shown} open={menu} onNavigate={() => setMenuAt(null)} rail={rail} setRail={setRail} />
+      <Sidebar links={[...shown, ...favLinks]} open={menu} onNavigate={() => setMenuAt(null)} rail={rail} setRail={setRail} />
       {menu && <div className="side-backdrop" onClick={() => setMenuAt(null)} aria-hidden="true" />}
       <div className="shell">
-        <Topbar me={me} menu={menu} onMenu={() => setMenuAt(menu ? null : pathname)} context={{ group: ctx?.group, label: ctx?.label }} />
+        <Topbar me={me} menu={menu} onMenu={() => setMenuAt(menu ? null : pathname)} context={{ group: here ? (here.group === 'home' ? here.nav : modDef(here.mod)?.title) : undefined, label: here?.title, screen: here?.id }} />
         <main className="main">
           <Routes>
             {/* office accounts start on «لوحة عملي»; a driver starts on the first page his sections open (custody, attendance…).
                 Old dashboard links (/?from=…&to=…) still open the dashboard. */}
-            <Route path="/" element={<Home driver={me?.role === 'Driver'} fallback={shown.find(l => !['/', '/dashboard', '/attendance', '/my-custody', '/security'].includes(l.to))?.to ?? (me?.driverId ? '/my-custody' : '/attendance')} />} />
+            <Route path="/" element={<Home driver={me?.role === 'Driver'} fallback={shown.find(l => !['/', '/dashboard', '/attendance', '/my-custody', '/security'].includes(l.to) && !l.to.startsWith('/m/'))?.to ?? (me?.driverId ? '/my-custody' : '/attendance')} />} />
+            <Route path="/m/:mod" element={<ModuleHomeRoute me={me} />} />
+            <Route path="/bi" element={me?.role === 'Driver' ? <Navigate to="/" replace /> : <Bi me={me} />} />
             <Route path="/dashboard" element={can(me, 'Ops') ? <Dashboard /> : <Navigate to="/" replace />} />
             <Route path="/trips" element={<Trips />} />
             <Route path="/trips/:id" element={<TripPage />} />
@@ -459,7 +370,7 @@ function Layout() {
           </Routes>
         </main>
       </div>
-      <Palette pages={shown} />
+      <Palette screens={visible} me={me} />
     </div>
   )
 }

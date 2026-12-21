@@ -4,13 +4,15 @@
 import { useState, type FormEvent } from 'react'
 import { Link, Route, Routes, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Anchor, BadgeDollarSign, BookOpen, ChartPie, ClipboardList, FileCheck2, FileSignature, FileStack, Landmark, Link2, ListOrdered, Plus, ReceiptText, Scale, Send, ShieldCheck, Tags, Wallet } from 'lucide-react'
+import { ClipboardList, FileCheck2, FileSignature, FileStack, Link2, Plus, ReceiptText, Send, Wallet } from 'lucide-react'
 import { api, can, post, type Me } from '../../api'
 import { Alert, Badge, Button, Card, CellText, DataTable, DateCell, DocExport, EmptyState, ExportButton, Field, ListCard, Modal, PageHeader, Skeleton, StageTimeline, StatStrip, StatTile, StatusTabs, filterText, type XField } from '../../ds'
 import {
-  BalancesPage, ChargesCard, EditBtn, EventsPage, Facts, FilesCard, InvoicesPage, LookupSelect, LookupsPage, ModuleHome, OpeningsPage, ProfitTiles, ReportPage, StatementPage,
-  day, formOf, ksaToday, money, useAct, useLookups, useTradeCustomers, type Charge, type FileRow, type Profit, type ReportDef, type ScreenGroups,
+  BalancesPage, ChargesCard, EditBtn, EventsPage, Facts, FilesCard, InvoicesPage, LookupSelect, LookupsPage, OpeningsPage, ProfitTiles, ReportPage, StatementPage,
+  day, formOf, ksaToday, money, useAct, useLookups, useTradeCustomers, type Charge, type FileRow, type Profit,
 } from './kit'
+import { CUSTOMS_REPORTS } from './reports'
+import { ModuleHome } from '../../modhome'
 
 const API = '/api/customs'
 const STAGE: Record<string, string> = { DocsReceived: 'استلام المستندات', DeclarationFiled: 'تقديم البيان', Inspection: 'المعاينة', DutiesPaid: 'سداد الرسوم', Released: 'الإفراج', Delivered: 'التسليم', Cancelled: 'ملغاة' }
@@ -48,40 +50,15 @@ export default function Customs({ me }: { me?: Me }) {
   )
 }
 
-const REPORTS: ReportDef[] = [
-  { name: 'profit', title: 'ربحية المعاملات (تفصيلي)', text: 'إيراد الخدمات وتكلفة الوكلاء والربح لكل معاملة، والمصروفات على حساب العميل المستردة وغير المستردة.', period: true },
-  { name: 'profit-total', title: 'ربحية المعاملات (إجمالي)', text: 'الإجمالي حسب العميل والشهر.', period: true },
-  { name: 'uninvoiced', title: 'المعاملات غير المفوترة', text: 'بنود إيراد ومصروفات مفتوحة لم تدخل فاتورة.' },
-  { name: 'outstanding', title: 'الفواتير غير المحصلة', text: 'فواتير التخليص الصادرة بمتبقٍ وأيام التأخير.' },
-  { name: 'status', title: 'المعاملات حسب الحالة وتاريخ الوصول', text: 'عدد المعاملات في كل مرحلة وحسب تاريخ الوصول.', period: true },
-  { name: 'bl', title: 'تقرير البوالص', text: 'البوالص ونوعها والحاويات والميناء والوكيل والمرحلة.', period: true },
-]
+const REPORTS = CUSTOMS_REPORTS
 
 function Home({ me }: { me?: Me }) {
   const q = useQuery({ queryKey: ['customs', 'txns', 'home'], queryFn: () => api<{ counts: Record<string, number> }>(`${API}/txns?open=true`) })
   const pr = useQuery({ queryKey: ['customs', 'pr', 'home'], queryFn: () => api<{ rows: unknown[] }>(`${API}/payment-requests?status=Requested`) })
   const c = q.data?.counts ?? {}
   const open = FLOW.slice(0, 5).reduce((s, k) => s + (c[k] ?? 0), 0)
-  const groups: ScreenGroups = [
-    ['البيانات الأساسية', [
-      { to: '/customs/lookups?kind=customs.charge', label: 'بنود المعاملات', icon: Tags, text: 'خدمات، مصروفات على حساب العميل، تكاليف' },
-      { to: '/customs/lookups?kind=trade.agent', label: 'الوكلاء الملاحيون', icon: Anchor },
-      { to: '/customs/lookups?kind=trade.port', label: 'الموانئ والمنافذ', icon: Anchor },
-      { to: '/customs/lookups?kind=customs.office', label: 'المكاتب الجمركية', icon: Landmark },
-      { to: '/customs/lookups?kind=customs.hs', label: 'رموز النظام المنسق', icon: ListOrdered },
-      { to: '/customs/openings', label: 'الأرصدة الافتتاحية', icon: Scale },
-    ]],
-    ['الإدخالات اليومية', [
-      { to: '/customs/agreements', label: 'عروض الأسعار والعقود', icon: FileSignature },
-      { to: '/customs/txns', label: 'معاملات التخليص', icon: ClipboardList, text: 'من استلام المستندات إلى التسليم' },
-      { to: '/customs/payment-requests', label: 'طلبات الصرف', icon: Wallet, text: 'رسوم وجمارك على حساب العميل' },
-      { to: '/customs/invoices', label: 'فواتير التخليص', icon: ReceiptText },
-    ]],
-    ['التقارير', [...REPORTS.map(r => ({ to: `/customs/reports/${r.name}`, label: r.title, icon: ChartPie, text: r.text })),
-      { to: '/customs/statement', label: 'كشف حساب عميل', icon: BookOpen }, { to: '/customs/balances', label: 'أرصدة العملاء وأعمار الديون', icon: Scale }]],
-    ['الإعدادات', [{ to: '/customs/events', label: 'الأحداث المحاسبية', icon: BadgeDollarSign, text: 'ما رُفع لوحدة المحاسبة' }, { to: '/modules', label: 'تفعيل الوحدة', icon: ShieldCheck, show: can(me, 'Users') }]],
-  ]
-  return <ModuleHome module="customs" title="التخليص الجمركي" icon={FileCheck2} subtitle="معاملات العملاء من استلام المستندات حتى التسليم، بإيراداتها ومصروفاتها وفواتيرها." groups={groups} tiles={
+
+  return <ModuleHome module="customs" title="التخليص الجمركي" icon={FileCheck2} subtitle="معاملات العملاء من استلام المستندات حتى التسليم، بإيراداتها ومصروفاتها وفواتيرها." me={me} tiles={
     <StatStrip label="ملخص" min={150}>
       <StatTile label="معاملات مفتوحة" value={q.data ? open : '—'} to="/customs/txns" data-k="open" />
       <StatTile label="بانتظار تقديم البيان" value={c.DocsReceived ?? '—'} to="/customs/txns?tab=DocsReceived" data-k="docs" />

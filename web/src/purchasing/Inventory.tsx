@@ -2,7 +2,7 @@
 // approval, stocktakes with freeze / blind count / variance approval, slow-moving and reorder reports, and the stock card of an item.
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ArrowLeftRight, Boxes, ClipboardCheck, PackageMinus, PackageSearch, Pencil, Plus, Scale, Snowflake, Truck, Warehouse as WhIcon } from 'lucide-react'
 import { api, post } from '../api'
 import { Alert, Button, Card, CellText, DataTable, DateCell, EmptyState, ExportButton, Field, PageHeader, Skeleton, StatStrip, StatTile, Tabs, useToast, xcols, type Column } from '../ds'
@@ -204,8 +204,12 @@ function WarehouseForm({ w, onClose }: { w: WhRow | null; onClose: () => void })
 
 /* ── balances + reports ─────────────────────────────────────────────────── */
 interface StockRow { catalogId: string; code: string; name: string; typeLabel: string; unit: string; warehouseId: string; warehouse: string; bin?: string | null; qty: number; total: number; min?: number | null; belowReorder: boolean; avgCost?: number | null; value?: number | null }
+const STOCK_TABS = ['stock', 'valuation', 'slow', 'reorder']
 export function StockPage() {
-  const [tab, setTab] = useState('stock')
+  // the tab is in the address (?tab=valuation|slow|reorder) so the screen registry, favourites and the notification centre open it directly
+  const [params, setParams] = useSearchParams()
+  const tab = STOCK_TABS.includes(params.get('tab') ?? '') ? params.get('tab')! : 'stock'
+  const setTab = (t: string) => setParams(p => { const n = new URLSearchParams(p); if (t === 'stock') n.delete('tab'); else n.set('tab', t); return n }, { replace: true })
   const [wh, setWh] = useState('')
   const meta = useMeta()
   const sp = `/api/inventory/stock${wh ? `?warehouseId=${wh}` : ''}`
